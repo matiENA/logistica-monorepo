@@ -50,7 +50,7 @@ const KEY_FILE    = path.join(__dirname, 'ute-logistica-key.json');
 // ─── CARGA DE CONFIGURACIÓN DINÁMICA ──────────────────────────────────────────
 
 const porDefecto = {
-  spreadsheetId: '1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc',
+  spreadsheetId: '14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k',
   planillasGuardadas: [],
   colsDispo: [
      29,  42,  55,  68,  81,  94, 107, 120, 133, 146, 159,  // Días 1-11
