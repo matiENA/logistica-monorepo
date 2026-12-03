@@ -27,6 +27,7 @@ export interface IdleCardStateSpec {
   platesGroupGapClass: string;
   plateSize: 'sm';
   surfaceStandardClass: string;
+  surfaceReservadoClass: string;
   surfacePreasignadoClass: string;
   surfaceFreedClass: string;
   slots: {
@@ -44,7 +45,7 @@ export interface IdleCardStateSpec {
 }
 
 export const IDLE_SMOOTH_EASE =
-  'duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+  'duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none';
 
 export const IDLE_TAB_AUTO_CYCLE_MS = 4500;
 
@@ -56,20 +57,20 @@ export const IDLE_TAB_AUTO_CYCLE_MS = 4500;
  */
 export const IDLE_DOCK_STATE_SPEC: Record<IdleDockState, IdleDockStateSpec> = {
   'zoom-out': {
-    heightPx: 132,
-    heightClass: 'h-[132px]',
+    heightPx: 164,
+    heightClass: 'h-[164px]',
     surfaceClass: 'border-zinc-400/80 bg-zinc-200/30',
     dependsOn: [],
   },
   hover: {
-    heightPx: 212,
-    heightClass: 'h-[212px]',
+    heightPx: 232,
+    heightClass: 'h-[232px]',
     surfaceClass: 'border-zinc-500/90 bg-zinc-200/50',
     dependsOn: ['isHovered', 'isDraggingCard'],
   },
   pinned: {
-    heightPx: 302,
-    heightClass: 'h-[302px]',
+    heightPx: 318,
+    heightClass: 'h-[318px]',
     surfaceClass: 'border-zinc-500/90 bg-zinc-200/50',
     dependsOn: ['hasPinned'],
   },
@@ -82,13 +83,15 @@ export const IDLE_DOCK_STATE_SPEC: Record<IdleDockState, IdleDockStateSpec> = {
 export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
   'zoom-out': {
     widthPx: 120,
-    heightPx: 72,
-    sizeClass: 'w-[120px] h-[72px] px-[7px] py-1.5',
+    heightPx: 108,
+    sizeClass: 'w-[120px] h-[108px] px-[7px] py-1.5',
     headerLayoutClass: 'gap-0',
     platesGroupGapClass: 'gap-0',
     plateSize: 'sm',
     surfaceStandardClass:
       'bg-white border-zinc-300/90 shadow-2xs hover:border-zinc-500 hover:shadow-sm',
+    surfaceReservadoClass:
+      'bg-[#EFF6FF] border-[#2563EB]/75 shadow-2xs hover:border-[#1D4ED8] hover:shadow-sm',
     surfacePreasignadoClass:
       'bg-[#FDE68A] border-amber-400/80 shadow-xs hover:bg-[#FCD34D]',
     surfaceFreedClass:
@@ -107,14 +110,16 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     },
   },
   hover: {
-    widthPx: 308,
-    heightPx: 148,
-    sizeClass: 'w-[308px] h-[148px] p-2.5',
+    widthPx: 312,
+    heightPx: 168,
+    sizeClass: 'w-[312px] h-[168px] p-2.5',
     headerLayoutClass: 'justify-between gap-2',
     platesGroupGapClass: 'gap-1.5',
     plateSize: 'sm',
     surfaceStandardClass:
       'bg-white border-zinc-300/90 shadow-2xs hover:border-zinc-500 hover:shadow-sm',
+    surfaceReservadoClass:
+      'bg-[#EFF6FF] border-[#2563EB]/80 shadow-xs hover:border-[#1D4ED8] hover:shadow-sm',
     surfacePreasignadoClass:
       'bg-[#FDE68A] border-amber-400/80 shadow-xs hover:bg-[#FCD34D]',
     surfaceFreedClass: 'bg-[#DCFCE7] border-[#047857] shadow-xs',
@@ -132,13 +137,15 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     },
   },
   pinned: {
-    widthPx: 336,
-    heightPx: 238,
-    sizeClass: 'w-[336px] h-[238px] p-2.5',
+    widthPx: 340,
+    heightPx: 254,
+    sizeClass: 'w-[340px] h-[254px] p-2.5',
     headerLayoutClass: 'justify-between gap-2',
     platesGroupGapClass: 'gap-1.5',
     plateSize: 'sm',
     surfaceStandardClass: 'bg-[#F1F2F4] border-zinc-400/90 shadow-sm',
+    surfaceReservadoClass:
+      'bg-[#DBEAFE] border-[#1D4ED8] ring-1 ring-blue-600/35 shadow-sm',
     surfacePreasignadoClass:
       'bg-[#FDE68A] border-amber-500/70 ring-1 ring-amber-600/45 shadow-sm',
     surfaceFreedClass:

@@ -1,3 +1,12 @@
+import { io, type Socket } from 'socket.io-client';
+import type {
+  EstadoBox,
+  PlaneacionCard,
+  PlaneacionHold,
+  ProcesoNota,
+  TallerZoneRenderMap,
+} from '../types/planeacion';
+
 export interface EncargadoZonaSession {
   id: string;
   nombre_usuario: string;
@@ -29,6 +38,8 @@ export interface QrResolveTractorResult {
   semi_id: string | null;
   semi_dominio: string | null;
   n_ute: string | null;
+  tractor_n: string | null;
+  semi_n: string | null;
   ya_en_circuito: boolean;
   semi_ya_en_circuito: boolean;
   circuito_abierto_id: string | null;
@@ -40,7 +51,21 @@ export interface QrAltaCircuitoResult {
   circuito_id: string;
   tractor_id: string | null;
   semi_id: string | null;
+  tractor_n: string | null;
+  semi_n: string | null;
   ingreso_at: string;
+  llegada_zona?: {
+    proceso_id: string;
+    zone_id: string;
+    zone_name: string;
+  } | null;
+}
+
+export interface QrZoneBoardData {
+  activos: PlaneacionCard[];
+  holds: PlaneacionHold[];
+  taller_zone_map: TallerZoneRenderMap | null;
+  updatedAt: number;
 }
 
 export interface QrLlegadaZonaResult {
@@ -343,6 +368,8 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
     semi_id: typeof body.semi_id === 'string' ? body.semi_id : null,
     semi_dominio: typeof body.semi_dominio === 'string' ? body.semi_dominio : null,
     n_ute: typeof body.n_ute === 'string' ? body.n_ute : null,
+    tractor_n: typeof body.tractor_n === 'string' ? body.tractor_n : null,
+    semi_n: typeof body.semi_n === 'string' ? body.semi_n : null,
     ya_en_circuito: Boolean(body.ya_en_circuito),
     semi_ya_en_circuito: Boolean(body.semi_ya_en_circuito),
     circuito_abierto_id: typeof body.circuito_abierto_id === 'string' ? body.circuito_abierto_id : null,
@@ -365,24 +392,63 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
   };
 }
 
+function extractQrApiError(body: Record<string, unknown>, fallback: string): string {
+  const raw = body.error;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (raw && typeof raw === 'object') {
+    const flat = raw as { formErrors?: unknown; fieldErrors?: Record<string, unknown> };
+    const parts: string[] = [];
+    if (Array.isArray(flat.formErrors)) {
+      parts.push(...flat.formErrors.filter((m): m is string => typeof m === 'string' && m.trim().length > 0));
+    }
+    if (flat.fieldErrors && typeof flat.fieldErrors === 'object') {
+      for (const [k, v] of Object.entries(flat.fieldErrors)) {
+        if (Array.isArray(v) && v.length > 0) parts.push(`${k}: ${v.map(String).join(', ')}`);
+      }
+    }
+    if (parts.length > 0) return parts.join(' | ');
+  }
+  return fallback;
+}
+
 export async function confirmarAltaCircuitoQr(
-  dominioTractor: string
+  dominioTractor: string,
+  options?: {
+    tractorN?: string | null;
+    semiN?: string | null;
+    registrarLlegadaZona?: boolean;
+  }
 ): Promise<QrAltaCircuitoResult> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/qr/alta-circuito`, {
     method: 'POST',
     headers: buildAuthHeaders(),
-    body: JSON.stringify({ dominioTractor }),
+    body: JSON.stringify({
+      dominioTractor,
+      ...(options?.tractorN !== undefined ? { tractorN: options.tractorN } : {}),
+      ...(options?.semiN !== undefined ? { semiN: options.semiN } : {}),
+      ...(options?.registrarLlegadaZona ? { registrarLlegadaZona: true } : {}),
+    }),
   });
   const body = await parseJsonSafe(res);
 
   if (!res.ok || !body.success || !body.circuito) {
     throw new QrApiError(
-      typeof body.error === 'string' ? body.error : 'No se pudo registrar el ingreso al circuito.',
+      extractQrApiError(body, 'No se pudo registrar el ingreso al circuito.'),
       res.status
     );
   }
 
-  return body.circuito as QrAltaCircuitoResult;
+  clearQrBoardCache();
+  const circuito = body.circuito as QrAltaCircuitoResult;
+  const llegadaZona =
+    body.llegada_zona && typeof body.llegada_zona === 'object'
+      ? (body.llegada_zona as QrAltaCircuitoResult['llegada_zona'])
+      : circuito.llegada_zona ?? null;
+
+  return {
+    ...circuito,
+    llegada_zona: llegadaZona,
+  };
 }
 
 export async function confirmarLlegadaZonaQr(
@@ -397,11 +463,12 @@ export async function confirmarLlegadaZonaQr(
 
   if (!res.ok || !body.success) {
     throw new QrApiError(
-      typeof body.error === 'string' ? body.error : 'No se pudo registrar la llegada a zona.',
+      extractQrApiError(body, 'No se pudo registrar la llegada a zona.'),
       res.status
     );
   }
 
+  clearQrBoardCache();
   return {
     mode: body.mode === 'PROMOTED_HOLD' ? 'PROMOTED_HOLD' : 'CREATED_RESERVADO',
     circuito_id: String(body.circuito_id || ''),
@@ -423,11 +490,12 @@ export async function confirmarSalidaZonaQr(
 
   if (!res.ok || !body.success) {
     throw new QrApiError(
-      typeof body.error === 'string' ? body.error : 'No se pudo registrar la salida de zona.',
+      extractQrApiError(body, 'No se pudo registrar la salida de zona.'),
       res.status
     );
   }
 
+  clearQrBoardCache();
   return {
     tipo: 'zona',
     proceso_id: String(body.proceso_id || ''),
@@ -435,5 +503,169 @@ export async function confirmarSalidaZonaQr(
     zone_id: String(body.zone_id || ''),
     zone_name: String(body.zone_name || ''),
     salida_at: typeof body.salida_at === 'string' ? body.salida_at : new Date().toISOString(),
+  };
+}
+
+const qrBoardCache: Record<string, { etag: string | null; data: QrZoneBoardData | null }> = {};
+
+export function clearQrBoardCache(): void {
+  for (const key of Object.keys(qrBoardCache)) {
+    delete qrBoardCache[key];
+  }
+}
+
+export async function fetchQrZoneBoard(zoneId: string): Promise<QrZoneBoardData> {
+  const cleanZoneId = zoneId.trim();
+  const entry = qrBoardCache[cleanZoneId] || { etag: null, data: null };
+  qrBoardCache[cleanZoneId] = entry;
+
+  const headers = buildAuthHeaders();
+  delete headers['Content-Type'];
+  if (entry.etag) {
+    headers['If-None-Match'] = entry.etag;
+  }
+
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/board?includeCatalog=0&zoneId=${encodeURIComponent(cleanZoneId)}`,
+    {
+      method: 'GET',
+      headers,
+    }
+  );
+
+  if (res.status === 304 && entry.data) {
+    return entry.data;
+  }
+
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, `Error HTTP ${res.status} cargando tablero de zona.`),
+      res.status
+    );
+  }
+
+  const etag = res.headers.get('ETag');
+  const data: QrZoneBoardData = {
+    activos: Array.isArray(body.activos) ? (body.activos as PlaneacionCard[]) : [],
+    holds: Array.isArray(body.holds) ? (body.holds as PlaneacionHold[]) : [],
+    taller_zone_map:
+      body.taller_zone_map && typeof body.taller_zone_map === 'object'
+        ? (body.taller_zone_map as TallerZoneRenderMap)
+        : null,
+    updatedAt: typeof body.updatedAt === 'number' ? body.updatedAt : Date.now(),
+  };
+
+  if (etag) entry.etag = etag;
+  entry.data = data;
+  return data;
+}
+
+export async function activarHoldQr(
+  holdId: string,
+  options?: {
+    boxId?: string | null;
+    iniciarInmediato?: boolean;
+    estado?: EstadoBox | null;
+  }
+): Promise<void> {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/holds/${holdId}/activar`, {
+    method: 'POST',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({
+      boxId: options?.boxId || null,
+      iniciarInmediato: Boolean(options?.iniciarInmediato),
+      ...(options?.estado !== undefined ? { estado: options.estado } : {}),
+    }),
+  });
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo actualizar la unidad preasignada.'),
+      res.status
+    );
+  }
+  clearQrBoardCache();
+}
+
+export async function actualizarProcesoQr(
+  procesoId: string,
+  patch: {
+    boxId?: string;
+    estado?: EstadoBox | null;
+    action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO';
+    targetEstado?: 'LLEGADA' | 'INICIO';
+  }
+): Promise<void> {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}`, {
+    method: 'PATCH',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify(patch),
+  });
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo actualizar el estado del proceso.'),
+      res.status
+    );
+  }
+  clearQrBoardCache();
+}
+
+export async function fetchProcesoNotasQr(procesoId: string): Promise<ProcesoNota[]> {
+  const headers = buildAuthHeaders();
+  delete headers['Content-Type'];
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}/notas`, {
+    method: 'GET',
+    headers,
+  });
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudieron cargar las notas.'),
+      res.status
+    );
+  }
+  return Array.isArray(body.notes) ? (body.notes as ProcesoNota[]) : [];
+}
+
+export async function agregarNotaProcesoQr(
+  procesoId: string,
+  texto: string,
+  user: EncargadoZonaSession
+): Promise<ProcesoNota[]> {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}/notas`, {
+    method: 'POST',
+    headers: buildAuthHeaders({
+      'x-user-id': user.id,
+      'x-usuario-nombre': user.nombre_usuario,
+    }),
+    body: JSON.stringify({
+      texto,
+      usuarioId: user.id,
+      usuario: user.nombre_usuario,
+      location: user.zone_name || user.box_name || 'Zona',
+    }),
+  });
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo guardar la nota.'),
+      res.status
+    );
+  }
+  clearQrBoardCache();
+  const result = body.result as { notes?: ProcesoNota[] } | undefined;
+  return Array.isArray(result?.notes) ? result.notes : [];
+}
+
+export function subscribeQrZoneSocket(onUpdate: () => void): () => void {
+  const socket: Socket = io(API_BASE || window.location.origin, {
+    transports: ['websocket', 'polling'],
+  });
+  socket.on('planeacion_board_updated', onUpdate);
+  return () => {
+    socket.off('planeacion_board_updated', onUpdate);
+    socket.disconnect();
   };
 }

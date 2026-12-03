@@ -182,7 +182,7 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
               aria-label={`${step.zone_name || 'Zona'} (${STATUS_LABEL[step.status]})${
                 isStepDraggable ? ' · Reordenable con flechas o arrastrando' : ''
               }`}
-              className={`relative flex-1 min-w-[46px] h-[22px] flex items-center justify-center select-none transition-[opacity,transform,filter] duration-150 ${
+              className={`relative flex-1 min-w-[46px] h-[22px] flex items-center justify-center select-none transition-[opacity,transform,filter] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                 isFirst ? 'pl-2 pr-3 rounded-l-[3px]' : 'pl-3.5 pr-3 -ml-[5px]'
               } ${themeMap[step.status]} ${
                 isStepDraggable

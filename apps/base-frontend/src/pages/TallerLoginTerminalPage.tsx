@@ -75,6 +75,8 @@ interface PendingMoveConfirm {
   unitLabel: string;
   tractorPlate: string | null;
   semiPlate: string | null;
+  tractorN: string | null;
+  semiN: string | null;
   sourceBoxName: string | null;
   targetBoxName: string | null;
   sourceUsers: string[];
@@ -100,7 +102,7 @@ const HOLD_CONFIG = {
   dropHint: 'Soltar para devolver a pendiente',
 };
 
-const SMOOTH_EASE = 'duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+const SMOOTH_EASE = 'duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none';
 
 const GRID_TEMPLATE_MAP: Record<string, string> = {
   '1-7-1': 'lg:grid-cols-[minmax(0,1fr)_minmax(0,7fr)_minmax(0,1fr)]',
@@ -259,7 +261,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
     if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
     colLeaveTimerRef.current = setTimeout(() => {
       setHoveredCol((prev) => (prev === sideCol ? null : prev));
-    }, 90);
+    }, 150);
   }, []);
 
   const handleHoldMouseEnter = useCallback(() => {
@@ -274,7 +276,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
     if (holdLeaveTimerRef.current) clearTimeout(holdLeaveTimerRef.current);
     holdLeaveTimerRef.current = setTimeout(() => {
       setIsHoldHovered(false);
-    }, 90);
+    }, 150);
   }, []);
 
   const handleCardDeployChange = useCallback(
@@ -546,6 +548,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         n_ute: h.n_ute,
         tractor_plate: h.tractor_plate,
         semi_plate: h.semi_plate,
+        tractor_n: h.tractor_n ?? null,
+        semi_n: h.semi_n ?? null,
         box_id: h.box_id,
         box_name: h.box_name,
         estado: h.estado ?? null,
@@ -601,6 +605,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         n_ute: c.n_ute,
         tractor_plate: c.tractor_plate,
         semi_plate: c.semi_plate,
+        tractor_n: c.tractor_n ?? null,
+        semi_n: c.semi_n ?? null,
         box_id: c.box_id,
         box_name: c.box_name,
         estado: c.estado ?? null,
@@ -754,6 +760,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           tractor_plate: item.tractor_plate,
           semi_id: item.semi_id,
           semi_plate: item.semi_plate,
+          tractor_n: item.tractor_n ?? null,
+          semi_n: item.semi_n ?? null,
           modalidad_tracking: 'EQUIPO_ACOPLADO',
           box_id: iniciarInmediato ? targetBoxId || '' : '',
           box_name: iniciarInmediato ? targetBoxName : '',
@@ -1082,6 +1090,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           tractor_plate: item.tractor_plate,
           semi_id: item.semi_id,
           semi_plate: item.semi_plate,
+          tractor_n: item.tractor_n ?? null,
+          semi_n: item.semi_n ?? null,
           modalidad_tracking: 'EQUIPO_ACOPLADO',
           zone_id: user.zone_id || item.zone_id || '',
           zone_name: user.zone_name || item.zone_name || 'Zona',
@@ -1289,6 +1299,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
     const tractorPlate = item.tractor_plate?.trim() || null;
     const semiPlate = item.semi_plate?.trim() || null;
+    const tractorN = item.tractor_n ?? null;
+    const semiN = item.semi_n ?? null;
     const sourceUsers = item.usuarios_nombres || [];
     const sourceEncargado = item.encargado_nombre || null;
 
@@ -1301,6 +1313,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         unitLabel: formatUnitLabel(item),
         tractorPlate,
         semiPlate,
+        tractorN,
+        semiN,
         sourceBoxName: item.box_name || null,
         targetBoxName: null,
         sourceUsers,
@@ -1321,6 +1335,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         unitLabel: formatUnitLabel(item),
         tractorPlate,
         semiPlate,
+        tractorN,
+        semiN,
         sourceBoxName: item.box_name || null,
         targetBoxName: null,
         sourceUsers,
@@ -1393,6 +1409,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           unitLabel: formatUnitLabel(item),
           tractorPlate,
           semiPlate,
+          tractorN,
+          semiN,
           sourceBoxName: item.box_name || null,
           targetBoxName: resolvedTargetBoxName,
           sourceUsers,
@@ -1434,6 +1452,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         unitLabel: formatUnitLabel(item),
         tractorPlate,
         semiPlate,
+        tractorN,
+        semiN,
         sourceBoxName: item.box_name || null,
         targetBoxName: resolvedTargetBoxName,
         sourceUsers,
@@ -1932,6 +1952,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     <ZoneBoxMatrixContainer
                       key={col.id}
                       zoneLabel={columnTitle}
+                      zoneSubtitle={`Trabajando en boxes de ${zonaLabelNav}`}
                       totalCount={items.length}
                       slots={zoneBoxSlots}
                       circuitosTimelines={board?.circuitos_timelines}
@@ -1977,6 +1998,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   canDropTarget(dragging, colTarget);
                 const isColExpanded = sideCol === 'LLEGADA' ? isReservadoExpanded : isTerminadoExpanded;
 
+                const sideSubtitle =
+                  sideCol === 'LLEGADA'
+                    ? `Acercadas a ${zonaLabelNav}, sin box asignado`
+                    : `Finalizadas en ${zonaLabelNav}`;
+
                 return (
                   <section
                     key={col.id}
@@ -1993,21 +2019,38 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       isColExpanded ? 'p-3' : 'p-2'
                     } ${isOver ? col.borderOver : col.borderIdle}`}
                   >
-                    {/* Header de Contenedor */}
-                    <div className="flex items-center justify-between pb-2 mb-2.5 ui-divider-dashed-subtle-b border-[#1A2232] shrink-0 gap-1">
-                      <h2
-                        className={`font-helvetica font-bold tracking-wide text-white uppercase truncate transition-[font-size] ${SMOOTH_EASE} ${
-                          isColExpanded ? 'text-sm' : 'text-xs lg:text-[13px]'
+                    {/* Header de Contenedor con subtítulo explícito de zona */}
+                    <div
+                      title={sideSubtitle}
+                      className="flex flex-col pb-2 mb-2.5 ui-divider-dashed-subtle-b border-[#1A2232] shrink-0"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <h2
+                          className={`font-helvetica font-bold tracking-wide text-white uppercase truncate transition-[font-size] ${SMOOTH_EASE} ${
+                            isColExpanded ? 'text-sm' : 'text-xs lg:text-[13px]'
+                          }`}
+                        >
+                          {columnTitle}
+                        </h2>
+
+                        <span
+                          className={`font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
+                        >
+                          {items.length}
+                        </span>
+                      </div>
+                      <div
+                        aria-hidden={!isColExpanded}
+                        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
+                          isColExpanded
+                            ? 'grid-rows-[1fr] opacity-100 mt-0.5'
+                            : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                         }`}
                       >
-                        {columnTitle}
-                      </h2>
-
-                      <span
-                        className={`font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
-                      >
-                        {items.length}
-                      </span>
+                        <span className="overflow-hidden min-h-0 text-[11px] text-zinc-400 leading-tight truncate">
+                          {sideSubtitle}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Drop Hint cuando se arrastra una card sobre otro contenedor */}
@@ -2029,11 +2072,18 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       {items.length === 0 ? (
                         <div className="h-full min-h-[120px] flex flex-col items-center justify-center text-center px-1 text-zinc-400 text-xs">
                           <span>Sin unidades</span>
-                          {isColExpanded && (
-                            <span className="text-[11px] text-zinc-400/80 mt-1">
+                          <div
+                            aria-hidden={!isColExpanded}
+                            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
+                              isColExpanded
+                                ? 'grid-rows-[1fr] opacity-100 mt-1'
+                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                            }`}
+                          >
+                            <span className="overflow-hidden min-h-0 text-[11px] text-zinc-400/80">
                               Arrastrá una card aquí
                             </span>
-                          )}
+                          </div>
                         </div>
                       ) : (
                         items.map((item) => (
@@ -2093,18 +2143,23 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 }
               }}
               onDrop={(e) => handleTargetDrop(e, holdTarget)}
-              className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${SMOOTH_EASE} flex flex-col overflow-hidden ${
-                hasDeployedHold ? 'h-[292px]' : isHoldExpanded ? 'h-[208px]' : 'h-[110px]'
+              className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${
+                hasDeployedHold ? 'h-[312px]' : isHoldExpanded ? 'h-[232px]' : 'h-[150px]'
               } ${isOverHold ? HOLD_CONFIG.borderOver : HOLD_CONFIG.borderIdle}`}
             >
-              {/* Header con indicativo de hover */}
+              {/* Header con indicativo de hover + subtítulo explícito de zona */}
               <div
                 onClick={() => setIsHoldHovered((prev) => !prev)}
-                className="h-8 px-4 flex items-center justify-between ui-divider-dashed-subtle-b border-[#1A2232] bg-[#0A0E15]/95 shrink-0 cursor-pointer select-none"
+                className="min-h-[36px] py-1 px-4 flex items-center justify-between gap-3 ui-divider-dashed-subtle-b border-[#1A2232] bg-[#0A0E15]/95 shrink-0 cursor-pointer select-none"
               >
-                <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase truncate">
-                  {HOLD_CONFIG.title}
-                </h2>
+                <div className="flex items-baseline gap-2.5 min-w-0">
+                  <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase shrink-0">
+                    {HOLD_CONFIG.title}
+                  </h2>
+                  <span className="text-[11px] text-zinc-400 truncate">
+                    Unidades con tareas pendientes para {zonaLabelNav}
+                  </span>
+                </div>
 
                 <span
                   className={`font-numeric tabular-nums text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 ${HOLD_CONFIG.countClass}`}
@@ -2166,6 +2221,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         unitLabel={pendingMove?.unitLabel ?? ''}
         tractorPlate={pendingMove?.tractorPlate}
         semiPlate={pendingMove?.semiPlate}
+        tractorN={pendingMove?.tractorN}
+        semiN={pendingMove?.semiN}
         sourceBoxName={pendingMove?.sourceBoxName}
         targetBoxName={pendingMove?.targetBoxName}
         sourceUsers={pendingMove?.sourceUsers}

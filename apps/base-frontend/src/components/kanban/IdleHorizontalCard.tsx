@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GripVertical, Loader2, MapPin, Pin, User } from 'lucide-react';
+import { GripVertical, History, Loader2, MapPin, Navigation, Pin, User } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   CircuitoTimelineStep,
@@ -16,6 +16,10 @@ import {
   resolveIdleCardState,
   type IdleDockState,
 } from './idleDockStates';
+import {
+  resolveCardGeneralStatus,
+  resolveLocationMeta,
+} from '../../utils/cardStatusMeta';
 
 interface IdleHorizontalCardProps {
   item: IdleDockItem;
@@ -28,6 +32,11 @@ interface IdleHorizontalCardProps {
   onPinChange?: (cardKey: string, isPinned: boolean) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
   onDragStateChange?: (isDragging: boolean) => void;
+  onUpdateCircuitoNumeros?: (
+    circuitoId: string,
+    patch: { tractorN?: string | null; semiN?: string | null }
+  ) => Promise<void> | void;
+  onBadgeEditStateChange?: (cardKey: string, isEditing: boolean) => void;
 }
 
 const TIER_META: Record<
@@ -46,8 +55,8 @@ const TIER_META: Record<
     badgeTextClass: 'text-zinc-800',
   },
   ESPERANDO_BOX: {
-    label: 'ESPERANDO BOX',
-    badgeTextClass: 'text-blue-800',
+    label: 'EN ZONA · SIN BOX',
+    badgeTextClass: 'text-blue-900',
   },
   PREASIGNADO: {
     label: 'PREASIGNADO',
@@ -87,6 +96,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   onPinChange,
   onNoteAdded,
   onDragStateChange,
+  onUpdateCircuitoNumeros,
+  onBadgeEditStateChange,
 }) => {
   const [isPinned, setIsPinned] = useState(false);
   const [noteText, setNoteText] = useState('');
@@ -104,17 +115,92 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   onDragStateChangeRef.current = onDragStateChange;
 
   const tierMeta = TIER_META[item.tier];
+  const isReservado = item.tier === 'ESPERANDO_BOX';
   const isUnfinalizedPreasignado =
     item.tier === 'PREASIGNADO' && Boolean(item.en_proceso_activo);
   const isFreedPreasignado =
     item.tier === 'PREASIGNADO' &&
     !isUnfinalizedPreasignado &&
     Boolean(item.liberado_circuito);
-  const cardTone = isUnfinalizedPreasignado
+  const cardTone = isReservado
+    ? 'reservado'
+    : isUnfinalizedPreasignado
     ? 'yellow'
     : isFreedPreasignado
     ? 'freed'
     : 'standard';
+
+  const locationMeta = resolveLocationMeta({
+    isHold: item.tier === 'PREASIGNADO',
+    isFinalizado: item.tier === 'TERMINADO',
+    isReservado,
+    isTrabajando: false,
+    enProcesoActivo: item.en_proceso_activo,
+    originZone: item.ubicacion_actual_zone || item.salida_origen_zone,
+    currentZone: item.zone_name,
+  });
+
+  const generalStatus = resolveCardGeneralStatus({
+    isSinAsignacion: item.tier === 'SIN_ASIGNACION',
+    isHold: item.tier === 'PREASIGNADO',
+    isReservado,
+    isTrabajando: false,
+    isFinalizado: item.tier === 'TERMINADO',
+    enProcesoActivo: item.en_proceso_activo,
+    liberadoCircuito: isFreedPreasignado,
+    originZone: item.ubicacion_actual_zone || item.salida_origen_zone,
+  });
+
+  const statusDotClass =
+    generalStatus.status === 'RESERVADO_EN_ZONA'
+      ? 'bg-blue-700'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
+      ? 'bg-amber-700'
+      : generalStatus.status === 'PREASIGNADO_LIBRE' || generalStatus.status === 'SIN_ASIGNACION'
+      ? 'bg-emerald-700'
+      : 'bg-zinc-500';
+
+  const statusTextClass =
+    generalStatus.status === 'RESERVADO_EN_ZONA'
+      ? 'text-blue-900'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
+      ? 'text-[#78350F]'
+      : generalStatus.status === 'PREASIGNADO_LIBRE'
+      ? 'text-[#065F46]'
+      : generalStatus.status === 'SIN_ASIGNACION'
+      ? 'text-emerald-800'
+      : 'text-zinc-600';
+
+  const renderLocationIcon = (size = 10) => {
+    if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
+      return (
+        <Navigation
+          size={size}
+          strokeWidth={2}
+          aria-hidden="true"
+          className="text-[#78350F] shrink-0"
+        />
+      );
+    }
+    if (locationMeta.mode === 'ACTUAL_LOCAL') {
+      return (
+        <MapPin
+          size={size}
+          strokeWidth={2}
+          aria-hidden="true"
+          className={isReservado ? 'text-blue-700 shrink-0' : 'text-emerald-700 shrink-0'}
+        />
+      );
+    }
+    return (
+      <History
+        size={size}
+        strokeWidth={2}
+        aria-hidden="true"
+        className={isFreedPreasignado ? 'text-[#065F46] shrink-0' : 'text-zinc-600 shrink-0'}
+      />
+    );
+  };
 
   const cardState = resolveIdleCardState({ dockState, isCardPinned: isPinned });
   const stateSpec = IDLE_CARD_STATE_SPEC[cardState];
@@ -331,6 +417,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const displayZone =
     item.tier === 'SIN_ASIGNACION'
       ? 'Sin asignar'
+      : item.tier === 'PREASIGNADO' && (item.ubicacion_actual_zone || item.salida_origen_zone)
+      ? item.ubicacion_actual_zone || item.salida_origen_zone || 'Sin Zona'
       : item.tier === 'PREASIGNADO' && item.preasignado_zones && item.preasignado_zones.length > 1
       ? `${item.preasignado_zones[0]} (+${item.preasignado_zones.length - 1})`
       : item.zone_name || 'Sin Zona';
@@ -338,17 +426,58 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const displayBox =
     item.tier === 'SIN_ASIGNACION'
       ? 'En circuito'
+      : isReservado
+      ? 'Sin Box'
       : item.tier === 'PREASIGNADO'
       ? item.ubicacion_actual_box || item.salida_origen_box || item.box_name || 'Sin Box'
       : item.box_name || 'Sin Box';
 
+  const resolvedCircuitoId =
+    item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
+  const canEditBadges = Boolean(
+    onUpdateCircuitoNumeros &&
+      resolvedCircuitoId &&
+      !item.is_temp &&
+      !resolvedCircuitoId.startsWith('temp_')
+  );
+  const showEmptyNumberBadge =
+    canEditBadges && (cardState === 'hover' || cardState === 'pinned');
+
   const renderPlates = () => (
-    <div className="flex flex-col items-center justify-center gap-[3px] shrink-0">
+    <div className="flex flex-col items-center justify-center gap-1 shrink-0">
       {(item.tractor_plate || !item.semi_plate) && item.tractor_plate && (
-        <UnitLicensePlate plate={item.tractor_plate} label="Tractor" size={stateSpec.plateSize} />
+        <UnitLicensePlate
+          plate={item.tractor_plate}
+          label="Tractor"
+          size={stateSpec.plateSize}
+          numberValue={item.tractor_n}
+          showEmptyBadge={showEmptyNumberBadge}
+          editableNumber={canEditBadges}
+          onEditStateChange={(editing) => onBadgeEditStateChange?.(item.key, editing)}
+          onCommitNumber={
+            canEditBadges && resolvedCircuitoId
+              ? (nextVal) =>
+                  onUpdateCircuitoNumeros?.(resolvedCircuitoId, { tractorN: nextVal })
+              : undefined
+          }
+        />
       )}
       {item.semi_plate && (
-        <UnitLicensePlate plate={item.semi_plate} label="Semi" size={stateSpec.plateSize} />
+        <UnitLicensePlate
+          plate={item.semi_plate}
+          label="Semi"
+          size={stateSpec.plateSize}
+          numberValue={item.semi_n}
+          showEmptyBadge={showEmptyNumberBadge}
+          editableNumber={canEditBadges}
+          onEditStateChange={(editing) => onBadgeEditStateChange?.(item.key, editing)}
+          onCommitNumber={
+            canEditBadges && resolvedCircuitoId
+              ? (nextVal) =>
+                  onUpdateCircuitoNumeros?.(resolvedCircuitoId, { semiN: nextVal })
+              : undefined
+          }
+        />
       )}
       {!item.tractor_plate && !item.semi_plate && (
         <span className="font-mono text-xs font-bold text-zinc-900">
@@ -446,7 +575,9 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
       className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
-        isUnfinalizedPreasignado
+        isReservado
+          ? stateSpec.surfaceReservadoClass
+          : isUnfinalizedPreasignado
           ? stateSpec.surfacePreasignadoClass
           : isFreedPreasignado
           ? stateSpec.surfaceFreedClass
@@ -454,11 +585,34 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       } ${
         isJustLanded ? 'ring-2 ring-emerald-600/60 shadow-md' : ''
       } ${isHiddenForFlight ? 'opacity-0 pointer-events-none' : ''} ${
-        isDragging ? 'opacity-40 scale-[0.98]' : 'cursor-pointer'
+        isDragging
+          ? 'opacity-40 scale-[0.98]'
+          : cardState === 'pinned'
+          ? 'cursor-pointer'
+          : 'cursor-pointer hover:-translate-y-0.5 active:scale-[0.985]'
       }`}
     >
-      <div className="flex flex-col w-full min-h-0 flex-1 gap-1.5">
-        {/* Header: Patentes (Zoom-Out: SOLO patentes) | Hover/Pinned: Grip + Info */}
+      <div className="flex flex-col w-full min-h-0 flex-1 gap-1">
+        {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
+        <div
+          aria-hidden={cardState !== 'zoom-out'}
+          className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} shrink-0 ${
+            cardState === 'zoom-out'
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden min-h-0">
+            <div className="flex items-center justify-center gap-1 w-full leading-none">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+              <span className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
+                {generalStatus.compactLabel}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Header: Patentes (Zoom-Out) | Hover/Pinned: Grip + Info */}
         <div
           className={`flex items-center min-w-0 w-full shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.headerLayoutClass}`}
         >
@@ -494,10 +648,14 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             <div className="flex items-center justify-between gap-1 w-full">
               <span
                 className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${
-                  isFreedPreasignado ? 'text-[#065F46]' : tierMeta.badgeTextClass
+                  isFreedPreasignado
+                    ? 'text-[#065F46]'
+                    : isReservado
+                    ? 'text-blue-900'
+                    : tierMeta.badgeTextClass
                 }`}
               >
-                {tierMeta.label}
+                {generalStatus.expandedLabel}
               </span>
               {item.timestamp && (
                 <span className="text-[10px] font-numeric font-bold text-zinc-700 tabular-nums shrink-0">
@@ -507,19 +665,15 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             </div>
 
             <div className="flex flex-col gap-0.5 mt-1">
+              <div className="flex items-center gap-1 text-[9px] font-mono font-bold uppercase tracking-wider leading-none text-zinc-600">
+                {renderLocationIcon(10)}
+                <span className="truncate">{locationMeta.shortLabel}</span>
+              </div>
               <div className="flex items-center gap-1 text-[11.5px] leading-tight">
-                <MapPin
-                  size={10}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className="text-zinc-600 shrink-0"
-                />
                 <span className="font-extrabold text-zinc-950 truncate" title={displayZone}>
                   {displayZone}
                 </span>
-              </div>
-              <div className="flex items-center gap-1 text-[11px] leading-tight pl-3.5">
-                <span className="text-[9px] font-mono font-bold text-zinc-500 uppercase">BOX:</span>
+                <span className="text-zinc-400">|</span>
                 <span className="font-bold font-mono text-zinc-800 truncate" title={displayBox}>
                   {displayBox}
                 </span>
@@ -605,13 +759,20 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             <div className="pl-5 flex items-center gap-1.5 text-[11.5px] leading-tight flex-wrap shrink-0">
               <span
                 className={`text-[9.5px] font-mono font-extrabold uppercase ${
-                  isFreedPreasignado ? 'text-[#065F46]' : tierMeta.badgeTextClass
+                  isFreedPreasignado
+                    ? 'text-[#065F46]'
+                    : isReservado
+                    ? 'text-blue-900'
+                    : tierMeta.badgeTextClass
                 }`}
               >
-                {tierMeta.label}
+                {generalStatus.expandedLabel}
               </span>
               <span className="text-zinc-400">·</span>
-              <MapPin size={10} strokeWidth={2} aria-hidden="true" className="text-zinc-600 shrink-0" />
+              {renderLocationIcon(10)}
+              <span className="text-[9px] font-mono font-bold uppercase text-zinc-600">
+                {locationMeta.shortLabel}:
+              </span>
               <span className="font-extrabold text-zinc-950">{displayZone}</span>
               <span className="text-zinc-400">|</span>
               <span className="font-bold text-zinc-800 font-mono">{displayBox}</span>
@@ -657,22 +818,29 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       </div>
 
       {/* Estado 2 (Hover) y Estado 3 (Fijada): Timeline horizontal de procesos (tied bottom) */}
-      {cardState !== 'zoom-out' && timelineSteps && timelineSteps.length > 0 && (
+      {timelineSteps && timelineSteps.length > 0 && (
         <div
-          className="w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 mt-1 shrink-0"
+          aria-hidden={cardState === 'zoom-out'}
+          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 shrink-0 ${
+            cardState !== 'zoom-out'
+              ? 'grid-rows-[1fr] opacity-100 mt-1'
+              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <ProcesoTimelineBar
-            steps={timelineSteps}
-            theme="light"
-            canReorder={Boolean(onReorderTimeline && (item.circuito_id || item.targetId))}
-            onReorder={(orderedIds) => {
-              const circId = item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
-              if (circId) {
-                onReorderTimeline?.(circId, orderedIds);
-              }
-            }}
-          />
+          <div className="overflow-hidden min-h-0">
+            <ProcesoTimelineBar
+              steps={timelineSteps}
+              theme="light"
+              canReorder={Boolean(onReorderTimeline && (item.circuito_id || item.targetId))}
+              onReorder={(orderedIds) => {
+                const circId = item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
+                if (circId) {
+                  onReorderTimeline?.(circId, orderedIds);
+                }
+              }}
+            />
+          </div>
         </div>
       )}
     </div>

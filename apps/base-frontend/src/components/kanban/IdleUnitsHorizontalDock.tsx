@@ -49,10 +49,22 @@ interface IdleUnitsHorizontalDockProps {
   flyingUnit: CatalogUnitItem | null;
   justLandedUnitKey: string | null;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
+  onUpdateCircuitoNumeros?: (
+    circuitoId: string,
+    patch: { tractorN?: string | null; semiN?: string | null }
+  ) => Promise<void> | void;
+}
+
+type IdleDockTabKey = 'SIN_ASIGNACION' | 'TERMINADO' | 'EN_ESPERA';
+
+function mapTierToDockTab(tier: IdleHierarchyTier): IdleDockTabKey {
+  if (tier === 'SIN_ASIGNACION') return 'SIN_ASIGNACION';
+  if (tier === 'TERMINADO') return 'TERMINADO';
+  return 'EN_ESPERA';
 }
 
 interface IdleTabSpec {
-  tier: IdleHierarchyTier;
+  tabKey: IdleDockTabKey;
   label: string;
   emptyLabel: string;
   dotClass: string;
@@ -63,7 +75,7 @@ interface IdleTabSpec {
 
 const IDLE_TAB_SPECS: readonly IdleTabSpec[] = [
   {
-    tier: 'SIN_ASIGNACION',
+    tabKey: 'SIN_ASIGNACION',
     label: 'Sin asignar',
     emptyLabel: 'Sin unidades sin asignar · Ingresá patentes desde + Ingresar Unidad',
     dotClass: 'bg-emerald-700',
@@ -72,7 +84,7 @@ const IDLE_TAB_SPECS: readonly IdleTabSpec[] = [
     activeBarClass: 'bg-emerald-700',
   },
   {
-    tier: 'TERMINADO',
+    tabKey: 'TERMINADO',
     label: 'Finalizó',
     emptyLabel: 'Sin unidades finalizadas en el circuito',
     dotClass: 'bg-zinc-700',
@@ -81,36 +93,26 @@ const IDLE_TAB_SPECS: readonly IdleTabSpec[] = [
     activeBarClass: 'bg-zinc-800',
   },
   {
-    tier: 'ESPERANDO_BOX',
-    label: 'Esperando',
-    emptyLabel: 'Sin unidades esperando ingreso a box',
+    tabKey: 'EN_ESPERA',
+    label: 'En espera',
+    emptyLabel: 'Sin unidades reservadas ni preasignadas en espera',
     dotClass: 'bg-blue-700',
     activeSurfaceClass: 'bg-blue-50 border-blue-700/90 text-blue-950 shadow-2xs',
     activeCountClass: 'text-blue-900',
     activeBarClass: 'bg-blue-700',
   },
-  {
-    tier: 'PREASIGNADO',
-    label: 'Preasignado',
-    emptyLabel: 'Sin unidades preasignadas en espera',
-    dotClass: 'bg-amber-600',
-    activeSurfaceClass: 'bg-amber-50 border-amber-700/90 text-amber-950 shadow-2xs',
-    activeCountClass: 'text-amber-900',
-    activeBarClass: 'bg-amber-600',
-  },
 ];
 
-const TIER_ORDER: readonly IdleHierarchyTier[] = IDLE_TAB_SPECS.map((t) => t.tier);
+const TAB_ORDER: readonly IdleDockTabKey[] = IDLE_TAB_SPECS.map((t) => t.tabKey);
 
-const TAB_SPEC_BY_TIER: Record<IdleHierarchyTier, IdleTabSpec> = {
+const TAB_SPEC_BY_KEY: Record<IdleDockTabKey, IdleTabSpec> = {
   SIN_ASIGNACION: IDLE_TAB_SPECS[0],
   TERMINADO: IDLE_TAB_SPECS[1],
-  ESPERANDO_BOX: IDLE_TAB_SPECS[2],
-  PREASIGNADO: IDLE_TAB_SPECS[3],
+  EN_ESPERA: IDLE_TAB_SPECS[2],
 };
 
 interface IdleTabState {
-  tier: IdleHierarchyTier;
+  tabKey: IdleDockTabKey;
   direction: 'next' | 'prev';
   seq: number;
 }
@@ -141,17 +143,44 @@ function itemMatchesUnit(item: IdleDockItem, unit: CatalogUnitItem): boolean {
 }
 
 export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHorizontalDockProps>(
-  ({ items, counts, circuitosTimelines, onReorderTimeline, flyingUnit, justLandedUnitKey, onNoteAdded }, ref) => {
+  (
+    {
+      items,
+      counts,
+      circuitosTimelines,
+      onReorderTimeline,
+      flyingUnit,
+      justLandedUnitKey,
+      onNoteAdded,
+      onUpdateCircuitoNumeros,
+    },
+    ref
+  ) => {
     const [isHovered, setIsHovered] = useState(false);
     const [isDraggingCard, setIsDraggingCard] = useState(false);
     const [pinnedKeys, setPinnedKeys] = useState<Record<string, boolean>>({});
+    const [editingBadgeKeys, setEditingBadgeKeys] = useState<Record<string, boolean>>({});
+    const tabCounts = useMemo<Record<IdleDockTabKey, number>>(
+      () => ({
+        SIN_ASIGNACION: counts.SIN_ASIGNACION,
+        TERMINADO: counts.TERMINADO,
+        EN_ESPERA: counts.ESPERANDO_BOX + counts.PREASIGNADO,
+      }),
+      [counts.SIN_ASIGNACION, counts.TERMINADO, counts.ESPERANDO_BOX, counts.PREASIGNADO]
+    );
+
     const [tabState, setTabState] = useState<IdleTabState>(() => ({
-      tier: TIER_ORDER.find((t) => counts[t] > 0) ?? 'SIN_ASIGNACION',
+      tabKey:
+        TAB_ORDER.find((t) =>
+          t === 'EN_ESPERA'
+            ? counts.ESPERANDO_BOX + counts.PREASIGNADO > 0
+            : counts[t] > 0
+        ) ?? 'SIN_ASIGNACION',
       direction: 'next',
       seq: 0,
     }));
 
-    const activeTier = tabState.tier;
+    const activeTab = tabState.tabKey;
 
     const { setRef: setScrollContainerRef, nodeRef: scrollContainerRef } =
       useDragAutoScroll<HTMLDivElement>({
@@ -166,41 +195,51 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
     const isGlobalCardDragging = useIsCardDragging();
     const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-    const tabRefs = useRef<Partial<Record<IdleHierarchyTier, HTMLButtonElement | null>>>({});
-    const activeTierRef = useRef<IdleHierarchyTier>(activeTier);
-    activeTierRef.current = activeTier;
+    const tabRefs = useRef<Partial<Record<IdleDockTabKey, HTMLButtonElement | null>>>({});
+    const activeTabRef = useRef<IdleDockTabKey>(activeTab);
+    activeTabRef.current = activeTab;
 
-    // C0 in-memory grouping por tier (0 llamadas extra a API/DB)
-    const itemsByTier = useMemo<Record<IdleHierarchyTier, IdleDockItem[]>>(() => {
-      const grouped: Record<IdleHierarchyTier, IdleDockItem[]> = {
+    // C0 in-memory grouping por tab (EN_ESPERA ordena primero ESPERANDO_BOX y luego PREASIGNADO)
+    const itemsByTab = useMemo<Record<IdleDockTabKey, IdleDockItem[]>>(() => {
+      const grouped: Record<IdleDockTabKey, IdleDockItem[]> = {
         SIN_ASIGNACION: [],
         TERMINADO: [],
-        ESPERANDO_BOX: [],
-        PREASIGNADO: [],
+        EN_ESPERA: [],
       };
+      const reservadoItems: IdleDockItem[] = [];
+      const preasignadoItems: IdleDockItem[] = [];
       for (const item of items) {
-        grouped[item.tier].push(item);
+        if (item.tier === 'SIN_ASIGNACION') {
+          grouped.SIN_ASIGNACION.push(item);
+        } else if (item.tier === 'TERMINADO') {
+          grouped.TERMINADO.push(item);
+        } else if (item.tier === 'ESPERANDO_BOX') {
+          reservadoItems.push(item);
+        } else {
+          preasignadoItems.push(item);
+        }
       }
+      grouped.EN_ESPERA = [...reservadoItems, ...preasignadoItems];
       return grouped;
     }, [items]);
 
-    const nonEmptyTiers = useMemo<IdleHierarchyTier[]>(
-      () => TIER_ORDER.filter((t) => itemsByTier[t].length > 0),
-      [itemsByTier]
+    const nonEmptyTabs = useMemo<IdleDockTabKey[]>(
+      () => TAB_ORDER.filter((t) => itemsByTab[t].length > 0),
+      [itemsByTab]
     );
 
-    const selectTier = useCallback(
-      (nextTier: IdleHierarchyTier, explicitDirection?: 'next' | 'prev') => {
-        if (activeTierRef.current !== nextTier) {
+    const selectTab = useCallback(
+      (nextTab: IdleDockTabKey, explicitDirection?: 'next' | 'prev') => {
+        if (activeTabRef.current !== nextTab) {
           setPinnedKeys((prev) => (Object.keys(prev).length > 0 ? {} : prev));
         }
         setTabState((prev) => {
-          if (prev.tier === nextTier) return prev;
+          if (prev.tabKey === nextTab) return prev;
           const direction =
             explicitDirection ??
-            (TIER_ORDER.indexOf(nextTier) >= TIER_ORDER.indexOf(prev.tier) ? 'next' : 'prev');
+            (TAB_ORDER.indexOf(nextTab) >= TAB_ORDER.indexOf(prev.tabKey) ? 'next' : 'prev');
           return {
-            tier: nextTier,
+            tabKey: nextTab,
             direction,
             seq: prev.seq + 1,
           };
@@ -224,20 +263,21 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
     // Al iniciar un vuelo de alta, enfocar inmediatamente Sin asignar para aterrizar la card
     useEffect(() => {
       if (flyingUnit) {
-        selectTier('SIN_ASIGNACION');
+        selectTab('SIN_ASIGNACION');
       }
-    }, [flyingUnit, selectTier]);
+    }, [flyingUnit, selectTab]);
 
     // Reiniciar scroll horizontal al cambiar de tab
     useEffect(() => {
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollLeft = 0;
       }
-    }, [activeTier, scrollContainerRef]);
+    }, [activeTab, scrollContainerRef]);
 
     const hasPinned = Object.keys(pinnedKeys).length > 0;
+    const hasEditingBadge = Object.keys(editingBadgeKeys).length > 0;
     const dockState = resolveIdleDockState({
-      isHovered,
+      isHovered: isHovered || hasEditingBadge,
       hasPinned,
       isDraggingCard,
     });
@@ -248,16 +288,16 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       if (
         dockState === 'zoom-out' &&
         !flyingUnit &&
-        itemsByTier[activeTier].length === 0 &&
-        nonEmptyTiers.length > 0
+        itemsByTab[activeTab].length === 0 &&
+        nonEmptyTabs.length > 0
       ) {
-        selectTier(nonEmptyTiers[0]);
+        selectTab(nonEmptyTabs[0]);
       }
-    }, [dockState, flyingUnit, itemsByTier, activeTier, nonEmptyTiers, selectTier]);
+    }, [dockState, flyingUnit, itemsByTab, activeTab, nonEmptyTabs, selectTab]);
 
     // Rotación automática solo en reposo (zoom-out), con >1 sección con unidades y sin reduced-motion
     useEffect(() => {
-      if (dockState !== 'zoom-out' || flyingUnit || nonEmptyTiers.length <= 1) {
+      if (dockState !== 'zoom-out' || flyingUnit || nonEmptyTabs.length <= 1) {
         return;
       }
       if (
@@ -269,12 +309,12 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
 
       const timer = setInterval(() => {
         setTabState((prev) => {
-          const currentIdx = nonEmptyTiers.indexOf(prev.tier);
-          const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % nonEmptyTiers.length;
-          const nextTier = nonEmptyTiers[nextIdx];
-          if (nextTier === prev.tier) return prev;
+          const currentIdx = nonEmptyTabs.indexOf(prev.tabKey);
+          const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % nonEmptyTabs.length;
+          const nextTab = nonEmptyTabs[nextIdx];
+          if (nextTab === prev.tabKey) return prev;
           return {
-            tier: nextTier,
+            tabKey: nextTab,
             direction: 'next',
             seq: prev.seq + 1,
           };
@@ -282,7 +322,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       }, IDLE_TAB_AUTO_CYCLE_MS);
 
       return () => clearInterval(timer);
-    }, [dockState, flyingUnit, nonEmptyTiers]);
+    }, [dockState, flyingUnit, nonEmptyTabs]);
 
     const handleMouseEnter = useCallback(() => {
       if (leaveTimerRef.current) {
@@ -296,7 +336,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
       leaveTimerRef.current = setTimeout(() => {
         setIsHovered(false);
-      }, 90);
+      }, 150);
     }, []);
 
     const handlePinChange = useCallback((cardKey: string, isPinned: boolean) => {
@@ -305,6 +345,17 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
         if (current === isPinned) return prev;
         const next = { ...prev };
         if (isPinned) next[cardKey] = true;
+        else delete next[cardKey];
+        return next;
+      });
+    }, []);
+
+    const handleBadgeEditStateChange = useCallback((cardKey: string, isEditing: boolean) => {
+      setEditingBadgeKeys((prev) => {
+        const current = Boolean(prev[cardKey]);
+        if (current === isEditing) return prev;
+        const next = { ...prev };
+        if (isEditing) next[cardKey] = true;
         else delete next[cardKey];
         return next;
       });
@@ -332,7 +383,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           }
         },
         focusTier: (tier: IdleHierarchyTier) => {
-          selectTier(tier);
+          selectTab(mapTierToDockTab(tier));
           if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollLeft = 0;
           }
@@ -357,7 +408,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           };
         },
       }),
-      [items, scrollContainerRef, selectTier]
+      [items, scrollContainerRef, selectTab]
     );
 
     const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -374,26 +425,26 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       let explicitDir: 'next' | 'prev' | undefined;
 
       if (e.key === 'ArrowRight') {
-        targetIdx = (currentIdx + 1) % TIER_ORDER.length;
+        targetIdx = (currentIdx + 1) % TAB_ORDER.length;
         explicitDir = 'next';
       } else if (e.key === 'ArrowLeft') {
-        targetIdx = (currentIdx - 1 + TIER_ORDER.length) % TIER_ORDER.length;
+        targetIdx = (currentIdx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
         explicitDir = 'prev';
       } else if (e.key === 'Home') {
         targetIdx = 0;
       } else if (e.key === 'End') {
-        targetIdx = TIER_ORDER.length - 1;
+        targetIdx = TAB_ORDER.length - 1;
       }
 
       if (targetIdx === null) return;
       e.preventDefault();
-      const targetTier = TIER_ORDER[targetIdx];
-      selectTier(targetTier, explicitDir);
-      tabRefs.current[targetTier]?.focus();
+      const targetTab = TAB_ORDER[targetIdx];
+      selectTab(targetTab, explicitDir);
+      tabRefs.current[targetTab]?.focus();
     };
 
-    const activeItems = itemsByTier[activeTier];
-    const activeSpec = TAB_SPEC_BY_TIER[activeTier];
+    const activeItems = itemsByTab[activeTab];
+    const activeSpec = TAB_SPEC_BY_KEY[activeTab];
     const panelAnimClass =
       !flyingUnit && tabState.seq > 0
         ? tabState.direction === 'next'
@@ -405,12 +456,12 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       <section
         aria-label="Contenedor horizontal de unidades idle"
         data-dock-state={dockState}
-        data-active-tier={activeTier}
+        data-active-tier={activeTab}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
+        className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
       >
-        {/* Header del dock sin título: 4 denominaciones como tabs con estado activo reconocible */}
+        {/* Header del dock: 3 tabs unificadas (Sin asignar · Finalizó · En espera) */}
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -425,25 +476,25 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
             className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar py-1"
           >
             {IDLE_TAB_SPECS.map((tab, idx) => {
-              const isActive = tab.tier === activeTier;
-              const tierCount = counts[tab.tier];
+              const isActive = tab.tabKey === activeTab;
+              const tierCount = tabCounts[tab.tabKey];
               const inactiveTextClass = tierCount > 0 ? 'text-zinc-800' : 'text-zinc-600';
 
               return (
                 <button
-                  key={tab.tier}
+                  key={tab.tabKey}
                   ref={(el) => {
-                    tabRefs.current[tab.tier] = el;
+                    tabRefs.current[tab.tabKey] = el;
                   }}
                   type="button"
                   role="tab"
-                  id={`idle-tab-${tab.tier}`}
+                  id={`idle-tab-${tab.tabKey}`}
                   aria-selected={isActive}
-                  aria-controls={`idle-tabpanel-${tab.tier}`}
+                  aria-controls={`idle-tabpanel-${tab.tabKey}`}
                   tabIndex={isActive ? 0 : -1}
-                  onClick={() => selectTier(tab.tier)}
+                  onClick={() => selectTab(tab.tabKey)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`relative h-[32px] px-3 border rounded-md inline-flex items-center gap-1.5 text-[11px] font-mono whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${
+                  className={`relative h-[32px] px-3 border rounded-md inline-flex items-center gap-1.5 text-[11px] font-mono whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,border-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${
                     isActive
                       ? tab.activeSurfaceClass
                       : `bg-transparent border-transparent hover:bg-white/60 hover:text-zinc-950 ${inactiveTextClass}`
@@ -488,13 +539,13 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
         <div
           ref={setScrollContainerRef}
           role="tabpanel"
-          id={`idle-tabpanel-${activeTier}`}
-          aria-labelledby={`idle-tab-${activeTier}`}
+          id={`idle-tabpanel-${activeTab}`}
+          aria-labelledby={`idle-tab-${activeTab}`}
           onWheel={handleWheel}
           className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
           <div
-            key={`${activeTier}-${tabState.seq}`}
+            key={`${activeTab}-${tabState.seq}`}
             className={`min-w-full w-max h-full px-3 py-2 flex flex-row items-center gap-2.5 ${
               activeItems.length === 0 ? 'justify-center' : ''
             } ${panelAnimClass}`}
@@ -527,6 +578,8 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
                     onPinChange={handlePinChange}
                     onNoteAdded={onNoteAdded}
                     onDragStateChange={setIsDraggingCard}
+                    onUpdateCircuitoNumeros={onUpdateCircuitoNumeros}
+                    onBadgeEditStateChange={handleBadgeEditStateChange}
                   />
                 );
               })

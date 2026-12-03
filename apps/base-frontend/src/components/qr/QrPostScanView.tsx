@@ -1,0 +1,567 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  LogIn,
+  MapPin,
+  XCircle,
+} from 'lucide-react';
+import type { QrResolveTractorResult } from '../../services/qrApi';
+import {
+  UnitLicensePlate,
+  sanitizeCircuitoNumeroInput,
+} from '../common/UnitLicensePlate';
+import type { FieldTab } from './QrMobileShell';
+
+export interface PostScanDoneFeedback {
+  title: string;
+  subtitle: string;
+  dominio: string;
+  semiDominio: string | null;
+  tractorN: string | null;
+  semiN: string | null;
+  nextTabHint?: 'boxes' | 'pendientes' | null;
+}
+
+interface QrPostScanViewProps {
+  resolved: QrResolveTractorResult;
+  zoneLabel: string;
+  submitting: boolean;
+  confirmError: string | null;
+  doneFeedback: PostScanDoneFeedback | null;
+  onConfirmIngreso: (options: {
+    tractorN: string | null;
+    semiN: string | null;
+    registrarLlegadaZona: boolean;
+  }) => Promise<void>;
+  onConfirmLlegada: () => Promise<void>;
+  onConfirmSalida: () => Promise<void>;
+  onResetScan: () => void;
+  onNavigateTab: (tab: FieldTab) => void;
+}
+
+type PostScanStep = 'choose' | 'ot_form' | 'confirm_salida';
+
+export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
+  resolved,
+  zoneLabel,
+  submitting,
+  confirmError,
+  doneFeedback,
+  onConfirmIngreso,
+  onConfirmLlegada,
+  onConfirmSalida,
+  onResetScan,
+  onNavigateTab,
+}) => {
+  const [step, setStep] = useState<PostScanStep>('choose');
+  const [registrarLlegadaZona, setRegistrarLlegadaZona] = useState(true);
+  const [tractorNInput, setTractorNInput] = useState('');
+  const [semiNInput, setSemiNInput] = useState('');
+
+  useEffect(() => {
+    setStep('choose');
+    setRegistrarLlegadaZona(true);
+    setTractorNInput('');
+    setSemiNInput('');
+  }, [resolved.dominio_normalizado, resolved.circuito_abierto_id]);
+
+  if (doneFeedback) {
+    return (
+      <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-5 shadow-xs">
+        <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+          <CheckCircle2 className="w-8 h-8" strokeWidth={2} aria-hidden="true" />
+        </div>
+
+        <div className="space-y-1.5">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+            {doneFeedback.title}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">{doneFeedback.subtitle}</p>
+        </div>
+
+        <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+          <UnitLicensePlate
+            plate={doneFeedback.dominio}
+            label="Tractor"
+            size="md"
+            numberValue={doneFeedback.tractorN}
+          />
+          {doneFeedback.semiDominio && (
+            <UnitLicensePlate
+              plate={doneFeedback.semiDominio}
+              label="Semi"
+              size="md"
+              numberValue={doneFeedback.semiN}
+            />
+          )}
+        </div>
+
+        <div className="flex flex-col gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onResetScan}
+            className="w-full h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+          >
+            Escanear otra unidad
+          </button>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('pendientes')}
+              className="h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            >
+              Pendientes
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('boxes')}
+              className="h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            >
+              Boxes
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const displayDominio = resolved.dominio_registrado || resolved.dominio_normalizado;
+  const hasSemiAsset = Boolean(resolved.found && (resolved.semi_id || resolved.semi_dominio));
+  const miZona = resolved.mi_zona;
+
+  if (!resolved.found) {
+    return (
+      <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+        <div className="flex flex-col items-center justify-center">
+          <UnitLicensePlate plate={displayDominio} label="Tractor" size="md" />
+        </div>
+
+        <div className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 p-4 flex items-start gap-3">
+          <XCircle
+            className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <div className="text-sm text-red-900 dark:text-red-100 space-y-1">
+            <p className="font-semibold">Tractor no registrado</p>
+            <p className="text-xs text-red-800 dark:text-red-200">
+              El dominio no figura en el índice <code>base.tractores</code>.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onResetScan}
+          className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+        >
+          Escanear otra unidad
+        </button>
+      </div>
+    );
+  }
+
+  // Caso A: Unidad NO ingresada a Base todavía -> Paso 1 (Decisión) -> Paso 2 (OT Opcional)
+  if (!resolved.ya_en_circuito) {
+    if (resolved.semi_ya_en_circuito) {
+      return (
+        <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+          <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+            <UnitLicensePlate plate={displayDominio} label="Tractor" size="md" />
+            {hasSemiAsset && resolved.semi_dominio && (
+              <UnitLicensePlate plate={resolved.semi_dominio} label="Semi" size="md" />
+            )}
+          </div>
+
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-600/80 p-4 flex items-start gap-3">
+            <AlertTriangle
+              className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+            <div className="text-sm text-amber-950 dark:text-amber-100 space-y-1">
+              <p className="font-semibold">Semi acoplado ya está en circuito</p>
+              <p className="text-xs text-amber-900 dark:text-amber-200">
+                El semi <strong>{resolved.semi_dominio}</strong> ya tiene un circuito abierto.
+                Ingreso bloqueado.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onResetScan}
+            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          >
+            Escanear otra unidad
+          </button>
+        </div>
+      );
+    }
+
+    if (step === 'ot_form') {
+      const cleanTractorN = sanitizeCircuitoNumeroInput(tractorNInput) || null;
+      const cleanSemiN = hasSemiAsset ? sanitizeCircuitoNumeroInput(semiNInput) || null : null;
+
+      return (
+        <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+          <div className="text-center space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+              {registrarLlegadaZona
+                ? `Ingreso a Base + Llegada a ${zoneLabel}`
+                : 'Solo Ingreso a Base'}
+            </p>
+
+            <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+              <UnitLicensePlate
+                plate={displayDominio}
+                label="Tractor"
+                size="md"
+                numberValue={cleanTractorN}
+                showEmptyBadge
+              />
+              {hasSemiAsset && resolved.semi_dominio && (
+                <UnitLicensePlate
+                  plate={resolved.semi_dominio}
+                  label="Semi"
+                  size="md"
+                  numberValue={cleanSemiN}
+                  showEmptyBadge
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="qr-ot-tractor"
+                className="block text-xs font-mono font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-1.5"
+              >
+                OT Tractor <span className="text-slate-500 dark:text-slate-400 font-normal">(opcional)</span>
+              </label>
+              <input
+                id="qr-ot-tractor"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={5}
+                autoComplete="off"
+                disabled={submitting}
+                value={tractorNInput}
+                onChange={(e) => setTractorNInput(sanitizeCircuitoNumeroInput(e.target.value))}
+                placeholder="00000"
+                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+              />
+            </div>
+
+            {hasSemiAsset && (
+              <div>
+                <label
+                  htmlFor="qr-ot-semi"
+                  className="block text-xs font-mono font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-1.5"
+                >
+                  OT Semi <span className="text-slate-500 dark:text-slate-400 font-normal">(opcional)</span>
+                </label>
+                <input
+                  id="qr-ot-semi"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={5}
+                  autoComplete="off"
+                  disabled={submitting}
+                  value={semiNInput}
+                  onChange={(e) => setSemiNInput(sanitizeCircuitoNumeroInput(e.target.value))}
+                  placeholder="00000"
+                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                />
+              </div>
+            )}
+          </div>
+
+          <p className="text-xs text-center text-slate-600 dark:text-slate-300">
+            Si aún no tenés el número de OT, dejalo vacío: Coordinación podrá cargarlo después.
+          </p>
+
+          {confirmError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-3 text-sm text-red-900 dark:text-red-100 flex items-start gap-2.5"
+            >
+              <XCircle
+                className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <span>{confirmError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() =>
+                void onConfirmIngreso({
+                  tractorN: cleanTractorN,
+                  semiN: cleanSemiN,
+                  registrarLlegadaZona,
+                })
+              }
+              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                  <span>Confirmando...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span>Confirmar</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setStep('choose')}
+              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            >
+              <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              <span>Volver</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // Paso 1: Elegir acción para unidad fuera de Base (Screen 1B)
+    return (
+      <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+        <div className="text-center space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-slate-300">
+            Unidad fuera de Base
+          </p>
+
+          <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+            <UnitLicensePlate plate={displayDominio} label="Tractor" size="md" />
+            {hasSemiAsset && resolved.semi_dominio && (
+              <UnitLicensePlate plate={resolved.semi_dominio} label="Semi" size="md" />
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-3.5 text-center">
+          <p className="text-sm text-slate-700 dark:text-slate-200">
+            Esta unidad todavía no tiene circuito abierto en planta.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setRegistrarLlegadaZona(true);
+              setStep('ot_form');
+            }}
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+          >
+            <MapPin className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Ingreso a Base + Llegada a {zoneLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setRegistrarLlegadaZona(false);
+              setStep('ot_form');
+            }}
+            className="w-full h-[52px] px-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          >
+            <LogIn className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Solo Ingreso a Base</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onResetScan}
+            className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-600 dark:text-slate-300 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          >
+            Cancelar y re-escanear
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Caso B: Unidad YA está en Base -> Llegada o Salida contextual de mi zona
+  const isInMyZone =
+    miZona?.estado_en_zona === 'RESERVADO' || miZona?.estado_en_zona === 'TRABAJANDO';
+
+  return (
+    <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+      <div className="text-center space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+          Unidad en Base
+        </p>
+
+        <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+          <UnitLicensePlate
+            plate={displayDominio}
+            label="Tractor"
+            size="md"
+            numberValue={resolved.tractor_n}
+          />
+          {hasSemiAsset && resolved.semi_dominio && (
+            <UnitLicensePlate
+              plate={resolved.semi_dominio}
+              label="Semi"
+              size="md"
+              numberValue={resolved.semi_n}
+            />
+          )}
+        </div>
+      </div>
+
+      {isInMyZone ? (
+        <div className="rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-3.5 text-center space-y-1">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            {miZona?.estado_en_zona === 'TRABAJANDO'
+              ? `Trabajando en ${miZona.box_name || 'Box'}${miZona.estado_box ? ` · ${miZona.estado_box.toUpperCase()}` : ''}`
+              : `Reservado esperando box en ${miZona?.zone_name || zoneLabel}`}
+          </p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Podés registrar la Salida de Zona o gestionarla desde {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Boxes' : 'Pendientes'}.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-700/60 p-3.5 text-center space-y-1">
+          <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
+            {miZona?.estado_en_zona === 'PREASIGNADO'
+              ? `Preasignada en ${miZona.zone_name || zoneLabel}. Pasará a Reservado.`
+              : `Se registrará Llegada (Reservado) en ${miZona?.zone_name || zoneLabel}.`}
+          </p>
+          {miZona?.en_otra_zona && (
+            <p className="text-xs text-amber-800 dark:text-amber-200">
+              Nota: cerrará su estadía previa activa en {miZona.en_otra_zona}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {confirmError && (
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-3 text-sm text-red-900 dark:text-red-100 flex items-start gap-2.5"
+        >
+          <XCircle
+            className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <span>{confirmError}</span>
+        </div>
+      )}
+
+      {isInMyZone ? (
+        step === 'confirm_salida' ? (
+          <div className="rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 p-4 space-y-3">
+            <p className="text-sm font-semibold text-red-950 dark:text-red-100 text-center">
+              ¿Confirmás la Salida de {zoneLabel}? La unidad pasará a Terminado.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void onConfirmSalida()}
+                className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 transition-transform"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                    <span>Finalizando...</span>
+                  </>
+                ) : (
+                  <span>Confirmar Salida de Zona</span>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setStep('choose')}
+                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => setStep('confirm_salida')}
+              className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 transition-transform"
+            >
+              <span>Registrar Salida de {zoneLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onNavigateTab(miZona?.estado_en_zona === 'TRABAJANDO' ? 'boxes' : 'pendientes')
+              }
+              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            >
+              {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Ver en Boxes' : 'Ver en Pendientes'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetScan}
+              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-medium text-base"
+            >
+              Escanear otra unidad
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void onConfirmLlegada()}
+            className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                <span>Registrando...</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <span>Confirmar Llegada a {miZona?.zone_name || zoneLabel}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onResetScan}
+            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          >
+            Cancelar y re-escanear
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

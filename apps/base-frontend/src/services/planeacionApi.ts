@@ -244,6 +244,7 @@ function isTallerPathname(): boolean {
   return (
     typeof window !== 'undefined' &&
     (window.location.pathname.startsWith('/taller') ||
+      window.location.pathname.startsWith('/qr') ||
       window.location.pathname.startsWith('/login'))
   );
 }
@@ -551,6 +552,34 @@ export async function bajaCircuito(circuitoId: string) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
       typeof err.error === 'string' ? err.error : 'Error dando de baja el circuito',
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
+export async function actualizarNumerosCircuito(
+  circuitoId: string,
+  payload: { tractorN?: string | null; semiN?: string | null }
+): Promise<{
+  success: boolean;
+  circuito_id: string;
+  tractor_n: string | null;
+  semi_n: string | null;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/circuitos/${circuitoId}/numeros`,
+    {
+      method: 'PATCH',
+      headers: buildSessionHeaders(),
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error actualizando números del circuito'),
       res.status
     );
   }

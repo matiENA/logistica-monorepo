@@ -77,6 +77,8 @@ export function usePlaneacionKanban(enabled = true) {
       (c) =>
         c.tractor_plate.toLowerCase().includes(q) ||
         c.semi_plate.toLowerCase().includes(q) ||
+        (c.tractor_n || '').toLowerCase().includes(q) ||
+        (c.semi_n || '').toLowerCase().includes(q) ||
         c.n_ute.toLowerCase().includes(q) ||
         (c.patente_cruzada || '').toLowerCase().includes(q)
     );
@@ -188,6 +190,8 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_plate: h.tractor_plate || '',
         semi_id: h.semi_id,
         semi_plate: h.semi_plate || '',
+        tractor_n: h.tractor_n ?? null,
+        semi_n: h.semi_n ?? null,
         modalidad_tracking: h.modalidad_tracking,
         box_id: h.box_id || '',
         box_name: h.box_name || '',
@@ -246,6 +250,8 @@ export function usePlaneacionKanban(enabled = true) {
       (c) =>
         c.tractor_plate.toLowerCase().includes(q) ||
         c.semi_plate.toLowerCase().includes(q) ||
+        (c.tractor_n || '').toLowerCase().includes(q) ||
+        (c.semi_n || '').toLowerCase().includes(q) ||
         c.box_name.toLowerCase().includes(q) ||
         c.zone_name.toLowerCase().includes(q) ||
         c.n_ute.toLowerCase().includes(q) ||
@@ -348,6 +354,8 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_plate: circ.tractor_plate || '',
         semi_id: circ.semi_id,
         semi_plate: circ.semi_plate || '',
+        tractor_n: circ.tractor_n ?? null,
+        semi_n: circ.semi_n ?? null,
         modalidad_tracking: circ.modalidad_tracking,
         zone_id: null,
         zone_name: 'Sin asignar',
@@ -386,6 +394,8 @@ export function usePlaneacionKanban(enabled = true) {
           tractor_plate: a.tractor_plate || '',
           semi_id: a.semi_id,
           semi_plate: a.semi_plate || '',
+          tractor_n: a.tractor_n ?? null,
+          semi_n: a.semi_n ?? null,
           modalidad_tracking: a.modalidad_tracking,
           zone_id: a.zone_id,
           zone_name: a.zone_name,
@@ -423,6 +433,8 @@ export function usePlaneacionKanban(enabled = true) {
           tractor_plate: a.tractor_plate || '',
           semi_id: a.semi_id,
           semi_plate: a.semi_plate || '',
+          tractor_n: a.tractor_n ?? null,
+          semi_n: a.semi_n ?? null,
           modalidad_tracking: a.modalidad_tracking,
           zone_id: a.zone_id,
           zone_name: a.zone_name,
@@ -488,6 +500,8 @@ export function usePlaneacionKanban(enabled = true) {
           tractor_plate: h.tractor_plate || '',
           semi_id: h.semi_id,
           semi_plate: h.semi_plate || '',
+          tractor_n: h.tractor_n ?? null,
+          semi_n: h.semi_n ?? null,
           modalidad_tracking: h.modalidad_tracking,
           zone_id: h.zone_id,
           zone_name: zones[0] || h.zone_name || 'Sin Zona',
@@ -525,6 +539,8 @@ export function usePlaneacionKanban(enabled = true) {
           (item) =>
             item.tractor_plate.toLowerCase().includes(q) ||
             item.semi_plate.toLowerCase().includes(q) ||
+            (item.tractor_n || '').toLowerCase().includes(q) ||
+            (item.semi_n || '').toLowerCase().includes(q) ||
             item.n_ute.toLowerCase().includes(q) ||
             item.zone_name.toLowerCase().includes(q) ||
             item.box_name.toLowerCase().includes(q) ||
@@ -656,6 +672,8 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_plate: sourceCard.tractor_plate,
         semi_id: sourceCard.semi_id,
         semi_plate: sourceCard.semi_plate,
+        tractor_n: sourceCard.tractor_n ?? null,
+        semi_n: sourceCard.semi_n ?? null,
         modalidad_tracking: sourceCard.modalidad_tracking,
         zone_id: targetZoneId,
         zone_name: targetZone?.zone_name || sourceCard.zone_name,
@@ -729,6 +747,8 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_plate: sourceCard.tractor_plate,
         semi_id: sourceCard.semi_id,
         semi_plate: sourceCard.semi_plate,
+        tractor_n: sourceCard.tractor_n ?? null,
+        semi_n: sourceCard.semi_n ?? null,
         modalidad_tracking: sourceCard.modalidad_tracking,
         zone_id: targetZoneId,
         zone_name: targetZone?.zone_name || sourceCard.zone_name,
@@ -926,6 +946,8 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_plate: sourceCirc.tractor_plate,
         semi_id: sourceCirc.semi_id,
         semi_plate: sourceCirc.semi_plate,
+        tractor_n: sourceCirc.tractor_n ?? null,
+        semi_n: sourceCirc.semi_n ?? null,
         modalidad_tracking: sourceCirc.modalidad_tracking,
         zone_id: targetZoneId,
         zone_name: targetZone?.zone_name || 'Zona',
@@ -981,6 +1003,8 @@ export function usePlaneacionKanban(enabled = true) {
               tractor_plate: src.tractor_plate || '',
               semi_id: src.semi_id ?? null,
               semi_plate: src.semi_plate || '',
+              tractor_n: src.tractor_n ?? null,
+              semi_n: src.semi_n ?? null,
               modalidad_tracking: src.modalidad_tracking,
               es_desunido: Boolean(matchedCirc?.es_desunido),
               patente_cruzada: matchedCirc?.patente_cruzada ?? null,
@@ -1227,6 +1251,37 @@ export function usePlaneacionKanban(enabled = true) {
     [queryClient]
   );
 
+  const optimisticUpdateCircuitoNumeros = useCallback(
+    (
+      circuitoId: string,
+      patch: { tractorN?: string | null; semiN?: string | null }
+    ): BoardResponse | undefined => {
+      const prevBoard = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
+      if (!prevBoard) return prevBoard;
+
+      const applyPatch = <T extends { circuito_id?: string; tractor_n?: string | null; semi_n?: string | null }>(
+        item: T
+      ): T => {
+        if (item.circuito_id !== circuitoId) return item;
+        return {
+          ...item,
+          ...(patch.tractorN !== undefined ? { tractor_n: patch.tractorN } : {}),
+          ...(patch.semiN !== undefined ? { semi_n: patch.semiN } : {}),
+        };
+      };
+
+      queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
+        ...prevBoard,
+        circuitos_abiertos: (prevBoard.circuitos_abiertos ?? []).map((c) => applyPatch(c)),
+        activos: (prevBoard.activos ?? []).map((a) => applyPatch(a)),
+        holds: (prevBoard.holds ?? []).map((h) => applyPatch(h)),
+      });
+
+      return prevBoard;
+    },
+    [queryClient]
+  );
+
   const rollbackBoard = useCallback(
     (previousSnapshot: BoardResponse | undefined) => {
       if (previousSnapshot) {
@@ -1273,6 +1328,7 @@ export function usePlaneacionKanban(enabled = true) {
     optimisticUndoCard,
     optimisticSyncCircuitoNotes,
     optimisticReorderCircuitoTimeline,
+    optimisticUpdateCircuitoNumeros,
     rollbackBoard,
   };
 }

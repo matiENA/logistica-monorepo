@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, MapPin, Pin, User, X } from 'lucide-react';
+import { History, Loader2, MapPin, Navigation, Pin, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CircuitoTimelineStep, PlaneacionCard, ProcesoNota } from '../../types/planeacion';
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
+import {
+  resolveCardGeneralStatus,
+  resolveLocationMeta,
+} from '../../utils/cardStatusMeta';
 
 export interface UnitPlaneacionCardProps {
   card: PlaneacionCard;
@@ -14,16 +18,20 @@ export interface UnitPlaneacionCardProps {
   onPinChange?: (cardId: string, isPinned: boolean) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
   onUndoCard?: (card: PlaneacionCard) => void;
+  onUpdateCircuitoNumeros?: (
+    circuitoId: string,
+    patch: { tractorN?: string | null; semiN?: string | null }
+  ) => Promise<void> | void;
   /** Slot extensible para inyectar métricas/badges adicionales sin romper el layout base */
   extraRightSlot?: React.ReactNode;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
 }
 
-const SMOOTH_EASE = 'duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+const SMOOTH_EASE = 'duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none';
 
 type ZoneCardState = 'reposo' | 'hover' | 'pinned';
-type CardVisualTone = 'standard' | 'yellow' | 'freed';
+type CardVisualTone = 'standard' | 'reservado' | 'yellow' | 'freed';
 
 interface CardToneTheme {
   surfaceReposo: string;
@@ -70,6 +78,29 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     llegadaTimeText: 'text-amber-800',
     inputClasses:
       'border-zinc-300 hover:border-zinc-500 focus:border-zinc-950 text-zinc-800 placeholder:text-zinc-500',
+  },
+  reservado: {
+    surfaceReposo:
+      'bg-[#EFF6FF] border border-[#2563EB]/70 shadow-[0_1px_3px_rgba(37,99,235,0.08)] hover:border-[#1D4ED8] hover:shadow-md',
+    surfaceHover: 'bg-[#DBEAFE] border border-[#1D4ED8] shadow-md',
+    surfacePinned: 'bg-[#DBEAFE] border border-[#1D4ED8] ring-1 ring-blue-700/35 shadow-sm',
+    locationHeaderText: 'text-[#1E40AF]',
+    noteLocationText: 'text-[#1E40AF]',
+    noteAuthorText: 'text-zinc-900',
+    noteAuthorIcon: 'text-[#1E40AF]',
+    noteTimestampText: 'text-[#1E3A8A]/85',
+    noteBodyText: 'text-zinc-950',
+    loadingNotesText: 'text-[#1E40AF]',
+    emptyNotesText: 'text-[#1E40AF]/80',
+    notesDividerBorder: 'border-blue-600/30',
+    previewDividerBorder: 'border-blue-600/25',
+    pinIconText: 'text-[#1E40AF]',
+    undoButton: 'text-[#1E40AF]/80 hover:text-red-800 hover:bg-red-600/15',
+    zoneBoxPrefixText: 'text-[#1E40AF]',
+    zoneBoxSeparatorText: 'text-[#2563EB]/50',
+    llegadaTimeText: 'text-[#1D4ED8]',
+    inputClasses:
+      'border-[#2563EB]/60 hover:border-[#1E40AF] focus:border-zinc-950 text-zinc-950 placeholder:text-[#1E40AF]/75',
   },
   yellow: {
     surfaceReposo:
@@ -197,6 +228,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   onPinChange,
   onNoteAdded,
   onUndoCard,
+  onUpdateCircuitoNumeros,
   extraRightSlot,
   draggable = true,
   onDragStart,
@@ -206,17 +238,22 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const [isBadgeEditing, setIsBadgeEditing] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
-  const isHorizontallyExpanded = isZoneExpanded || isPinned || isInputFocused;
+  const isHorizontallyExpanded = isZoneExpanded || isPinned || isInputFocused || isBadgeEditing;
   const cardState = resolveZoneCardState({
     isPinned,
     isHovered: isHovered && isHorizontallyExpanded,
-    isInputFocused,
+    isInputFocused: isInputFocused || isBadgeEditing,
   });
   const stateSpec = ZONE_CARD_STATE_SPEC[cardState];
+  const canEditBadges = Boolean(
+    onUpdateCircuitoNumeros && card.circuito_id && !card.circuito_id.startsWith('temp_')
+  );
+  const showEmptyNumberBadge = canEditBadges && (cardState === 'hover' || cardState === 'pinned');
 
   const isDraggingRef = useRef(false);
   const isPinnedRef = useRef(false);
@@ -248,10 +285,15 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
 
   const targetId = card.hold_id || card.proceso_id;
   const isPreasignadoHold = Boolean(card.hold_id || card.etapa_ciclo === 'PLANIFICADO_HOLD');
+  const isFinalizado = !isPreasignadoHold && Boolean(card.salida_at);
+  const isTrabajando = !isPreasignadoHold && Boolean(card.inicio_at && !card.salida_at);
+  const isReservado = !isPreasignadoHold && Boolean(card.llegada_at && !card.inicio_at && !card.salida_at);
   const isUnfinalizedPreasignado = isPreasignadoHold && Boolean(card.en_proceso_activo);
   const isFreedPreasignado =
     isPreasignadoHold && !isUnfinalizedPreasignado && Boolean(card.liberado_circuito);
-  const cardTone: CardVisualTone = isUnfinalizedPreasignado
+  const cardTone: CardVisualTone = isReservado
+    ? 'reservado'
+    : isUnfinalizedPreasignado
     ? 'yellow'
     : isFreedPreasignado
     ? 'freed'
@@ -266,6 +308,108 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       card.salida_origen_box ||
       (card.box_name && card.box_name !== 'Sin Box' ? card.box_name : '')
     : card.box_name || '';
+
+  const locationMeta = resolveLocationMeta({
+    isHold: isPreasignadoHold,
+    isFinalizado,
+    isReservado,
+    isTrabajando,
+    enProcesoActivo: card.en_proceso_activo,
+    originZone: lastZone,
+    currentZone: card.zone_name,
+  });
+
+  const generalStatus = resolveCardGeneralStatus({
+    isHold: isPreasignadoHold,
+    isReservado,
+    isTrabajando,
+    isFinalizado,
+    enProcesoActivo: card.en_proceso_activo,
+    liberadoCircuito: isFreedPreasignado,
+    estadoBox: card.estado ?? null,
+    originZone: lastZone,
+  });
+
+  const statusDotClass =
+    generalStatus.status === 'RESERVADO_EN_ZONA'
+      ? 'bg-blue-700'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
+        generalStatus.status === 'TRABAJANDO_AFUERA'
+      ? 'bg-amber-700'
+      : generalStatus.status === 'PREASIGNADO_LIBRE' ||
+        generalStatus.status === 'TRABAJANDO_ADENTRO'
+      ? 'bg-emerald-700'
+      : 'bg-zinc-500';
+
+  const statusCompactTextClass =
+    generalStatus.status === 'RESERVADO_EN_ZONA'
+      ? 'text-[#1E40AF]'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
+      ? 'text-[#78350F]'
+      : generalStatus.status === 'TRABAJANDO_AFUERA'
+      ? 'text-amber-800'
+      : generalStatus.status === 'PREASIGNADO_LIBRE' ||
+        generalStatus.status === 'TRABAJANDO_ADENTRO'
+      ? 'text-[#065F46]'
+      : 'text-zinc-600';
+
+  const statusPillClass =
+    generalStatus.status === 'RESERVADO_EN_ZONA'
+      ? 'bg-blue-100/90 border-blue-700/40 text-[#1E3A8A]'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
+      ? 'bg-amber-200/80 border-amber-700/40 text-[#78350F]'
+      : generalStatus.status === 'PREASIGNADO_LIBRE'
+      ? 'bg-emerald-100/90 border-emerald-700/40 text-[#065F46]'
+      : generalStatus.status === 'TRABAJANDO_ADENTRO'
+      ? 'bg-emerald-50 border-emerald-700/35 text-[#065F46]'
+      : generalStatus.status === 'TRABAJANDO_AFUERA'
+      ? 'bg-amber-50 border-amber-700/40 text-[#92400E]'
+      : 'bg-zinc-100 border-zinc-400/60 text-zinc-700';
+
+  const locationHeaderColorClass =
+    locationMeta.mode === 'ACTIVA_OTRA_ZONA'
+      ? 'text-[#78350F]'
+      : locationMeta.mode === 'ACTUAL_LOCAL'
+      ? isReservado
+        ? 'text-[#1E40AF]'
+        : 'text-[#065F46]'
+      : isFreedPreasignado
+      ? 'text-[#065F46]'
+      : 'text-zinc-600';
+
+  const renderLocationIcon = () => {
+    if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
+      return (
+        <Navigation
+          size={12}
+          strokeWidth={2}
+          aria-hidden="true"
+          focusable="false"
+          className={`shrink-0 ${locationHeaderColorClass}`}
+        />
+      );
+    }
+    if (locationMeta.mode === 'ACTUAL_LOCAL') {
+      return (
+        <MapPin
+          size={12}
+          strokeWidth={2}
+          aria-hidden="true"
+          focusable="false"
+          className={`shrink-0 ${locationHeaderColorClass}`}
+        />
+      );
+    }
+    return (
+      <History
+        size={12}
+        strokeWidth={2}
+        aria-hidden="true"
+        focusable="false"
+        className={`shrink-0 ${locationHeaderColorClass}`}
+      />
+    );
+  };
 
   const totalNotesCount = Math.max(card.notes_count ?? 0, card.notes?.length ?? 0);
   const latestProcessNote =
@@ -351,7 +495,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
     leaveTimerRef.current = setTimeout(() => {
       setIsHovered(false);
-    }, 90);
+    }, 140);
   };
 
   const handleKeyDownNote = async (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -605,19 +749,64 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
       } cursor-pointer select-none flex flex-col`}
     >
-      {/* Banda Superior 1:1: Patentes a la izquierda | Ubicación y datos relacionados a la derecha (despliegue horizontal 150ms) */}
+      {/* Micro-indicador de estado general en reposo (columna angosta / zoom-out) con acordeón suave */}
       <div
-        className={`flex items-stretch w-full min-w-0 ${
-          isHorizontallyExpanded ? 'justify-between' : 'justify-center'
+        aria-hidden={isHorizontallyExpanded}
+        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
+          !isHorizontallyExpanded
+            ? 'grid-rows-[1fr] opacity-100 mb-1'
+            : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
         }`}
       >
+        <div className="overflow-hidden min-h-0">
+          <div className="flex items-center justify-center gap-1 w-full leading-none">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+            <span
+              className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
+            >
+              {generalStatus.compactLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Banda Superior 1:1: Patentes a la izquierda | Ubicación y datos relacionados a la derecha (despliegue horizontal suave) */}
+      <div className="flex items-stretch justify-center w-full min-w-0">
         {/* Columna Izquierda: Par de Patentes (Tractor arriba, Semi abajo) */}
         <div className="flex flex-col justify-center gap-1.5 shrink-0">
           {(card.tractor_plate || card.modalidad_tracking !== 'SOLO_SEMI') && (
-            <UnitLicensePlate plate={card.tractor_plate} label="Tractor" size="sm" />
+            <UnitLicensePlate
+              plate={card.tractor_plate}
+              label="Tractor"
+              size="sm"
+              numberValue={card.tractor_n}
+              showEmptyBadge={showEmptyNumberBadge}
+              editableNumber={canEditBadges}
+              onEditStateChange={setIsBadgeEditing}
+              onCommitNumber={
+                canEditBadges && card.circuito_id
+                  ? (nextVal) =>
+                      onUpdateCircuitoNumeros?.(card.circuito_id!, { tractorN: nextVal })
+                  : undefined
+              }
+            />
           )}
           {(card.semi_plate || card.modalidad_tracking !== 'SOLO_TRACTOR') && (
-            <UnitLicensePlate plate={card.semi_plate} label="Semi" size="sm" />
+            <UnitLicensePlate
+              plate={card.semi_plate}
+              label="Semi"
+              size="sm"
+              numberValue={card.semi_n}
+              showEmptyBadge={showEmptyNumberBadge}
+              editableNumber={canEditBadges}
+              onEditStateChange={setIsBadgeEditing}
+              onCommitNumber={
+                canEditBadges && card.circuito_id
+                  ? (nextVal) =>
+                      onUpdateCircuitoNumeros?.(card.circuito_id!, { semiN: nextVal })
+                  : undefined
+              }
+            />
           )}
         </div>
 
@@ -630,20 +819,14 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
               : 'max-w-0 opacity-0 pl-0 pointer-events-none'
           }`}
         >
-          {/* Header de Ubicación con Timestamp/Indicador Libre y Pin Top-Right */}
+          {/* Header de Ubicación (3 estados: UBICACIÓN ACTUAL / EN OTRA ZONA / ÚLTIMA UBICACIÓN) + Timestamp + Pin */}
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             <div className="flex items-center gap-1 min-w-0">
-              <MapPin
-                size={12}
-                strokeWidth={2}
-                aria-hidden="true"
-                focusable="false"
-                className={`shrink-0 ${toneTheme.locationHeaderText}`}
-              />
+              {renderLocationIcon()}
               <span
-                className={`text-[9.5px] font-mono font-bold uppercase tracking-wider truncate ${toneTheme.locationHeaderText}`}
+                className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
               >
-                {isPreasignadoHold ? 'ÚLTIMA UBICACIÓN' : 'UBICACIÓN'}
+                {locationMeta.label}
               </span>
             </div>
 
@@ -711,7 +894,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             </div>
           </div>
 
-          {/* Explicitación: Tanto de Zona como Box (Escalón 1 de jerarquía en la card) */}
+          {/* Explicitación: Zona | Box + Pill discreto de Estado General */}
           <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12px] leading-tight w-full min-w-0">
             <span
               className={`inline-flex items-baseline gap-1 min-w-0 max-w-full ${toneTheme.zoneBoxPrefixText}`}
@@ -732,10 +915,21 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             >
               <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX:</span>
               <span className="font-extrabold font-mono truncate text-zinc-950">
-                {lastBox || 'Sin Box'}
+                {isReservado ? 'Sin Box' : lastBox || 'Sin Box'}
               </span>
             </span>
           </div>
+
+          {!isFinalizado && (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider truncate ${statusPillClass}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                <span className="truncate">{generalStatus.expandedLabel}</span>
+              </span>
+            </div>
+          )}
 
           {extraRightSlot}
         </div>

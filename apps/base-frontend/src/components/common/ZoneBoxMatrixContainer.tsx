@@ -41,6 +41,7 @@ export interface ZoneDropTarget {
 
 export interface ZoneBoxMatrixContainerProps {
   zoneLabel: string;
+  zoneSubtitle?: string;
   totalCount: number;
   slots: ZoneBoxSlotItem[];
   circuitosTimelines?: Record<string, CircuitoTimelineStep[]>;
@@ -76,6 +77,7 @@ export interface ZoneBoxMatrixContainerProps {
 
 export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
   zoneLabel,
+  zoneSubtitle,
   totalCount,
   slots,
   circuitosTimelines,
@@ -298,7 +300,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
           setDragOverOperarioBoxId(null);
         }}
         onClick={(e) => handleOperarioChipClick(e, op, sourceBoxId)}
-        className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wide transition-colors ${
+        className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wide transition-[background-color,border-color,color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
           isMenuOpen
             ? 'border-sky-400 bg-sky-500/20 text-sky-100'
             : isBeingDragged
@@ -424,12 +426,17 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         isOverSection ? borderOver : borderIdle
       }`}
     >
-      {/* Header de Contenedor: Label Relacional de la Zona + Operarios sin box (si aplica) */}
+      {/* Header de Contenedor: Label Relacional de la Zona + Subtítulo explícito + Operarios sin box */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 ui-divider-dashed-subtle-b border-[#1A2232] shrink-0">
-        <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase truncate">
-            {zoneLabel}
-          </h2>
+        <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <div className="flex flex-col min-w-0">
+            <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase truncate leading-tight">
+              {zoneLabel}
+            </h2>
+            <span className="text-[11px] text-zinc-400 truncate leading-tight mt-0.5">
+              {zoneSubtitle || `Trabajando en boxes de ${zoneLabel}`}
+            </span>
+          </div>
 
           {showUnassignedBar && (
             <div

@@ -281,14 +281,25 @@ const createHoldSchema = zod_1.z.object({
     notaPlanificacion: zod_1.z.string().max(1000).nullable().optional(),
     procesoOrigenId: zod_1.z.string().uuid().nullable().optional(),
 });
+const circuitoNumeroSchema = zod_1.z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^\d{1,5}$/.test(v), 'Solo se admiten dígitos numéricos (máximo 5 caracteres).')
+    .transform((v) => (v === '' ? null : v));
 const altaCircuitoSchema = zod_1.z.object({
     unidadId: zod_1.z.string().uuid().nullable().optional(),
     tractorId: zod_1.z.string().uuid().nullable().optional(),
     semiId: zod_1.z.string().uuid().nullable().optional(),
-    tractorN: zod_1.z.string().max(100).nullable().optional(),
-    semiN: zod_1.z.string().max(100).nullable().optional(),
+    tractorN: circuitoNumeroSchema.nullable().optional(),
+    semiN: circuitoNumeroSchema.nullable().optional(),
     notaTexto: zod_1.z.string().max(1000).nullable().optional(),
 });
+const patchCircuitoNumerosSchema = zod_1.z
+    .object({
+    tractorN: circuitoNumeroSchema.nullable().optional(),
+    semiN: circuitoNumeroSchema.nullable().optional(),
+})
+    .refine((data) => data.tractorN !== undefined || data.semiN !== undefined, 'Debe indicar tractorN o semiN.');
 const desunirCircuitoSchema = zod_1.z.object({
     mantenerEn: zod_1.z.enum(['TRACTOR', 'SEMI']).optional(),
 });
@@ -327,6 +338,9 @@ const qrAltaCircuitoSchema = zod_1.z.object({
         .trim()
         .min(3, 'Dominio de tractor inválido.')
         .max(32, 'Dominio de tractor demasiado largo.'),
+    tractorN: circuitoNumeroSchema.nullable().optional(),
+    semiN: circuitoNumeroSchema.nullable().optional(),
+    registrarLlegadaZona: zod_1.z.boolean().optional().default(false),
 });
 const qrSalidaSchema = zod_1.z.object({
     dominioTractor: zod_1.z
@@ -338,6 +352,13 @@ const qrSalidaSchema = zod_1.z.object({
 });
 function createPlaneacionRouter(io) {
     const router = (0, express_1.Router)();
+    hotRamBaseService_js_1.hotRamBaseService.startCrossInstanceSync(({ updatedAt, payload }) => {
+        io.emit('planeacion_board_updated', {
+            reason: 'remote_db_sync',
+            payload,
+            updatedAt,
+        });
+    });
     // Autenticación de Usuarios de Taller (base.usuarios_taller / base.fn_login_usuario_taller)
     router.post('/auth/login', async (req, res) => {
         const parsed = loginTallerSchema.safeParse({
@@ -730,15 +751,23 @@ function createPlaneacionRouter(io) {
             return;
         }
         try {
-            const circuito = await hotRamBaseService_js_1.hotRamBaseService.altaCircuitoPorDominioTractor(parsed.data.dominioTractor, actor.userId);
+            const result = await hotRamBaseService_js_1.hotRamBaseService.altaCircuitoPorDominioTractor(parsed.data.dominioTractor, actor.userId, {
+                tractorN: parsed.data.tractorN ?? null,
+                semiN: parsed.data.semiN ?? null,
+                registrarLlegadaZona: parsed.data.registrarLlegadaZona,
+                actorZoneId: actor.zone_id,
+            });
+            const llegadaZona = 'llegada_zona' in result ? result.llegada_zona ?? null : null;
             io.emit('planeacion_board_updated', {
-                action: 'CIRCUITO_ALTA',
-                circuitoId: circuito.circuito_id,
+                action: parsed.data.registrarLlegadaZona ? 'CIRCUITO_ALTA_Y_LLEGADA' : 'CIRCUITO_ALTA',
+                circuitoId: result.circuito_id,
+                ...(llegadaZona ? { procesoId: llegadaZona.proceso_id } : {}),
                 updatedAt: Date.now(),
             });
             res.status(201).json({
                 success: true,
-                circuito,
+                circuito: result,
+                ...(llegadaZona ? { llegada_zona: llegadaZona } : {}),
             });
         }
         catch (err) {
@@ -868,6 +897,38 @@ function createPlaneacionRouter(io) {
         }
         catch (err) {
             sendRouteError(res, err, 'Error desuniendo el circuito');
+        }
+    });
+    router.patch('/circuitos/:id/numeros', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'editar tractor_n / semi_n del circuito');
+        if (!coordId)
+            return;
+        const circuitoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(circuitoId)) {
+            res.status(400).json({ success: false, error: 'ID de circuito inválido.' });
+            return;
+        }
+        const parsed = patchCircuitoNumerosSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            res.status(400).json({
+                success: false,
+                error: formatZodError(parsed.error, 'Datos numéricos inválidos (máximo 5 dígitos).'),
+            });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.actualizarNumerosCircuito(circuitoId, parsed.data);
+            io.emit('planeacion_board_updated', {
+                action: 'CIRCUITO_NUMEROS_UPDATED',
+                circuitoId,
+                tractorN: result.tractor_n,
+                semiN: result.semi_n,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error actualizando tractor_n / semi_n del circuito');
         }
     });
     router.patch('/circuitos/:id/procesos-orden', async (req, res) => {

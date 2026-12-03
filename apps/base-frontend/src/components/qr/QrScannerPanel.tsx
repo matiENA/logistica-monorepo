@@ -33,7 +33,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
   const [cameraActive, setCameraActive] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [showManual, setShowManual] = useState(false);
+  const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [manualInput, setManualInput] = useState('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -53,7 +53,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       const dominio = extractDominioTractorFromQr(rawPayload);
       if (!dominio) {
         stopCamera();
-        const msg = 'QR inválido: no contiene un dominioTractor válido.';
+        const msg = 'QR inválido: no contiene un dominio de tractor válido.';
         setScanError(msg);
         toast.error(msg);
         return;
@@ -85,13 +85,13 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       setCameraError(
         err instanceof Error
           ? err.message
-          : 'No se pudo iniciar la cámara. Usá "Foto cámara" o ingreso manual.'
+          : 'No se pudo iniciar la cámara. Usá "Foto" o ingreso manual.'
       );
     }
   }, [handleRawDecoded, stopCamera]);
 
   useEffect(() => {
-    if (!active || showManual) {
+    if (!active || mode === 'manual') {
       stopCamera();
       return;
     }
@@ -117,7 +117,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       stopCamera();
     };
-  }, [active, showManual, bootCamera, stopCamera]);
+  }, [active, mode, bootCamera, stopCamera]);
 
   const handlePhotoCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -152,7 +152,6 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       setScanError('Ingresá un dominio válido (ej: AG088KS).');
       return;
     }
-    setShowManual(false);
     setManualInput('');
     setScanError(null);
     onDominioDetected(norm);
@@ -171,19 +170,66 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
         className="hidden"
       />
 
+      {/* Toggle superior Cámara / Manual (wireframe top bar · 48px táctil · 16px) */}
+      <div
+        role="tablist"
+        aria-label="Modo de lectura"
+        className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'camera'}
+          onClick={() => {
+            setScanError(null);
+            setMode('camera');
+          }}
+          className={`h-11 rounded-lg text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+            mode === 'camera'
+              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+          }`}
+        >
+          <Camera className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />
+          <span>Cámara</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'manual'}
+          onClick={() => {
+            setScanError(null);
+            setMode('manual');
+          }}
+          className={`h-11 rounded-lg text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+            mode === 'manual'
+              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+          }`}
+        >
+          <Keyboard className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />
+          <span>Manual</span>
+        </button>
+      </div>
+
       {displayError && (
         <div
           role="alert"
-          className="rounded-xl bg-red-950/70 border border-red-600/80 px-3.5 py-3 text-sm text-red-100 flex items-start gap-2.5"
+          className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-3 text-sm text-red-900 dark:text-red-100 flex items-start gap-2.5"
         >
-          <XCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-400" strokeWidth={2} aria-hidden="true" />
+          <XCircle
+            className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
           <span>{displayError}</span>
         </div>
       )}
 
-      {!showManual ? (
+      {mode === 'camera' ? (
         <>
-          <div className="relative w-full aspect-square max-h-[340px] rounded-xl overflow-hidden bg-[#11161F] border border-slate-700 flex items-center justify-center">
+          <div className="relative w-full aspect-square max-h-[320px] rounded-2xl overflow-hidden bg-slate-900 dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 flex items-center justify-center shadow-xs">
             <video
               ref={videoRef}
               playsInline
@@ -193,32 +239,44 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
             {cameraActive && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="w-52 h-52 rounded-xl border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(7,10,15,0.52)]" />
+                <div className="w-52 h-52 rounded-2xl border-2 border-emerald-400 shadow-[0_0_0_9999px_rgba(15,23,42,0.48)]" />
               </div>
             )}
 
             {!cameraActive && !cameraError && !photoBusy && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-                <Loader2 className="w-7 h-7 animate-spin text-emerald-400 mb-2.5" strokeWidth={2} aria-hidden="true" />
-                <p className="text-sm text-slate-300">Activando cámara...</p>
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-100 dark:bg-[#11161F]">
+                <Loader2
+                  className="w-7 h-7 animate-spin text-emerald-700 dark:text-emerald-400 mb-2.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Activando cámara...
+                </p>
               </div>
             )}
 
             {photoBusy && (
-              <div className="absolute inset-0 bg-[#070A0F]/85 flex flex-col items-center justify-center p-6 text-center">
-                <Loader2 className="w-7 h-7 animate-spin text-emerald-400 mb-2.5" strokeWidth={2} aria-hidden="true" />
-                <p className="text-sm text-slate-100">Leyendo QR de la foto...</p>
+              <div className="absolute inset-0 bg-slate-900/85 flex flex-col items-center justify-center p-6 text-center">
+                <Loader2
+                  className="w-7 h-7 animate-spin text-emerald-400 mb-2.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                <p className="text-sm text-white">Leyendo QR de la foto...</p>
               </div>
             )}
 
             {cameraError && !photoBusy && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center gap-3">
-                <Camera className="w-8 h-8 text-amber-400" strokeWidth={2} aria-hidden="true" />
-                <p className="text-sm text-slate-200 leading-relaxed">{cameraError}</p>
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center gap-3 bg-slate-50 dark:bg-[#11161F]">
+                <Camera className="w-8 h-8 text-amber-600 dark:text-amber-400" strokeWidth={2} aria-hidden="true" />
+                <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {cameraError}
+                </p>
                 <button
                   type="button"
                   onClick={() => void bootCamera()}
-                  className="h-12 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-500 text-base font-medium text-white inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
+                  className="h-12 px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 active:scale-[0.98] border border-transparent dark:border-slate-500 text-base font-medium text-white inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
                 >
                   <RefreshCw className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
                   <span>Reintentar cámara</span>
@@ -227,42 +285,32 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
             )}
           </div>
 
-          <p className="text-center text-sm text-slate-300">{helperText}</p>
+          <p className="text-center text-sm text-slate-600 dark:text-slate-300">{helperText}</p>
 
-          {/* Controles secundarios (Mobile Default 48px · font 16px · gap 12px · box-model parity) */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              disabled={photoBusy}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-12 px-4 rounded-xl bg-[#11161F] hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 border border-slate-600 text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <ImageIcon className="w-5 h-5 text-emerald-400 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span>Foto</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setScanError(null);
-                setShowManual(true);
-              }}
-              className="h-12 px-4 rounded-xl bg-[#11161F] hover:bg-slate-800 active:scale-[0.98] border border-slate-600 text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <Keyboard className="w-5 h-5 text-slate-300 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span>Manual</span>
-            </button>
-          </div>
+          {/* Fallback nativo Foto (48px · 16px · box-model border) */}
+          <button
+            type="button"
+            disabled={photoBusy}
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full h-12 px-4 rounded-xl bg-white dark:bg-[#11161F] hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+          >
+            <ImageIcon
+              className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+            <span>Foto con cámara nativa</span>
+          </button>
         </>
       ) : (
         <form
           onSubmit={handleManualSubmit}
-          className="bg-[#11161F] border border-slate-700 rounded-xl p-5 space-y-4"
+          className="bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 rounded-2xl p-5 space-y-4 shadow-xs"
         >
           <div>
             <label
               htmlFor="manual-dominio"
-              className="block text-sm font-medium text-slate-200 mb-2"
+              className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-2"
             >
               Dominio del tractor
             </label>
@@ -275,28 +323,16 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value.toUpperCase())}
               placeholder="Ej: AG088KS"
-              className="w-full h-12 rounded-xl bg-[#070A0F] border border-slate-600 px-3.5 text-base font-mono tracking-wider uppercase text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:border-emerald-400"
+              className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-mono tracking-wider uppercase text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
             />
           </div>
 
-          <div className="flex flex-col gap-3">
-            <button
-              type="submit"
-              className="w-full h-[52px] rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-            >
-              Buscar tractor
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowManual(false);
-                setScanError(null);
-              }}
-              className="w-full h-[52px] rounded-xl border border-slate-600 bg-transparent hover:bg-slate-800 active:scale-[0.98] text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-            >
-              Volver al escáner QR
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+          >
+            Buscar tractor
+          </button>
         </form>
       )}
     </div>

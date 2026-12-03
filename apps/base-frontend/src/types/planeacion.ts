@@ -51,6 +51,8 @@ export interface PlaneacionHold {
   tractor_plate: string;
   semi_id: string | null;
   semi_plate: string;
+  tractor_n?: string | null;
+  semi_n?: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
   zone_id: string;
   zone_name: string;
@@ -90,6 +92,8 @@ export interface PlaneacionCard {
   tractor_plate: string;
   semi_id: string | null;
   semi_plate: string;
+  tractor_n?: string | null;
+  semi_n?: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
   box_id: string;
   box_name: string;
@@ -225,6 +229,8 @@ export interface CircuitoTerminado {
   tractor_plate: string;
   semi_id: string | null;
   semi_plate: string;
+  tractor_n?: string | null;
+  semi_n?: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
   es_desunido: boolean;
   patente_cruzada: string | null;
@@ -246,6 +252,8 @@ export interface IdleDockItem {
   tractor_plate: string;
   semi_id: string | null;
   semi_plate: string;
+  tractor_n?: string | null;
+  semi_n?: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
   zone_id: string | null;
   zone_name: string;

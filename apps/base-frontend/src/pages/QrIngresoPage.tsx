@@ -1,18 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  CheckSquare,
-  ChevronRight,
-  LayoutGrid,
-  Loader2,
-  LogIn,
-  MapPin,
-  QrCode,
-  ShieldAlert,
-  XCircle,
-} from 'lucide-react';
+import { Loader2, Moon, QrCode, ShieldAlert, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   confirmarAltaCircuitoQr,
@@ -28,19 +15,28 @@ import {
   type QrResolveTractorResult,
 } from '../services/qrApi';
 import { extractDominioTractorFromQr } from '../services/qrDecoder';
-import { QrMobileShell, type FieldSection } from '../components/qr/QrMobileShell';
+import { useQrTheme } from '../hooks/useQrTheme';
+import { useQrZoneBoard } from '../hooks/useQrZoneBoard';
+import { QrMobileShell, type FieldTab } from '../components/qr/QrMobileShell';
 import { QrScannerPanel } from '../components/qr/QrScannerPanel';
-import { AdminBoxPlaceholderView } from '../components/qr/AdminBoxPlaceholderView';
+import {
+  QrPostScanView,
+  type PostScanDoneFeedback,
+} from '../components/qr/QrPostScanView';
+import { QrPendientesReservadosTab } from '../components/qr/QrPendientesReservadosTab';
+import { QrBoxesTab } from '../components/qr/QrBoxesTab';
+import {
+  QrActionBottomSheet,
+  type QrBottomSheetState,
+} from '../components/qr/QrActionBottomSheet';
 
-type ActionPhase = 'scan' | 'resolving' | 'confirm' | 'submitting' | 'done';
+type ScanPhase = 'scan' | 'resolving' | 'post_scan';
 
-interface DoneFeedback {
-  title: string;
-  subtitle: string;
-  dominio: string;
-  semiDominio: string | null;
-  continueToLlegadaDominio?: string | null;
-}
+const TAB_TITLES: Record<FieldTab, string> = {
+  scanner: 'Escáner QR',
+  pendientes: 'Pendientes y Reservados',
+  boxes: 'Boxes',
+};
 
 function formatShortTime(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -56,15 +52,9 @@ function formatShortTime(iso: string | null | undefined): string {
   }
 }
 
-const SECTION_TITLES: Record<FieldSection, string> = {
-  menu: 'Operación de Campo',
-  ingreso: 'Ingreso a Base',
-  llegada: 'Llegada a Zona',
-  boxes: 'Administración Box',
-  salida: 'Salida de Zona',
-};
-
 export const QrIngresoPage: React.FC = () => {
+  const { theme, toggleTheme } = useQrTheme();
+
   const [authChecking, setAuthChecking] = useState(true);
   const [sessionUser, setSessionUser] = useState<EncargadoZonaSession | null>(() =>
     getCachedEncargadoZonaUser()
@@ -76,16 +66,39 @@ export const QrIngresoPage: React.FC = () => {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Navegación principal + sub-estado de flujo QR
-  const [section, setSection] = useState<FieldSection>('menu');
-  const [phase, setPhase] = useState<ActionPhase>('scan');
+  // Navegación de 3 tabs (inicia directo en Escáner QR)
+  const [activeTab, setActiveTab] = useState<FieldTab>('scanner');
+
+  // Estado del Tab Escáner QR
+  const [scanPhase, setScanPhase] = useState<ScanPhase>('scan');
   const [scanError, setScanError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [resolved, setResolved] = useState<QrResolveTractorResult | null>(null);
-  const [doneFeedback, setDoneFeedback] = useState<DoneFeedback | null>(null);
-  const [returnToLlegadaAfterIngreso, setReturnToLlegadaAfterIngreso] = useState(false);
+  const [doneFeedback, setDoneFeedback] = useState<PostScanDoneFeedback | null>(null);
+
+  // Bottom sheet para Tabs Pendientes y Boxes
+  const [sheet, setSheet] = useState<QrBottomSheetState>(null);
 
   const handledQueryRawRef = useRef(false);
+
+  const handleUnauthorized = useCallback((message: string) => {
+    setSessionUser(null);
+    setLoginError(message);
+    setActiveTab('scanner');
+    setScanPhase('scan');
+    setSheet(null);
+  }, []);
+
+  const {
+    boxes,
+    reservados,
+    pendientes,
+    counts,
+    loading: boardLoading,
+    error: boardError,
+    refresh: refreshBoard,
+  } = useQrZoneBoard(sessionUser, handleUnauthorized);
 
   // 1. Verificación inicial de sesión persistente (30 días)
   useEffect(() => {
@@ -114,55 +127,54 @@ export const QrIngresoPage: React.FC = () => {
     };
   }, []);
 
-  const resetActionFlow = useCallback(() => {
-    setPhase('scan');
+  const resetScannerFlow = useCallback(() => {
+    setScanPhase('scan');
     setScanError(null);
     setConfirmError(null);
+    setSubmitting(false);
     setResolved(null);
     setDoneFeedback(null);
-    setReturnToLlegadaAfterIngreso(false);
   }, []);
 
-  const navigateSection = useCallback(
-    (next: FieldSection) => {
-      setSection(next);
-      resetActionFlow();
+  const handleSelectTab = useCallback(
+    (next: FieldTab) => {
+      setActiveTab(next);
+      if (next !== 'scanner' && scanPhase === 'post_scan' && doneFeedback) {
+        resetScannerFlow();
+      }
     },
-    [resetActionFlow]
+    [scanPhase, doneFeedback, resetScannerFlow]
   );
 
-  // 2. Resolver dominioTractor contra Hot RAM C1 (base.tractores + base.unidades + mi_zona)
+  // 2. Resolver dominioTractor contra Hot RAM C1
   const lookupDominio = useCallback(
-    async (dominioNormalizado: string, targetSection?: FieldSection) => {
-      if (targetSection) setSection(targetSection);
+    async (dominioNormalizado: string) => {
+      setActiveTab('scanner');
       setScanError(null);
       setConfirmError(null);
       setResolved(null);
       setDoneFeedback(null);
-      setPhase('resolving');
+      setScanPhase('resolving');
 
       try {
         const result = await resolveDominioTractor(dominioNormalizado);
         setResolved(result);
-        setPhase('confirm');
+        setScanPhase('post_scan');
       } catch (err) {
         if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
-          setSessionUser(null);
-          setLoginError(err.message);
-          setSection('menu');
-          setPhase('scan');
+          handleUnauthorized(err.message);
           return;
         }
         const msg = err instanceof Error ? err.message : 'No se pudo consultar el tractor.';
         setScanError(msg);
         toast.error(msg);
-        setPhase('scan');
+        setScanPhase('scan');
       }
     },
-    []
+    [handleUnauthorized]
   );
 
-  // 3. Soporte opcional ?raw=... en query string (abre directamente Ingreso a Base)
+  // 3. Soporte opcional ?raw=... en query string
   useEffect(() => {
     if (!sessionUser || handledQueryRawRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -172,9 +184,9 @@ export const QrIngresoPage: React.FC = () => {
       window.history.replaceState(null, '', window.location.pathname);
       const dom = extractDominioTractorFromQr(rawParam);
       if (dom) {
-        void lookupDominio(dom, 'ingreso');
+        void lookupDominio(dom);
       } else {
-        setSection('ingreso');
+        setActiveTab('scanner');
         setScanError('QR inválido: no contiene un dominioTractor válido.');
       }
     }
@@ -193,8 +205,8 @@ export const QrIngresoPage: React.FC = () => {
       const user = await loginEncargadoZona(username, password);
       setSessionUser(user);
       setPassword('');
-      setSection('menu');
-      resetActionFlow();
+      setActiveTab('scanner');
+      resetScannerFlow();
       toast.success(`Sesión iniciada: ${user.nombre_usuario}`);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Error al iniciar sesión.');
@@ -206,125 +218,197 @@ export const QrIngresoPage: React.FC = () => {
   const handleLogout = async () => {
     await logoutEncargadoZona();
     setSessionUser(null);
-    setSection('menu');
-    resetActionFlow();
+    setActiveTab('scanner');
+    resetScannerFlow();
+    setSheet(null);
   };
 
-  // Atajo UX: desde Llegada a Zona (si no está en Base) -> saltar a Ingreso a Base sin re-escanear
-  const handleJumpToIngresoFromLlegada = () => {
-    if (!resolved) return;
-    setConfirmError(null);
-    setReturnToLlegadaAfterIngreso(true);
-    setSection('ingreso');
-    setPhase('confirm');
-  };
+  const zoneLabel = sessionUser?.zone_name || 'tu zona';
 
-  // Confirmar acción según sección activa
-  const handleConfirmAction = async () => {
+  const handleConfirmIngreso = async (options: {
+    tractorN: string | null;
+    semiN: string | null;
+    registrarLlegadaZona: boolean;
+  }) => {
     if (!resolved || !resolved.found) return;
     const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
 
     setConfirmError(null);
-    setPhase('submitting');
+    setSubmitting(true);
     try {
-      if (section === 'ingreso') {
-        const circuito = await confirmarAltaCircuitoQr(dominioToSubmit);
-        const shouldOfferLlegada = returnToLlegadaAfterIngreso;
-        setReturnToLlegadaAfterIngreso(false);
-        setDoneFeedback({
-          title: 'Ingreso a Base registrado',
-          subtitle: circuito.ingreso_at
-            ? `Circuito abierto · ${formatShortTime(circuito.ingreso_at)}`
-            : 'Circuito abierto en planta',
-          dominio: dominioToSubmit,
-          semiDominio: resolved.semi_dominio,
-          continueToLlegadaDominio: shouldOfferLlegada ? dominioToSubmit : null,
-        });
-        setPhase('done');
-        toast.success(`Ingreso registrado: ${dominioToSubmit}`);
-        return;
-      }
+      const res = await confirmarAltaCircuitoQr(dominioToSubmit, {
+        tractorN: options.tractorN,
+        semiN: options.semiN,
+        registrarLlegadaZona: options.registrarLlegadaZona,
+      });
 
-      if (section === 'llegada') {
-        const res = await confirmarLlegadaZonaQr(dominioToSubmit);
-        setDoneFeedback({
-          title: 'Llegada a Zona registrada',
-          subtitle:
-            res.mode === 'PROMOTED_HOLD'
-              ? `Preasignación recibida en ${res.zone_name || sessionUser?.zone_name || 'tu zona'}`
-              : `Unidad reservada en ${res.zone_name || sessionUser?.zone_name || 'tu zona'}`,
-          dominio: dominioToSubmit,
-          semiDominio: resolved.semi_dominio,
-        });
-        setPhase('done');
-        toast.success(`Llegada registrada en ${res.zone_name || 'zona'}`);
-        return;
-      }
-
-      if (section === 'salida') {
-        const res = await confirmarSalidaZonaQr(dominioToSubmit);
-        setDoneFeedback({
-          title: 'Salida de Zona registrada',
-          subtitle: `Proceso finalizado en ${res.zone_name || sessionUser?.zone_name || 'tu zona'} · ${formatShortTime(res.salida_at)}`,
-          dominio: dominioToSubmit,
-          semiDominio: resolved.semi_dominio,
-        });
-        setPhase('done');
-        toast.success(`Salida registrada: ${dominioToSubmit}`);
-      }
+      await refreshBoard(true);
+      setDoneFeedback({
+        title: options.registrarLlegadaZona
+          ? `Ingreso a Base + Llegada a ${res.llegada_zona?.zone_name || zoneLabel}`
+          : 'Ingreso a Base registrado',
+        subtitle: options.registrarLlegadaZona
+          ? `Unidad reservada en ${res.llegada_zona?.zone_name || zoneLabel} · ${formatShortTime(res.ingreso_at)}`
+          : `Circuito abierto en planta · ${formatShortTime(res.ingreso_at)}`,
+        dominio: dominioToSubmit,
+        semiDominio: resolved.semi_dominio,
+        tractorN: res.tractor_n ?? options.tractorN,
+        semiN: res.semi_n ?? options.semiN,
+        nextTabHint: options.registrarLlegadaZona ? 'pendientes' : null,
+      });
+      toast.success(
+        options.registrarLlegadaZona
+          ? `Ingreso + Llegada registrados: ${dominioToSubmit}`
+          : `Ingreso a Base registrado: ${dominioToSubmit}`
+      );
     } catch (err) {
       if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
-        setSessionUser(null);
-        setLoginError(err.message);
-        setSection('menu');
-        setPhase('scan');
+        handleUnauthorized(err.message);
         return;
       }
-      const msg = err instanceof Error ? err.message : 'No se pudo completar la operación.';
+      const msg = err instanceof Error ? err.message : 'No se pudo completar el ingreso.';
       setConfirmError(msg);
       toast.error(msg);
-      setPhase('confirm');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmLlegada = async () => {
+    if (!resolved || !resolved.found) return;
+    const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
+
+    setConfirmError(null);
+    setSubmitting(true);
+    try {
+      const res = await confirmarLlegadaZonaQr(dominioToSubmit);
+      await refreshBoard(true);
+      setDoneFeedback({
+        title: 'Llegada a Zona registrada',
+        subtitle:
+          res.mode === 'PROMOTED_HOLD'
+            ? `Preasignación recibida en ${res.zone_name || zoneLabel}`
+            : `Unidad reservada en ${res.zone_name || zoneLabel}`,
+        dominio: dominioToSubmit,
+        semiDominio: resolved.semi_dominio,
+        tractorN: resolved.tractor_n,
+        semiN: resolved.semi_n,
+        nextTabHint: 'pendientes',
+      });
+      toast.success(`Llegada registrada en ${res.zone_name || zoneLabel}`);
+    } catch (err) {
+      if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
+        handleUnauthorized(err.message);
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'No se pudo registrar la llegada.';
+      setConfirmError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmSalida = async () => {
+    if (!resolved || !resolved.found) return;
+    const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
+
+    setConfirmError(null);
+    setSubmitting(true);
+    try {
+      const res = await confirmarSalidaZonaQr(dominioToSubmit);
+      await refreshBoard(true);
+      setDoneFeedback({
+        title: 'Salida de Zona registrada',
+        subtitle: `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
+        dominio: dominioToSubmit,
+        semiDominio: resolved.semi_dominio,
+        tractorN: resolved.tractor_n,
+        semiN: resolved.semi_n,
+      });
+      toast.success(`Salida registrada: ${dominioToSubmit}`);
+    } catch (err) {
+      if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
+        handleUnauthorized(err.message);
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'No se pudo registrar la salida.';
+      setConfirmError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   // Pantalla de verificación inicial
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#070A0F] text-[#F8FAFC] flex flex-col items-center justify-center p-6">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mb-3" strokeWidth={2} />
-        <p className="text-sm text-slate-300">Verificando sesión de Encargado de Zona...</p>
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#070A0F] text-slate-900 dark:text-[#F8FAFC] flex flex-col items-center justify-center p-6">
+        <Loader2
+          className="w-8 h-8 animate-spin text-emerald-700 dark:text-emerald-400 mb-3"
+          strokeWidth={2}
+        />
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Verificando sesión de Encargado de Zona...
+        </p>
       </div>
     );
   }
 
-  // Pantalla Login (exclusivo Encargado de Zona · WCAG 2.2 · inputs 16px)
+  // Pantalla Login (Light Default + Toggle + WCAG 2.2 · inputs 16px)
   if (!sessionUser) {
     return (
-      <div className="min-h-screen bg-[#070A0F] text-[#F8FAFC] flex flex-col justify-center px-5 py-8">
-        <div className="w-full max-w-sm mx-auto bg-[#11161F] border border-slate-700 rounded-xl p-6 shadow-2xl">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-              <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#070A0F] text-slate-900 dark:text-[#F8FAFC] flex flex-col justify-center px-5 py-8">
+        <div className="w-full max-w-sm mx-auto bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 shadow-sm">
+          <div className="flex items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                  Flowsite Campo
+                </h1>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Exclusivo Encargados de Zona
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-white">Flowsite Campo</h1>
-              <p className="text-xs text-slate-300">Exclusivo Encargados de Zona</p>
-            </div>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
+              className="w-11 h-11 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"
+            >
+              {theme === 'light' ? (
+                <Moon className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Sun className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
           </div>
 
           {loginError && (
             <div
               role="alert"
-              className="mb-4 rounded-xl bg-red-950/70 border border-red-600/80 px-3.5 py-3 text-sm text-red-100 flex items-start gap-2.5"
+              className="mb-4 rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-3 text-sm text-red-900 dark:text-red-100 flex items-start gap-2.5"
             >
-              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-red-400" strokeWidth={2} aria-hidden="true" />
+              <ShieldAlert
+                className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
               <span>{loginError}</span>
             </div>
           )}
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div>
-              <label htmlFor="qr-user" className="block text-sm font-medium text-slate-200 mb-1.5">
+              <label
+                htmlFor="qr-user"
+                className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              >
                 Usuario
               </label>
               <input
@@ -337,12 +421,15 @@ export const QrIngresoPage: React.FC = () => {
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loginBusy}
                 placeholder="encargado_..."
-                className="w-full h-12 rounded-xl bg-[#070A0F] border border-slate-600 px-3.5 text-base text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:border-emerald-400"
+                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
               />
             </div>
 
             <div>
-              <label htmlFor="qr-pass" className="block text-sm font-medium text-slate-200 mb-1.5">
+              <label
+                htmlFor="qr-pass"
+                className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              >
                 Contraseña
               </label>
               <input
@@ -353,14 +440,14 @@ export const QrIngresoPage: React.FC = () => {
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loginBusy}
                 placeholder="••••••••"
-                className="w-full h-12 rounded-xl bg-[#070A0F] border border-slate-600 px-3.5 text-base text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:border-emerald-400"
+                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
               />
             </div>
 
             <button
               type="submit"
               disabled={loginBusy}
-              className="w-full h-[52px] rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
+              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
             >
               {loginBusy ? (
                 <>
@@ -377,444 +464,156 @@ export const QrIngresoPage: React.FC = () => {
     );
   }
 
-  const zoneLabel = sessionUser.zone_name || 'tu zona';
-
-  // Evaluar elegibilidad de confirmación según la sección activa
-  const renderConfirmBody = () => {
-    if (!resolved) return null;
-    const displayDominio = resolved.dominio_registrado || resolved.dominio_normalizado;
-    const miZona = resolved.mi_zona;
-
-    let canConfirm = false;
-    let ctaLabel = 'Confirmar';
-    let ctaTone: 'emerald' | 'red' = 'emerald';
-    let statusBanner: React.ReactNode = null;
-    let secondaryAction: React.ReactNode = null;
-
-    if (!resolved.found) {
-      statusBanner = (
-        <div className="rounded-xl bg-red-950/70 border border-red-600/80 p-4 flex items-start gap-3">
-          <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-          <div className="text-sm text-red-100 space-y-1">
-            <p className="font-semibold">Tractor no registrado</p>
-            <p className="text-xs text-red-200">
-              El dominio no figura en el índice <code>base.tractores</code>.
-            </p>
-          </div>
-        </div>
-      );
-    } else if (section === 'ingreso') {
-      if (resolved.ya_en_circuito) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-            <div className="text-sm text-amber-100 space-y-1">
-              <p className="font-semibold">Ya posee un circuito abierto</p>
-              <p className="text-xs text-amber-200">
-                Ingresado en Base{resolved.ingreso_at ? ` desde ${formatShortTime(resolved.ingreso_at)}` : ''}.
-              </p>
-            </div>
-          </div>
-        );
-      } else if (resolved.semi_ya_en_circuito) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-            <div className="text-sm text-amber-100 space-y-1">
-              <p className="font-semibold">Semi acoplado ya está en circuito</p>
-              <p className="text-xs text-amber-200">
-                El semi <strong>{resolved.semi_dominio}</strong> (según <code>base.unidades</code>) ya
-                tiene un circuito abierto. Ingreso bloqueado.
-              </p>
-            </div>
-          </div>
-        );
-      } else {
-        canConfirm = true;
-        ctaLabel = 'Confirmar Ingreso a Base';
-        statusBanner = (
-          <div className="rounded-xl bg-emerald-950/50 border border-emerald-600/60 p-3.5 text-center">
-            <p className="text-sm text-emerald-100">
-              {resolved.semi_dominio
-                ? `Se abrirá circuito en Base con Tractor y Semi (${resolved.semi_dominio}).`
-                : 'Tractor validado (sin semi acoplado). Confirmá para abrir circuito en Base.'}
-            </p>
-          </div>
-        );
-      }
-    } else if (section === 'llegada') {
-      if (!resolved.ya_en_circuito) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 space-y-3">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-              <div className="text-sm text-amber-100 space-y-1">
-                <p className="font-semibold">Falta Ingreso a Base</p>
-                <p className="text-xs text-amber-200">
-                  Esta unidad todavía no tiene un circuito abierto en planta. Primero debés
-                  ingresarla a Base.
-                </p>
-              </div>
-            </div>
-            {!resolved.semi_ya_en_circuito && (
-              <button
-                type="button"
-                onClick={handleJumpToIngresoFromLlegada}
-                className="w-full h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-              >
-                <span>Ir a Ingreso a Base con {displayDominio}</span>
-                <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        );
-      } else if (
-        miZona &&
-        (miZona.estado_en_zona === 'RESERVADO' || miZona.estado_en_zona === 'TRABAJANDO')
-      ) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-            <div className="text-sm text-amber-100 space-y-1">
-              <p className="font-semibold">Ya está en {miZona.zone_name || zoneLabel}</p>
-              <p className="text-xs text-amber-200">
-                {miZona.estado_en_zona === 'TRABAJANDO'
-                  ? `Actualmente trabajando${miZona.box_name ? ` en ${miZona.box_name}` : ''}.`
-                  : 'Actualmente reservada esperando ingreso a box.'}
-              </p>
-            </div>
-          </div>
-        );
-      } else {
-        canConfirm = true;
-        ctaLabel = `Confirmar Llegada a ${miZona?.zone_name || zoneLabel}`;
-        statusBanner = (
-          <div className="rounded-xl bg-emerald-950/50 border border-emerald-600/60 p-3.5 text-center space-y-1">
-            <p className="text-sm text-emerald-100 font-medium">
-              {miZona?.estado_en_zona === 'PREASIGNADO'
-                ? `Tiene preasignación en ${miZona.zone_name || zoneLabel}. Pasará a Reservado.`
-                : `Se registrará llegada (Reservado) en ${miZona?.zone_name || zoneLabel}.`}
-            </p>
-            {miZona?.en_otra_zona && (
-              <p className="text-xs text-amber-200">
-                Nota: cerrará su estadía previa activa en {miZona.en_otra_zona}.
-              </p>
-            )}
-          </div>
-        );
-      }
-    } else if (section === 'salida') {
-      if (!resolved.ya_en_circuito) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-            <div className="text-sm text-amber-100 space-y-1">
-              <p className="font-semibold">Sin circuito abierto</p>
-              <p className="text-xs text-amber-200">
-                Esta unidad no registra circuito abierto en Base.
-              </p>
-            </div>
-          </div>
-        );
-      } else if (
-        !miZona ||
-        (miZona.estado_en_zona !== 'TRABAJANDO' && miZona.estado_en_zona !== 'RESERVADO')
-      ) {
-        statusBanner = (
-          <div className="rounded-xl bg-amber-950/70 border border-amber-600/80 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
-            <div className="text-sm text-amber-100 space-y-1">
-              <p className="font-semibold">Sin proceso activo en {miZona?.zone_name || zoneLabel}</p>
-              <p className="text-xs text-amber-200">
-                {miZona?.estado_en_zona === 'TERMINADO'
-                  ? 'El proceso en esta zona ya figura como finalizado.'
-                  : miZona?.estado_en_zona === 'PREASIGNADO'
-                  ? 'Solo está preasignada; todavía no ingresó a la zona.'
-                  : miZona?.en_otra_zona
-                  ? `Actualmente activa en otra zona (${miZona.en_otra_zona}).`
-                  : 'No hay estadía activa para cerrar en esta zona.'}
-              </p>
-            </div>
-          </div>
-        );
-      } else {
-        canConfirm = true;
-        ctaTone = 'red';
-        ctaLabel = `Confirmar Salida de ${miZona.zone_name || zoneLabel}`;
-        statusBanner = (
-          <div className="rounded-xl bg-slate-900/90 border border-slate-600 p-3.5 text-center space-y-1">
-            <p className="text-sm text-white font-medium">
-              {miZona.estado_en_zona === 'TRABAJANDO'
-                ? `Trabajando en ${miZona.box_name || 'Box'}${miZona.estado_box ? ` (${miZona.estado_box})` : ''}`
-                : `Reservado esperando box en ${miZona.zone_name || zoneLabel}`}
-            </p>
-            <p className="text-xs text-slate-300">
-              Al confirmar se finalizará el proceso en esta zona (Terminado).
-            </p>
-          </div>
-        );
-      }
-    }
-
-    return (
-      <div className="bg-[#11161F] border border-slate-700 rounded-xl p-5 space-y-5">
-        {/* Identificación reducida: SOLO patente tractor + semi acoplado */}
-        <div className="text-center space-y-2.5">
-          <p className="text-xs uppercase tracking-widest text-slate-300">Tractor Detectado</p>
-          <div className="inline-block px-5 py-2.5 rounded-xl bg-[#070A0F] border-2 border-slate-500 font-mono text-3xl font-bold tracking-[0.14em] text-white">
-            {displayDominio}
-          </div>
-
-          {resolved.found && resolved.semi_dominio && (
-            <div className="pt-1 flex items-center justify-center gap-2 text-xs text-slate-300">
-              <span>Semi acoplado:</span>
-              <span className="px-2.5 py-0.5 rounded-md bg-[#070A0F] border border-slate-600 font-mono font-semibold tracking-wider text-emerald-300">
-                {resolved.semi_dominio}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {statusBanner}
-
-        {confirmError && (
-          <div
-            role="alert"
-            className="rounded-xl bg-red-950/70 border border-red-600/80 px-3.5 py-3 text-sm text-red-100 flex items-start gap-2.5"
-          >
-            <XCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-400" strokeWidth={2} aria-hidden="true" />
-            <span>{confirmError}</span>
-          </div>
-        )}
-
-        {/* Acciones de confirmación (52px CTA primario + 52px secundario · gap 12px) */}
-        <div className="flex flex-col gap-3 pt-1">
-          {canConfirm && (
-            <button
-              type="button"
-              disabled={phase === 'submitting'}
-              onClick={() => void handleConfirmAction()}
-              className={`w-full h-[52px] rounded-xl active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform ${
-                ctaTone === 'red'
-                  ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-emerald-600 hover:bg-emerald-700'
-              }`}
-            >
-              {phase === 'submitting' ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
-                  <span>Procesando...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  <span>{ctaLabel}</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {secondaryAction}
-
-          <button
-            type="button"
-            disabled={phase === 'submitting'}
-            onClick={resetActionFlow}
-            className="w-full h-[52px] rounded-xl border border-slate-600 bg-transparent hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-          >
-            {canConfirm ? 'Cancelar y re-escanear' : 'Escanear otra unidad'}
-          </button>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <QrMobileShell
-      section={section}
-      title={SECTION_TITLES[section]}
+      activeTab={activeTab}
+      title={TAB_TITLES[activeTab]}
       user={sessionUser}
-      onSelectSection={navigateSection}
+      theme={theme}
+      pendientesCount={counts.pendientesReservados}
+      boxesOcupados={counts.boxesOcupados}
+      totalBoxes={counts.totalBoxes}
+      onSelectTab={handleSelectTab}
+      onToggleTheme={toggleTheme}
       onLogout={handleLogout}
     >
-      {/* 1. MENÚ PRINCIPAL SIMPLE DE USO EN CAMPO (4 instancias · 68px c/u · gap 12px) */}
-      {section === 'menu' && (
-        <div className="space-y-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
-              Zona activa · {zoneLabel}
-            </p>
-            <h2 className="text-xl font-semibold text-white">Seleccioná una operación</h2>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              onClick={() => navigateSection('ingreso')}
-              className="w-full min-h-[68px] px-4 py-3.5 rounded-xl bg-[#11161F] hover:bg-slate-800/90 active:scale-[0.98] border border-slate-600 flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0">
-                  <LogIn className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-base font-semibold text-white leading-snug">Ingreso a Base</p>
-                  <p className="text-xs text-slate-300 truncate">
-                    Abrir circuito de unidad mediante QR
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" strokeWidth={2} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateSection('llegada')}
-              className="w-full min-h-[68px] px-4 py-3.5 rounded-xl bg-[#11161F] hover:bg-slate-800/90 active:scale-[0.98] border border-slate-600 flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-xl bg-blue-500/15 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0">
-                  <MapPin className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-base font-semibold text-white leading-snug">Llegada a Zona</p>
-                  <p className="text-xs text-slate-300 truncate">
-                    Recibir / reservar unidad en {zoneLabel} por QR
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" strokeWidth={2} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateSection('boxes')}
-              className="w-full min-h-[68px] px-4 py-3.5 rounded-xl bg-[#11161F] hover:bg-slate-800/90 active:scale-[0.98] border border-slate-600 flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-xl bg-slate-700/60 border border-slate-500 text-slate-200 flex items-center justify-center shrink-0">
-                  <LayoutGrid className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-base font-semibold text-white leading-snug">
-                    Administración Box
-                  </p>
-                  <p className="text-xs text-slate-300 truncate">
-                    Mapa móvil de boxes en {zoneLabel} (próximo)
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" strokeWidth={2} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateSection('salida')}
-              className="w-full min-h-[68px] px-4 py-3.5 rounded-xl bg-[#11161F] hover:bg-slate-800/90 active:scale-[0.98] border border-slate-600 flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] transition-transform"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-11 h-11 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 flex items-center justify-center shrink-0">
-                  <CheckSquare className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-base font-semibold text-white leading-snug">Salida</p>
-                  <p className="text-xs text-slate-300 truncate">
-                    Finalizar unidad en {zoneLabel} mediante QR
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" strokeWidth={2} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 2. ESPACIO RESERVADO: ADMINISTRACIÓN BOX */}
-      {section === 'boxes' && (
-        <AdminBoxPlaceholderView zoneName={zoneLabel} onNavigate={navigateSection} />
-      )}
-
-      {/* 3. FLUJOS QR CON CONFIRMACIÓN OBLIGATORIA (Ingreso a Base / Llegada a Zona / Salida) */}
-      {(section === 'ingreso' || section === 'llegada' || section === 'salida') && (
+      {/* TAB 1: ESCÁNER QR (pantalla inicial por defecto) */}
+      {activeTab === 'scanner' && (
         <>
-          {phase === 'scan' && (
+          {scanPhase === 'scan' && (
             <QrScannerPanel
-              active={phase === 'scan'}
+              active={activeTab === 'scanner' && scanPhase === 'scan'}
+              helperText={`Apuntá al QR del tractor para operar en ${zoneLabel}.`}
               externalError={scanError}
-              helperText={
-                section === 'ingreso'
-                  ? 'Escaneá el QR de la unidad para registrar su Ingreso a Base.'
-                  : section === 'llegada'
-                  ? `Escaneá el QR de la unidad para registrar Llegada a ${zoneLabel}.`
-                  : `Escaneá el QR de la unidad para registrar Salida de ${zoneLabel}.`
-              }
               onDominioDetected={(dom) => void lookupDominio(dom)}
             />
           )}
 
-          {phase === 'resolving' && (
-            <div className="bg-[#11161F] border border-slate-700 rounded-xl p-8 flex flex-col items-center justify-center text-center">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mb-3" strokeWidth={2} />
-              <p className="text-base font-medium text-white">Consultando estado de unidad...</p>
+          {scanPhase === 'resolving' && (
+            <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-8 flex flex-col items-center justify-center text-center gap-3 shadow-xs">
+              <Loader2
+                className="w-8 h-8 animate-spin text-emerald-700 dark:text-emerald-400"
+                strokeWidth={2}
+              />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                Consultando estado de la unidad...
+              </p>
             </div>
           )}
 
-          {(phase === 'confirm' || phase === 'submitting') && renderConfirmBody()}
-
-          {phase === 'done' && doneFeedback && (
-            <div className="bg-[#11161F] border border-emerald-600/70 rounded-xl p-6 space-y-5 text-center">
-              <div className="w-14 h-14 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                <CheckCircle2 className="w-8 h-8" strokeWidth={2} aria-hidden="true" />
-              </div>
-
-              <div className="space-y-1.5">
-                <h2 className="text-lg font-semibold text-white">{doneFeedback.title}</h2>
-                <p className="font-mono text-2xl font-bold tracking-[0.14em] text-emerald-300">
-                  {doneFeedback.dominio}
-                </p>
-                {doneFeedback.semiDominio && (
-                  <p className="font-mono text-sm font-semibold tracking-wider text-slate-200">
-                    Semi: {doneFeedback.semiDominio}
-                  </p>
-                )}
-                <p className="text-xs text-slate-300 pt-1">{doneFeedback.subtitle}</p>
-              </div>
-
-              <div className="flex flex-col gap-3">
-                {doneFeedback.continueToLlegadaDominio ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void lookupDominio(doneFeedback.continueToLlegadaDominio!, 'llegada')
-                    }
-                    className="w-full h-[52px] rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-                  >
-                    <span>Continuar a Llegada a {zoneLabel}</span>
-                    <ArrowRight className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={resetActionFlow}
-                    className="w-full h-[52px] rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-                  >
-                    <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                    <span>Escanear siguiente unidad</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => navigateSection('menu')}
-                  className="w-full h-[52px] rounded-xl border border-slate-600 bg-transparent hover:bg-slate-800 active:scale-[0.98] text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#11161F] transition-transform"
-                >
-                  Volver al menú principal
-                </button>
-              </div>
-            </div>
+          {scanPhase === 'post_scan' && resolved && (
+            <QrPostScanView
+              resolved={resolved}
+              zoneLabel={zoneLabel}
+              submitting={submitting}
+              confirmError={confirmError}
+              doneFeedback={doneFeedback}
+              onConfirmIngreso={handleConfirmIngreso}
+              onConfirmLlegada={handleConfirmLlegada}
+              onConfirmSalida={handleConfirmSalida}
+              onResetScan={resetScannerFlow}
+              onNavigateTab={handleSelectTab}
+            />
           )}
         </>
       )}
+
+      {/* TAB 2: PENDIENTES Y RESERVADOS */}
+      {activeTab === 'pendientes' && (
+        <div className="space-y-3">
+          {boardError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-100"
+            >
+              {boardError}
+            </div>
+          )}
+          {boardLoading && reservados.length === 0 && pendientes.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+              <span className="text-sm">Cargando pendientes...</span>
+            </div>
+          ) : (
+            <QrPendientesReservadosTab
+              reservados={reservados}
+              pendientes={pendientes}
+              loading={boardLoading}
+              onAssignBoxFromReservado={(card, preferredEstado) =>
+                setSheet({
+                  kind: 'assign_box',
+                  presetCard: card,
+                  presetEstado: preferredEstado,
+                })
+              }
+              onOpenReservadoActions={(card) => setSheet({ kind: 'unit_card', card })}
+              onOpenPendienteActions={(hold) => setSheet({ kind: 'unit_hold', hold })}
+              onGoToScanner={() => {
+                resetScannerFlow();
+                setActiveTab('scanner');
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: BOXES */}
+      {activeTab === 'boxes' && (
+        <div className="space-y-3">
+          {boardError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-100"
+            >
+              {boardError}
+            </div>
+          )}
+          {boardLoading && boxes.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+              <span className="text-sm">Cargando boxes...</span>
+            </div>
+          ) : (
+            <QrBoxesTab
+              boxes={boxes}
+              loading={boardLoading}
+              onSelectOccupiedUnit={(card, _box, estado) =>
+                setSheet({ kind: 'unit_card', card, estadoActual: estado })
+              }
+              onSelectEmptyBox={(box) =>
+                setSheet({
+                  kind: 'assign_box',
+                  presetBoxId: box.box_id,
+                  presetEstado: 'adentro',
+                })
+              }
+              onPressQuickAdd={() =>
+                setSheet({
+                  kind: 'assign_box',
+                  presetEstado: 'adentro',
+                })
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* Bottom Sheet unificado de acciones, asignación a box y Notas C2 */}
+      <QrActionBottomSheet
+        sheet={sheet}
+        user={sessionUser}
+        boxes={boxes}
+        reservados={reservados}
+        pendientes={pendientes}
+        onClose={() => setSheet(null)}
+        onMutationSuccess={async () => {
+          await refreshBoard(true);
+        }}
+        onGoToScanner={() => {
+          resetScannerFlow();
+          setActiveTab('scanner');
+        }}
+      />
     </QrMobileShell>
   );
 };

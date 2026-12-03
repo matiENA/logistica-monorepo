@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.hotRamBaseService = exports.ForbiddenError = exports.NotFoundError = exports.ConflictError = void 0;
 const node_crypto_1 = __importDefault(require("node:crypto"));
 const node_perf_hooks_1 = require("node:perf_hooks");
+const pg_1 = require("pg");
 const drizzle_orm_1 = require("drizzle-orm");
 const index_js_1 = require("../db/index.js");
 const schema_js_1 = require("../db/schema.js");
@@ -39,6 +40,17 @@ function normalizeDominioKey(raw) {
         .replace(/[^a-z0-9]/gi, '')
         .toUpperCase();
 }
+function normalizeCircuitoNumero(raw, fieldLabel) {
+    if (raw === null || raw === undefined)
+        return null;
+    const trimmed = String(raw).trim();
+    if (!trimmed)
+        return null;
+    if (!/^\d{1,5}$/.test(trimmed)) {
+        throw new ConflictError(`${fieldLabel} debe contener únicamente dígitos numéricos (máximo 5 caracteres).`);
+    }
+    return trimmed;
+}
 const CATALOG_TTL_MS = 5 * 60 * 1000;
 const WEEKLY_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // Chequeo diario (archiva circuitos > 7 días)
 class HotRamBaseService {
@@ -48,6 +60,13 @@ class HotRamBaseService {
     lastCatalogRefresh = 0;
     runtimeIndex = null;
     sweepTimer = null;
+    lastLocalMutationAt = 0;
+    crossSyncStarted = false;
+    crossSyncClient = null;
+    crossSyncDebounceTimer = null;
+    crossSyncReconnectTimer = null;
+    crossSyncNeedsCatalog = false;
+    crossSyncRetryDelayMs = 2000;
     resolveUserIdByName(name) {
         if (!name || !this.runtimeIndex)
             return null;
@@ -1066,6 +1085,8 @@ class HotRamBaseService {
                         tractor_plate: renderMeta.tractorPlate,
                         semi_id: circ.semiId,
                         semi_plate: renderMeta.semiPlate,
+                        tractor_n: circ.tractorN,
+                        semi_n: circ.semiN,
                         modalidad_tracking: this.resolveModalidad(circ.tractorId, circ.semiId),
                         es_desunido: renderMeta.esDesunido,
                         patente_cruzada: renderMeta.patenteCruzada,
@@ -1294,6 +1315,7 @@ class HotRamBaseService {
         return this.mergeCircuitoNotes(circuitoId, circMeta?.parentCircuitoId, notesMap);
     }
     invalidate(forceCatalog = false) {
+        this.lastLocalMutationAt = Date.now();
         if (forceCatalog) {
             this.lastCatalogRefresh = 0;
             this.cachedCatalog = null;
@@ -1341,6 +1363,120 @@ class HotRamBaseService {
         setTimeout(() => void runSafe(), 15_000).unref();
         this.sweepTimer = setInterval(() => void runSafe(), WEEKLY_SWEEP_INTERVAL_MS);
         this.sweepTimer.unref();
+    }
+    /**
+     * Sincronización bidireccional en tiempo real entre instancias (Render <-> Localhost)
+     * mediante PostgreSQL LISTEN/NOTIFY sobre el canal `base_board_changed` (puerto 5432).
+     * Cero polling periódico y cero egress en reposo.
+     */
+    startCrossInstanceSync(onRemoteChange) {
+        if (this.crossSyncStarted)
+            return;
+        if (String(process.env.ENABLE_CROSS_INSTANCE_SYNC || 'true').toLowerCase() === 'false') {
+            return;
+        }
+        const raw = process.env.DATABASE_LISTEN_URL ||
+            process.env.DIRECT_URL ||
+            process.env.DATABASE_URL ||
+            process.env.SUPABASE_DB_URL ||
+            '';
+        const listenUrl = raw
+            .trim()
+            .replace(/([?&])sslmode=[^&]+(&|$)/, '$1')
+            .replace(/[?&]$/, '')
+            .replace(/\.pooler\.supabase\.com:6543\b/, '.pooler.supabase.com:5432');
+        if (!listenUrl)
+            return;
+        this.crossSyncStarted = true;
+        const isLocal = listenUrl.includes('localhost') || listenUrl.includes('127.0.0.1');
+        const catalogTables = new Set([
+            'zones',
+            'boxes',
+            'usuarios_taller',
+            'user_coordinacion',
+            'unidades',
+            'tractores',
+            'semis',
+        ]);
+        const scheduleReconnect = (failedClient) => {
+            if (failedClient && this.crossSyncClient === failedClient) {
+                this.crossSyncClient = null;
+            }
+            if (failedClient) {
+                try {
+                    failedClient.removeAllListeners();
+                    void failedClient.end().catch(() => { });
+                }
+                catch {
+                    // noop
+                }
+            }
+            if (this.crossSyncReconnectTimer)
+                return;
+            const delay = this.crossSyncRetryDelayMs;
+            this.crossSyncRetryDelayMs = Math.min(this.crossSyncRetryDelayMs * 2, 30_000);
+            this.crossSyncReconnectTimer = setTimeout(() => {
+                this.crossSyncReconnectTimer = null;
+                void connectListener();
+            }, delay);
+            this.crossSyncReconnectTimer.unref();
+        };
+        const connectListener = async () => {
+            const client = new pg_1.Client({
+                connectionString: listenUrl,
+                ssl: !isLocal || process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+                keepAlive: true,
+            });
+            this.crossSyncClient = client;
+            client.on('notification', (msg) => {
+                if (msg.channel !== 'base_board_changed')
+                    return;
+                const payload = msg.payload || '';
+                const tableName = payload.split(':')[0] || '';
+                if (catalogTables.has(tableName)) {
+                    this.crossSyncNeedsCatalog = true;
+                }
+                if (this.crossSyncDebounceTimer) {
+                    clearTimeout(this.crossSyncDebounceTimer);
+                }
+                this.crossSyncDebounceTimer = setTimeout(async () => {
+                    this.crossSyncDebounceTimer = null;
+                    // Evitar re-hidratar si esta misma instancia acaba de escribir en DB
+                    if (Date.now() - this.lastLocalMutationAt < 1000) {
+                        this.crossSyncNeedsCatalog = false;
+                        return;
+                    }
+                    const forceCatalog = this.crossSyncNeedsCatalog;
+                    this.crossSyncNeedsCatalog = false;
+                    try {
+                        const snap = await this.hydrateBoard(forceCatalog);
+                        onRemoteChange?.({ updatedAt: snap.updatedAt, payload });
+                    }
+                    catch (err) {
+                        console.warn('[CrossSync] Error re-hidratando Hot RAM tras NOTIFY:', err instanceof Error ? err.message : String(err));
+                    }
+                }, 180);
+                this.crossSyncDebounceTimer.unref();
+            });
+            client.on('error', (err) => {
+                console.warn('[CrossSync] Conexión LISTEN interrumpida:', err.message);
+                scheduleReconnect(client);
+            });
+            client.on('end', () => {
+                scheduleReconnect(client);
+            });
+            try {
+                await client.connect();
+                await client.query('LISTEN base_board_changed');
+                this.crossSyncRetryDelayMs = 2000;
+                console.log('[CrossSync] Escuchando canal base_board_changed en PostgreSQL (Render <-> Localhost).');
+            }
+            catch (err) {
+                console.warn('[CrossSync] No se pudo iniciar LISTEN base_board_changed:', err instanceof Error ? err.message : String(err));
+                scheduleReconnect(client);
+            }
+        };
+        void connectListener();
     }
     async fetchNotesMapByCircuitos(circuitoIds, usersMap) {
         const map = new Map();
@@ -2019,11 +2155,17 @@ class HotRamBaseService {
         };
     }
     /**
-     * Alta explícita de circuito en planta (Coordinación).
+     * Alta explícita de circuito en planta (Coordinación o QR con llegada atómica opcional).
      */
     async altaCircuito(input) {
         const { index } = await this.ensureRuntimeIndex();
-        const created = await index_js_1.db.transaction(async (tx) => {
+        const cleanActorZoneId = (input.actorZoneId || '').trim();
+        if (input.registrarLlegadaZona) {
+            if (!cleanActorZoneId || !index.zonesMap.has(cleanActorZoneId)) {
+                throw new ForbiddenError('Tu usuario Encargado de Zona no tiene una zona válida asignada.');
+            }
+        }
+        const { created, llegadaProcesoId } = await index_js_1.db.transaction(async (tx) => {
             const { tractorId, semiId } = await this.resolvePhysicalAssets(tx, input);
             const conds = [];
             if (tractorId)
@@ -2046,13 +2188,19 @@ class HotRamBaseService {
                 index.tallerUsersMetaMap.get(input.encargadoUserId)?.rol === 'encargado_zona'
                 ? input.encargadoUserId
                 : null;
+            const cleanTractorN = tractorId
+                ? normalizeCircuitoNumero(input.tractorN, 'tractor_n')
+                : null;
+            const cleanSemiN = semiId
+                ? normalizeCircuitoNumero(input.semiN, 'semi_n')
+                : null;
             const [row] = await tx
                 .insert(schema_js_1.circuitos)
                 .values({
                 tractorId,
                 semiId,
-                tractorN: input.tractorN ?? null,
-                semiN: input.semiN ?? null,
+                tractorN: cleanTractorN,
+                semiN: cleanSemiN,
                 altaCoordId: validCoordId,
                 altaEncargadoId: validEncargadoId,
             })
@@ -2066,12 +2214,33 @@ class HotRamBaseService {
                     texto: input.notaTexto.trim(),
                 });
             }
-            return row;
+            let createdProcesoId = null;
+            if (input.registrarLlegadaZona && cleanActorZoneId) {
+                const now = new Date();
+                const [proc] = await tx
+                    .insert(schema_js_1.procesos)
+                    .values({
+                    circuitoId: row.id,
+                    zoneId: cleanActorZoneId,
+                    boxId: null,
+                    estado: null,
+                    pendienteAt: now,
+                    llegadaZonaAt: now,
+                    ingresoBoxAt: null,
+                    usuariosIds: [],
+                    encargadoId: validEncargadoId,
+                    encargadoAt: validEncargadoId ? now : null,
+                    updatedAt: now,
+                })
+                    .returning({ id: schema_js_1.procesos.id });
+                createdProcesoId = proc.id;
+            }
+            return { created: row, llegadaProcesoId: createdProcesoId };
         });
         this.invalidate();
         const snapshot = await this.hydrateBoard();
         const dto = snapshot.circuitos_abiertos.find((c) => c.circuito_id === created.id);
-        return (dto || {
+        const baseDto = dto || {
             circuito_id: created.id,
             parent_circuito_id: created.parentCircuitoId,
             tractor_id: created.tractorId,
@@ -2079,7 +2248,18 @@ class HotRamBaseService {
             tractor_n: created.tractorN,
             semi_n: created.semiN,
             ingreso_at: created.ingresoAt.toISOString(),
-        });
+        };
+        if (llegadaProcesoId && cleanActorZoneId) {
+            return {
+                ...baseDto,
+                llegada_zona: {
+                    proceso_id: llegadaProcesoId,
+                    zone_id: cleanActorZoneId,
+                    zone_name: index.zonesMap.get(cleanActorZoneId) || '',
+                },
+            };
+        }
+        return baseDto;
     }
     /**
      * Resolución C1 Hot RAM (0 DB I/O) para operación de campo QR del Encargado de Zona.
@@ -2097,6 +2277,8 @@ class HotRamBaseService {
                 semi_id: null,
                 semi_dominio: null,
                 n_ute: null,
+                tractor_n: null,
+                semi_n: null,
                 ya_en_circuito: false,
                 semi_ya_en_circuito: false,
                 circuito_abierto_id: null,
@@ -2118,6 +2300,8 @@ class HotRamBaseService {
                 semi_id: null,
                 semi_dominio: null,
                 n_ute: null,
+                tractor_n: null,
+                semi_n: null,
                 ya_en_circuito: false,
                 semi_ya_en_circuito: false,
                 circuito_abierto_id: null,
@@ -2216,6 +2400,8 @@ class HotRamBaseService {
             semi_id: semiId,
             semi_dominio: semiDominio,
             n_ute: nUte,
+            tractor_n: openCircuito?.tractor_n ?? null,
+            semi_n: openCircuito?.semi_n ?? null,
             ya_en_circuito: Boolean(openByTractor),
             semi_ya_en_circuito: Boolean(openBySemi && openBySemi.circuito_id !== openByTractor?.circuito_id),
             circuito_abierto_id: openCircuito?.circuito_id ?? null,
@@ -2376,7 +2562,7 @@ class HotRamBaseService {
      * Valida dominioTractor en base.tractores, resuelve semi_id desde el índice base.unidades,
      * estampa alta_encargado_id y delega en altaCircuito ACID (bloqueo 409 si tractor o semi ya están abiertos).
      */
-    async altaCircuitoPorDominioTractor(dominioRaw, encargadoUserId) {
+    async altaCircuitoPorDominioTractor(dominioRaw, encargadoUserId, options) {
         const normalized = normalizeDominioKey(dominioRaw);
         if (!normalized) {
             throw new NotFoundError('Dominio de tractor vacío o inválido.');
@@ -2400,11 +2586,76 @@ class HotRamBaseService {
         return this.altaCircuito({
             tractorId,
             semiId,
-            tractorN: null,
-            semiN: null,
+            tractorN: options?.tractorN ?? null,
+            semiN: semiId ? options?.semiN ?? null : null,
             coordUserId: null,
             encargadoUserId: encargadoUserId ?? null,
+            registrarLlegadaZona: Boolean(options?.registrarLlegadaZona),
+            actorZoneId: options?.actorZoneId ?? null,
         });
+    }
+    /**
+     * Actualización ACID de tractor_n y/o semi_n en base.circuitos (exclusivo Coordinación).
+     * Soporta primer input, modificación y limpieza (null) sobre circuitos abiertos.
+     */
+    async actualizarNumerosCircuito(circuitoId, input) {
+        const hasTractorField = Object.prototype.hasOwnProperty.call(input, 'tractorN');
+        const hasSemiField = Object.prototype.hasOwnProperty.call(input, 'semiN');
+        if (!hasTractorField && !hasSemiField) {
+            throw new ConflictError('Debe enviar al menos tractorN o semiN para actualizar.');
+        }
+        const nextTractorN = hasTractorField
+            ? normalizeCircuitoNumero(input.tractorN, 'tractor_n')
+            : undefined;
+        const nextSemiN = hasSemiField
+            ? normalizeCircuitoNumero(input.semiN, 'semi_n')
+            : undefined;
+        const updated = await index_js_1.db.transaction(async (tx) => {
+            const locked = await tx.execute((0, drizzle_orm_1.sql) `
+        SELECT id, tractor_id, semi_id, tractor_n, semi_n, egreso_at, desunion_at
+        FROM base.circuitos
+        WHERE id = ${circuitoId}::uuid
+        FOR UPDATE
+      `);
+            const row = locked.rows[0];
+            if (!row) {
+                throw new NotFoundError('Circuito no encontrado en base.circuitos.');
+            }
+            if (row.egreso_at || row.desunion_at) {
+                throw new ConflictError('No se pueden modificar tractor_n / semi_n en un circuito ya cerrado o desunido.');
+            }
+            const finalTractorN = nextTractorN !== undefined
+                ? row.tractor_id
+                    ? nextTractorN
+                    : null
+                : row.tractor_n;
+            const finalSemiN = nextSemiN !== undefined
+                ? row.semi_id
+                    ? nextSemiN
+                    : null
+                : row.semi_n;
+            const [saved] = await tx
+                .update(schema_js_1.circuitos)
+                .set({
+                tractorN: finalTractorN,
+                semiN: finalSemiN,
+                updatedAt: new Date(),
+            })
+                .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, circuitoId))
+                .returning({
+                id: schema_js_1.circuitos.id,
+                tractorN: schema_js_1.circuitos.tractorN,
+                semiN: schema_js_1.circuitos.semiN,
+            });
+            return saved;
+        });
+        this.invalidate();
+        await this.hydrateBoard();
+        return {
+            circuito_id: updated.id,
+            tractor_n: updated.tractorN,
+            semi_n: updated.semiN,
+        };
     }
     /**
      * Baja explícita de circuito en cualquier instancia (pasos abiertos quedan incompletos).

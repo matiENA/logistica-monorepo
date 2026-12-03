@@ -18,7 +18,7 @@ export const App: React.FC = () => {
         <Toaster position="top-center" richColors />
         <Suspense
           fallback={
-            <div className="min-h-screen bg-[#070A0F] text-[#F3F4F6] flex items-center justify-center text-sm">
+            <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex items-center justify-center text-sm">
               Cargando ingreso QR...
             </div>
           }

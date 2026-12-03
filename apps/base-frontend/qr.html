@@ -3,12 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
-    <title>Flowsite · Ingreso QR</title>
-    <meta name="theme-color" content="#070A0F" />
+    <title>Flowsite · Operación de Campo QR</title>
+    <meta name="theme-color" content="#FFFFFF" />
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/manifest-qr.json" />
+    <script>
+      try {
+        if (localStorage.getItem('base_qr_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#11161F');
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#070A0F] text-[#F3F4F6] antialiased">
+  <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] antialiased">
     <div id="root"></div>
     <script>
       if (!window.location.pathname.startsWith('/qr')) {

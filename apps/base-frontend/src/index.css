@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&family=Zilla+Slab:ital,wght@0,400;0,500;0,600;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Roboto:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600;700&family=Zilla+Slab:ital,wght@0,400;0,500;0,600;1,400&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -23,6 +23,10 @@
 :root {
   --ui-stroke-dashed-width: 2px;
   --ui-stroke-dashed-subtle-width: 1px;
+  --ui-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ui-dur-fast: 200ms;
+  --ui-dur-card: 320ms;
+  --ui-dur-panel: 380ms;
 }
 
 @layer base {
@@ -63,6 +67,13 @@
     border-bottom-width: var(--ui-stroke-dashed-subtle-width);
     border-bottom-style: dashed;
   }
+
+  /* Tipografía monoespaciada con cero tachado diagonal central (0̸) para tractor_n / semi_n */
+  .font-slashed-zero {
+    font-family: "IBM Plex Mono", "Share Tech Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: slashed-zero tabular-nums;
+    font-feature-settings: "zero" 1, "tnum" 1;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar,
@@ -99,11 +110,11 @@
 }
 
 .animate-idle-tab-next {
-  animation: idleTabEnterNext 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: idleTabEnterNext 320ms var(--ui-ease-smooth) both;
 }
 
 .animate-idle-tab-prev {
-  animation: idleTabEnterPrev 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: idleTabEnterPrev 320ms var(--ui-ease-smooth) both;
 }
 
 /* Transición WCAG 2.2 AA/AAA entre hex blank (#FFFFFF) y verde paleta (#D1FAE5) para unidades liberadas */

@@ -7,6 +7,8 @@ export interface CoordinacionConfirmTerminarModalProps {
   unitLabel: string;
   tractorPlate?: string | null;
   semiPlate?: string | null;
+  tractorN?: string | null;
+  semiN?: string | null;
   sourceStageLabel?: string | null;
   activeProcesosCount: number;
   holdsCount: number;
@@ -22,6 +24,8 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
   unitLabel,
   tractorPlate = null,
   semiPlate = null,
+  tractorN = null,
+  semiN = null,
   sourceStageLabel = null,
   activeProcesosCount,
   holdsCount,
@@ -129,14 +133,24 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
               </span>
               {hasPlates ? (
                 <div
-                  className="flex flex-wrap items-center justify-end gap-1.5 min-w-0"
+                  className="flex flex-wrap items-end justify-end gap-1.5 min-w-0"
                   aria-label={`Patentes ${unitLabel}`}
                 >
                   {cleanTractor && (
-                    <UnitLicensePlate plate={cleanTractor} label="Tractor" size="sm" />
+                    <UnitLicensePlate
+                      plate={cleanTractor}
+                      label="Tractor"
+                      size="sm"
+                      numberValue={tractorN}
+                    />
                   )}
                   {cleanSemi && (
-                    <UnitLicensePlate plate={cleanSemi} label="Semi" size="sm" />
+                    <UnitLicensePlate
+                      plate={cleanSemi}
+                      label="Semi"
+                      size="sm"
+                      numberValue={semiN}
+                    />
                   )}
                 </div>
               ) : (

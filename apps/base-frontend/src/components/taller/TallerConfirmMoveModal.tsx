@@ -26,6 +26,8 @@ export interface TallerConfirmMoveModalProps {
   unitLabel: string;
   tractorPlate?: string | null;
   semiPlate?: string | null;
+  tractorN?: string | null;
+  semiN?: string | null;
   sourceBoxName?: string | null;
   targetBoxName?: string | null;
   sourceUsers?: string[];
@@ -71,6 +73,8 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
   unitLabel,
   tractorPlate = null,
   semiPlate = null,
+  tractorN = null,
+  semiN = null,
   sourceBoxName,
   targetBoxName,
   sourceUsers = [],
@@ -255,14 +259,24 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
               <span className="text-zinc-300 shrink-0">Unidad</span>
               {hasPlates ? (
                 <div
-                  className="flex flex-wrap items-center justify-end gap-1.5 min-w-0"
+                  className="flex flex-wrap items-end justify-end gap-1.5 min-w-0"
                   aria-label={`Patentes ${unitLabel}`}
                 >
                   {cleanTractorPlate && (
-                    <UnitLicensePlate plate={cleanTractorPlate} label="Tractor" size="sm" />
+                    <UnitLicensePlate
+                      plate={cleanTractorPlate}
+                      label="Tractor"
+                      size="sm"
+                      numberValue={tractorN}
+                    />
                   )}
                   {cleanSemiPlate && (
-                    <UnitLicensePlate plate={cleanSemiPlate} label="Semi" size="sm" />
+                    <UnitLicensePlate
+                      plate={cleanSemiPlate}
+                      label="Semi"
+                      size="sm"
+                      numberValue={semiN}
+                    />
                   )}
                 </div>
               ) : (
