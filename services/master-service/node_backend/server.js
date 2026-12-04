@@ -22,6 +22,7 @@ const { Server } = require('socket.io');
 // ==============================================================
 const { fetchRango, serviceAccountAuth, ID_SPREADSHEET_MASTER } = require('./utils/shared');
 const { cargarNovedades, iniciarArchivadorNovedadesCold, createNovedadesRouter } = require('./novedades');
+const { createBajasColdRouter, iniciarAutomatizacionBajasCold } = require('./services/bajasColdAutomation');
 const webhookRouter = require('./webhook');
 const { iniciarCachePolling, iniciarParticionesAutoSync } = require('./cache/builder');
 const { iniciarReconciliadorBajas } = require('./utils/googleSheetsSync');
@@ -130,6 +131,9 @@ iniciarReconciliadorBajas(10 * 60 * 1000);
 
 // 🧊 Archivador automático Hot -> Cold de novedades resueltas (> 15 días desde creado_el)
 iniciarArchivadorNovedadesCold(24 * 60 * 60 * 1000, '15 days');
+
+// 🧊 Automatización mensual Hot -> Cold -> Drive -> Wipe para choferes dados de baja (EOR)
+iniciarAutomatizacionBajasCold(24 * 60 * 60 * 1000);
 
 // ==============================================================
 // 🛣️ RUTAS
@@ -506,6 +510,9 @@ app.use('/diagramas', diagramasRouter);
 
 // Novedades — CRUD + Polling
 app.use('/api/novedades', createNovedadesRouter(cacheDatosGlobales, io, ioDash, serviceAccountAuth, ID_SPREADSHEET_MASTER, fetchRango));
+
+// Cold Storage Bajas EOR — Detección diff tabs, archivado ACID, exportación Drive y wipe
+app.use('/api/bajas-cold', createBajasColdRouter());
 
 // Proxy — Escritura directa a Google Sheets (observaciones, docs, estados, hojas de ruta)
 app.use('/api/proxy', createProxyRouter(cacheDatosGlobales, io));

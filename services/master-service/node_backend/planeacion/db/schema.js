@@ -102,6 +102,9 @@ exports.procesos = exports.baseSchema.table('procesos', {
     encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
+    entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
+    entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
+    entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -137,6 +140,9 @@ exports.procesosCold = exports.baseSchema.table('procesos_cold', {
     encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
+    entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
+    entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
+    entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
     archivedAt: (0, pg_core_1.timestamp)('archived_at', { withTimezone: true }).notNull().defaultNow(),
 });

@@ -350,6 +350,17 @@ const qrSalidaSchema = zod_1.z.object({
         .max(32, 'Dominio de tractor demasiado largo.'),
     tipo: zod_1.z.enum(['zona']).optional().default('zona'),
 });
+const qrEntregarSchema = zod_1.z.object({
+    dominioTractor: zod_1.z
+        .string()
+        .trim()
+        .min(3, 'Dominio de tractor inválido.')
+        .max(32, 'Dominio de tractor demasiado largo.'),
+    destinoZoneId: zod_1.z.string().uuid().nullable().optional(),
+});
+const procesoEntregarSchema = zod_1.z.object({
+    destinoZoneId: zod_1.z.string().uuid().nullable().optional(),
+});
 function createPlaneacionRouter(io) {
     const router = (0, express_1.Router)();
     hotRamBaseService_js_1.hotRamBaseService.startCrossInstanceSync(({ updatedAt, payload }) => {
@@ -555,11 +566,11 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v4-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v4"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v5-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v5"`
                 : sectorZoneId
-                    ? `${snapshot.etag.slice(0, -1)}-taller-v6-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v6"`;
+                    ? `${snapshot.etag.slice(0, -1)}-taller-v7-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v7"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -575,6 +586,7 @@ function createPlaneacionRouter(io) {
                     holds: lite.holds,
                     circuitos_timelines: lite.circuitos_timelines,
                     taller_zone_map: lite.taller_zone_map,
+                    zonas_destino: lite.zonas_destino,
                     updatedAt: snapshot.updatedAt,
                 });
                 return;
@@ -849,6 +861,34 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error registrando salida de zona por QR');
         }
     });
+    router.post('/qr/entregar', async (req, res) => {
+        const actor = await requireEncargadoZonaAuth(req, res, 'confirmar entrega de unidad por QR');
+        if (!actor)
+            return;
+        const parsed = qrEntregarSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            res.status(400).json({
+                success: false,
+                error: formatZodError(parsed.error, 'Datos inválidos para confirmar entrega.'),
+            });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.confirmarEntregaPorDominioQr(parsed.data.dominioTractor, actor.zone_id, actor.userId, parsed.data.destinoZoneId ?? null);
+            io.emit('planeacion_board_updated', {
+                action: 'PROCESO_ENTREGADO',
+                procesoId: result.proceso_id,
+                circuitoId: result.circuito_id,
+                zoneId: result.zone_id,
+                destinoZoneId: result.destino_zone_id,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error confirmando entrega de unidad por QR');
+        }
+    });
     router.post('/circuitos/:id/baja', async (req, res) => {
         const coordId = await requireCoordinacionAuth(req, res, 'dar de baja un circuito');
         if (!coordId)
@@ -1120,6 +1160,44 @@ function createPlaneacionRouter(io) {
         }
         catch (err) {
             sendRouteError(res, err, 'Error actualizando proceso');
+        }
+    });
+    // Confirmar entrega de proceso TERMINADO hacia siguiente zona (Encargado de Zona o Coordinación)
+    router.post('/procesos/:id/entregar', async (req, res) => {
+        const auth = await requireTallerOrCoordinacionAuth(req, res, 'confirmar entrega de proceso');
+        if (!auth)
+            return;
+        const procesoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(procesoId)) {
+            res.status(400).json({ success: false, error: 'ID de proceso inválido.' });
+            return;
+        }
+        const parsed = procesoEntregarSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            res.status(400).json({
+                success: false,
+                error: formatZodError(parsed.error, 'Datos inválidos para confirmar entrega.'),
+            });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.confirmarEntregaProceso(procesoId, {
+                actorUsuarioId: auth.userId,
+                origen: auth.role,
+                destinoZoneId: parsed.data.destinoZoneId ?? null,
+            });
+            io.emit('planeacion_board_updated', {
+                action: 'PROCESO_ENTREGADO',
+                procesoId: result.proceso_id,
+                circuitoId: result.circuito_id,
+                zoneId: result.zone_id,
+                destinoZoneId: result.destino_zone_id,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error confirmando entrega de proceso');
         }
     });
     // Chat de Notas: Obtener historial completo bajo demanda (C1 Hot RAM fast-path / C2 B-Tree fallback)
