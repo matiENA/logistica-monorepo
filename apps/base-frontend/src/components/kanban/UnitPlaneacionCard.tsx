@@ -326,13 +326,21 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     isFinalizado,
     enProcesoActivo: card.en_proceso_activo,
     liberadoCircuito: isFreedPreasignado,
+    entregaEnCamino: card.entrega_en_camino,
+    entregadoDesdeZone: card.entregado_desde_zone_name,
+    entregadoAt: card.entregado_at,
+    siguienteDestinoZone: card.siguiente_destino?.zone_name ?? card.entregado_destino_zone_name,
     estadoBox: card.estado ?? null,
     originZone: lastZone,
   });
 
+  const isEntregaEnCamino = isPreasignadoHold && Boolean(card.entrega_en_camino);
+
   const statusDotClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-700'
+      : isEntregaEnCamino
+      ? 'bg-sky-700'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
         generalStatus.status === 'TRABAJANDO_AFUERA'
       ? 'bg-amber-700'
@@ -344,6 +352,8 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const statusCompactTextClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-[#1E40AF]'
+      : isEntregaEnCamino
+      ? 'text-sky-800'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'text-[#78350F]'
       : generalStatus.status === 'TRABAJANDO_AFUERA'
@@ -356,6 +366,8 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const statusPillClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-100/90 border-blue-700/40 text-[#1E3A8A]'
+      : isEntregaEnCamino
+      ? 'bg-sky-100/95 border-sky-700/45 text-sky-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'bg-amber-200/80 border-amber-700/40 text-[#78350F]'
       : generalStatus.status === 'PREASIGNADO_LIBRE'

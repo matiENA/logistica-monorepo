@@ -66,10 +66,10 @@ from sync_operativas_unificadas import (
 )
 
 DEFAULT_RUTEOS_ID = "1-wNLgr2b1TibP_MPwA9ToF9jlH_jiPxjN0iirWbFb3o"
-DEFAULT_MOV_ID = "1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc"
+DEFAULT_MOV_ID = "14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k"
 
 SOURCE_TAB_RUTEOS = "Ruteos"
-TARGET_TAB_MOV = "NOVIEMBRE 2026- Mov.Unidades y Choferes"
+TARGET_TAB_MOV = "DICIEMBRE 2026- Mov.Unidades y Choferes"
 
 # Color de pintado: #9fc5e8
 TARGET_COLOR_HEX = "#9fc5e8"

@@ -1,7 +1,20 @@
 import React, { useState } from 'react';
-import { Clock, MoreHorizontal, QrCode } from 'lucide-react';
+import { Clock, MoreHorizontal, QrCode, Send } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+
+function formatHandoverTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('es-AR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return '';
+  }
+}
 
 interface QrPendientesReservadosTabProps {
   reservados: PlaneacionCard[];
@@ -59,15 +72,6 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
   return (
     <div className="space-y-5">
-      {/* Cabecera de columnas del wireframe (BOX | TRACTOR | SEMI) */}
-      <div className="grid grid-cols-[60px_1fr] gap-3 px-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-        <span className="text-center">BOX</span>
-        <div className="flex items-center gap-12 pl-2">
-          <span>TRACTOR</span>
-          <span>SEMI</span>
-        </div>
-      </div>
-
       {/* Grupo 1: Reservados (ya en zona, esperando ingreso a box) */}
       {reservados.length > 0 && (
         <section aria-label="Unidades reservadas en zona" className="space-y-2.5">
@@ -182,17 +186,26 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
           {pendientes.map((hold) => {
             const hasTractor = Boolean(hold.tractor_plate);
             const hasSemi = Boolean(hold.semi_plate);
+            const isEnCamino = Boolean(hold.entrega_en_camino);
 
             return (
               <article
                 key={hold.hold_id}
-                className="rounded-2xl bg-white dark:bg-[#11161F] border border-amber-300/80 dark:border-amber-700/60 p-3 shadow-xs flex items-center gap-3"
+                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3 shadow-xs flex items-center gap-3 ${
+                  isEnCamino
+                    ? 'border-sky-400 dark:border-sky-600'
+                    : 'border-amber-300/80 dark:border-amber-700/60'
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => onOpenPendienteActions(hold)}
                   aria-label={`Gestionar unidad pendiente ${hold.tractor_plate || hold.semi_plate || ''}`}
-                  className="w-[60px] h-14 shrink-0 rounded-xl border-2 border-dashed border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 active:scale-[0.97] text-amber-900 dark:text-amber-200 font-numeric font-bold text-base flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 dark:focus-visible:ring-amber-400 transition-all"
+                  className={`w-[60px] h-14 shrink-0 rounded-xl border-2 border-dashed active:scale-[0.97] font-numeric font-bold text-base flex items-center justify-center focus-visible:outline-none transition-all ${
+                    isEnCamino
+                      ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/35 hover:bg-sky-100 dark:hover:bg-sky-950/60 text-sky-900 dark:text-sky-200 focus-visible:ring-2 focus-visible:ring-sky-700 dark:focus-visible:ring-sky-400'
+                      : 'border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-200 focus-visible:ring-2 focus-visible:ring-amber-700 dark:focus-visible:ring-amber-400'
+                  }`}
                 >
                   ___
                 </button>
@@ -222,9 +235,19 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
-                      Preasignado · Tocar para recibir
-                    </span>
+                    {isEnCamino ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
+                        <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                        <span>
+                          En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
+                          {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''} · Tocar para recibir
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
+                        Preasignado · Tocar para recibir
+                      </span>
+                    )}
                   </div>
 
                   {hold.nota_planificacion && (

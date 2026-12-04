@@ -1,7 +1,7 @@
 """
 sync_ruteos_movimientos.py
 Sincronización y enriquecimiento de notas en hover (Destinos limpios) desde Ruteos hacia
-la planilla mensual 'NOVIEMBRE 2026- Mov.Unidades y Choferes'.
+la planilla mensual 'DICIEMBRE 2026- Mov.Unidades y Choferes'.
 """
 import os
 import re
@@ -30,10 +30,10 @@ from sync_operativas_unificadas import is_valid_td
 
 # IDs de Google Spreadsheet
 DEFAULT_RUTEOS_ID = "1-wNLgr2b1TibP_MPwA9ToF9jlH_jiPxjN0iirWbFb3o"
-DEFAULT_MOV_ID = "1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc"
+DEFAULT_MOV_ID = "14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k"
 
 SOURCE_TAB_RUTEOS = "Ruteos"
-TARGET_TAB_MOV = "NOVIEMBRE 2026- Mov.Unidades y Choferes"
+TARGET_TAB_MOV = "DICIEMBRE 2026- Mov.Unidades y Choferes"
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",

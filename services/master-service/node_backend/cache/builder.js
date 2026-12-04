@@ -1798,86 +1798,11 @@ function iniciarCachePolling(cacheDatosGlobales, io, ioDash) {
 
 /**
  * 🚀 Sincronizador Autónomo de Particiones (Google Sheets -> Supabase)
- * Se ejecuta independientemente del estado de la memoria RAM (ENABLE_RAM_CACHE_POLLING)
- * para garantizar persistencia continua de datos operativos en Render Cloud.
+ * Delega al orquestador unificado sync/partitionScheduler.js (Mutex + Sin Timeout + 3 Bloques).
  */
 function iniciarParticionesAutoSync(cacheDatosGlobales, io, ioDash) {
-    const ENABLE_PARTICIONES_SYNC = process.env.ENABLE_PARTICIONES_SYNC !== 'false';
-    if (!ENABLE_PARTICIONES_SYNC) {
-        console.log("⚡ [Backend] Auto-Sync de Particiones 5, 6 y 7 deshabilitado por configuración (ENABLE_PARTICIONES_SYNC=false).");
-        return;
-    }
-
-    console.log("🚀 [Backend] Sincronizador Autónomo de Particiones ACTIVADO (P6 cada 5m, P5 cada 15m, P7 cada 30m).");
-
-    // 🔄 Sincronización autónoma de Partición 6 (Movimientos Activos y Desuniones)
-    setTimeout(() => {
-        try {
-            const { sincronizarMovimientosDesdeSheets } = require('../routes/movimientos');
-            console.log("🚀 [Partición 6 Auto-Sync] Disparando barrido inicial de Movimientos...");
-            sincronizarMovimientosDesdeSheets(cacheDatosGlobales, io, ioDash).catch(e => {
-                console.warn("⚠️ [Partición 6 Auto-Sync] Advertencia en ciclo inicial:", e.message);
-            });
-        } catch (eReq) {
-            console.warn("⚠️ [Partición 6 Auto-Sync] No se pudo cargar módulo movimientos:", eReq.message);
-        }
-
-        setInterval(async () => {
-            try {
-                console.log("⏱️ [Partición 6 Auto-Sync] Sincronizando Movimientos y Desuniones desde Google Sheets...");
-                const { sincronizarMovimientosDesdeSheets } = require('../routes/movimientos');
-                await sincronizarMovimientosDesdeSheets(cacheDatosGlobales, io, ioDash);
-            } catch (eSync) {
-                console.warn("⚠️ [Partición 6 Auto-Sync] Error en ciclo periódico:", eSync.message);
-            }
-        }, 5 * 60 * 1000);
-    }, 15 * 1000); // Primer barrido a los 15s tras el arranque
-
-    // 📅 Sincronización autónoma de Partición 5 (Días Diagrama - EOR: Mes vigente + próximo mes disponible)
-    setTimeout(() => {
-        try {
-            const { sincronizarVentanaDiagramasDesdeSheets } = require('../routes/diagramasSync');
-            console.log("🚀 [Partición 5 Auto-Sync] Disparando barrido inicial de Días Diagrama (ventana activa)...");
-            sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash).catch(e => {
-                console.warn("⚠️ [Partición 5 Auto-Sync] Advertencia en ciclo inicial:", e.message);
-            });
-        } catch (eReq) {
-            console.warn("⚠️ [Partición 5 Auto-Sync] No se pudo cargar módulo diagramasSync:", eReq.message);
-        }
-
-        setInterval(async () => {
-            try {
-                console.log("⏱️ [Partición 5 Auto-Sync] Sincronizando Días Diagrama (ventana activa) desde Google Sheets...");
-                const { sincronizarVentanaDiagramasDesdeSheets } = require('../routes/diagramasSync');
-                await sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash);
-            } catch (eSync) {
-                console.warn("⚠️ [Partición 5 Auto-Sync] Error en ciclo periódico:", eSync.message);
-            }
-        }, 15 * 60 * 1000); // Cada 15 minutos (Diffing O(1) Zero Egress)
-    }, 30 * 1000); // Primer barrido a los 30s tras el arranque
-
-    // 🚚 Sincronización autónoma de Partición 7 (Kilómetros y Viajes)
-    setTimeout(() => {
-        try {
-            const { sincronizarKmDesdeSheets } = require('../routes/kmSync');
-            console.log("🚀 [Partición 7 Auto-Sync] Disparando barrido inicial de Kilómetros...");
-            sincronizarKmDesdeSheets(cacheDatosGlobales, io, ioDash).catch(e => {
-                console.warn("⚠️ [Partición 7 Auto-Sync] Advertencia en ciclo inicial:", e.message);
-            });
-        } catch (eReq) {
-            console.warn("⚠️ [Partición 7 Auto-Sync] No se pudo cargar módulo kmSync:", eReq.message);
-        }
-
-        setInterval(async () => {
-            try {
-                console.log("⏱️ [Partición 7 Auto-Sync] Sincronizando Kilómetros desde Google Sheets...");
-                const { sincronizarKmDesdeSheets } = require('../routes/kmSync');
-                await sincronizarKmDesdeSheets(cacheDatosGlobales, io, ioDash);
-            } catch (eSync) {
-                console.warn("⚠️ [Partición 7 Auto-Sync] Error en ciclo periódico:", eSync.message);
-            }
-        }, 30 * 60 * 1000); // Cada 30 minutos (Diffing O(1) Zero Egress)
-    }, 45 * 1000); // Primer barrido a los 45s tras el arranque
+    const { iniciarPartitionScheduler } = require('../sync/partitionScheduler');
+    iniciarPartitionScheduler(cacheDatosGlobales, io, ioDash);
 }
 
 module.exports = { 

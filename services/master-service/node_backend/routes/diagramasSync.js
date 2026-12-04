@@ -80,7 +80,8 @@ const blacklist = new Set([
 async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null, mesTabParam = null, anioParam = null, forceOverwrite = false) {
     const t0 = Date.now();
     const hoyAr = getFechaArgentina();
-    const spreadsheetId = process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
+    const { getSheetConfig } = require('../utils/sheetsConfig');
+    const spreadsheetId = getSheetConfig().anual.diagramasId || ID_SPREADSHEET_DIAGRAMAS;
     const yyDefault = String(hoyAr.getFullYear()).slice(-2);
     const defaultTab = `${mesesAbrev[hoyAr.getMonth()]}-${yyDefault}`;
     const mesTab = mesTabParam || await getTabName(spreadsheetId, defaultTab, defaultTab);
@@ -306,7 +307,8 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
  */
 async function sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null, forceOverwrite = false) {
     const hoyAr = getFechaArgentina();
-    const spreadsheetId = process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
+    const { getSheetConfig } = require('../utils/sheetsConfig');
+    const spreadsheetId = getSheetConfig().anual.diagramasId || ID_SPREADSHEET_DIAGRAMAS;
 
     const curAnio = hoyAr.getFullYear();
     const curTabTarget = `${mesesAbrev[hoyAr.getMonth()]}-${String(curAnio).slice(-2)}`;

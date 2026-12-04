@@ -47,126 +47,24 @@ const mesesAbrev = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep
 const mesesLargo = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 // ==============================================================
-// 🔑 IDs de Google Spreadsheets
+// 🔑 IDs de Google Spreadsheets (Fuente Única: utils/sheetsConfig.js -> sheets.config.json)
 // ==============================================================
-const ID_SPREADSHEET_MASTER = process.env.SPREADSHEET_ID || '1eQ9Y5diL5fwxYTxvseNgZJFbX-lSUQ13axbp3cLiqPc';
-const ID_SPREADSHEET_DIAGRAMAS = process.env.ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
-const ID_SHEET_OBSERVACIONES = '1VwCNK89ecaac7IDlMWWCLHRqZoch9HB6vop5AfQEaA0';
-const ID_SHEET_APTOS_MEDICOS = '1oJmN8hurfHfNnGBYUFcBdlrIj2VUzeIyq0ZTWxTpYNI';
-const ID_SHEET_KILOMETROS = process.env.ID_SHEET_KM || process.env.SHEET_KM_ID || '1TccPqkhXUa7W1uvd0xfKUinEEX_3_mgEgAhGQUwaT5U';
-const TAB_SHEET_KILOMETROS = process.env.TAB_SHEET_KM || process.env.SHEET_KM_TAB || 'Reporte Novedades';
-const ID_SHEET_HABILITACIONES = '1hPDno09tMBtKh7aIdsvzEYcyOY7leYj2B6XnniD0aXg';
-const ID_SHEET_DOCUMENTOS = '1pnYXKDSv70Vq78Rchxus5FHMKdgXdbfltVsEg6vArjo';
-const ID_SHEET_MOVIMIENTOS = process.env.ID_SHEET_MOVIMIENTOS || process.env.MES_MOVIMIENTOS_ID || '14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k';
+const {
+    getSheetConfig,
+    getActiveMovimientosConfig,
+    getTargetMovimientosSheetsForDate
+} = require('./sheetsConfig');
 
-// ==============================================================
-// 🔄 Registro Calendario Auto-Cutover & Merge Virtual Movimientos
-// ==============================================================
-const FALLBACK_MESES_MOVIMIENTOS = {
-    '2026-10': {
-        nombre: 'Octubre 2026',
-        movimientos_id: '14Mb5rD853zxDkaLDS-IrW-OBDTDBjuJxn_3olXeWlkc',
-        tab_movimientos: 'OCTUBRE 2026- Mov.Unidades y Choferes'
-    },
-    '2026-11': {
-        nombre: 'Noviembre 2026',
-        movimientos_id: '14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k',
-        tab_movimientos: 'DICIEMBRE 2026- Mov.Unidades y Choferes'
-    },
-    '2026-12': {
-        nombre: 'Diciembre 2026',
-        movimientos_id: '14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k',
-        tab_movimientos: 'DICIEMBRE 2026- Mov.Unidades y Choferes'
-    }
-};
-
-function loadOperativasConfig() {
-    const candidates = [
-        path.join(__dirname, '../../python_engine/config_operativas.json'),
-        path.join(process.cwd(), 'services/master-service/python_engine/config_operativas.json'),
-        path.join(process.cwd(), '../python_engine/config_operativas.json')
-    ];
-    for (const cp of candidates) {
-        try {
-            if (fs.existsSync(cp)) {
-                return JSON.parse(fs.readFileSync(cp, 'utf8'));
-            }
-        } catch (_) {}
-    }
-    return null;
-}
-
-function getMovimientosRegistry() {
-    const ext = loadOperativasConfig();
-    const meses = { ...FALLBACK_MESES_MOVIMIENTOS, ...(ext?.meses || {}) };
-    const dualDays = Array.isArray(ext?.dias_dual_print_cruce)
-        ? ext.dias_dual_print_cruce.map(Number).filter(Boolean)
-        : [1, 2];
-    return { meses, dualDays, ext };
-}
-
-function ymKey(year, month) {
-    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
-}
-
-function getActiveMovimientosConfig(dateObj = null) {
-    const d = dateObj || getFechaArgentina();
-    const year = d.getFullYear();
-    const month = d.getMonth() + 1;
-    const { meses } = getMovimientosRegistry();
-    const found = meses[ymKey(year, month)];
-    if (found && found.movimientos_id) {
-        return {
-            id: found.movimientos_id,
-            tabName: found.tab_movimientos || `${mesesLargo[month - 1].toUpperCase()} ${year}- Mov.Unidades y Choferes`,
-            nombre: found.nombre || `${mesesLargo[month - 1]} ${year}`,
-            year,
-            month
-        };
-    }
-    return {
-        id: ID_SHEET_MOVIMIENTOS,
-        tabName: process.env.TAB_MOVIMIENTOS || `${mesesLargo[month - 1].toUpperCase()} ${year}- Mov.Unidades y Choferes`,
-        nombre: `${mesesLargo[month - 1]} ${year}`,
-        year,
-        month
-    };
-}
-
-function getTargetMovimientosSheetsForDate(dateObj = null) {
-    const d = dateObj || getFechaArgentina();
-    const year = d.getFullYear();
-    const month = d.getMonth() + 1;
-    const day = d.getDate();
-    const { meses, dualDays } = getMovimientosRegistry();
-
-    const targets = [];
-    const seen = new Set();
-    const primary = getActiveMovimientosConfig(d);
-    if (primary && primary.id) {
-        targets.push({ role: 'primary', ...primary });
-        seen.add(primary.id);
-    }
-
-    if (dualDays.includes(day)) {
-        const prevY = month === 1 ? year - 1 : year;
-        const prevM = month === 1 ? 12 : month - 1;
-        const prevEntry = meses[ymKey(prevY, prevM)];
-        if (prevEntry && prevEntry.movimientos_id && !seen.has(prevEntry.movimientos_id)) {
-            targets.push({
-                role: 'bridge_tail',
-                id: prevEntry.movimientos_id,
-                tabName: prevEntry.tab_movimientos || `${mesesLargo[prevM - 1].toUpperCase()} ${prevY}- Mov.Unidades y Choferes`,
-                nombre: prevEntry.nombre || `${mesesLargo[prevM - 1]} ${prevY}`,
-                year: prevY,
-                month: prevM
-            });
-            seen.add(prevEntry.movimientos_id);
-        }
-    }
-
-    return targets;
-}
+const _initialSheetsCfg = getSheetConfig();
+const ID_SPREADSHEET_MASTER = _initialSheetsCfg.permanente.masterId;
+const ID_SPREADSHEET_DIAGRAMAS = _initialSheetsCfg.anual.diagramasId;
+const ID_SHEET_OBSERVACIONES = _initialSheetsCfg.permanente.observacionesId;
+const ID_SHEET_APTOS_MEDICOS = _initialSheetsCfg.permanente.aptosMedicosId;
+const ID_SHEET_KILOMETROS = _initialSheetsCfg.anual.kmId;
+const TAB_SHEET_KILOMETROS = _initialSheetsCfg.anual.kmTab;
+const ID_SHEET_HABILITACIONES = _initialSheetsCfg.permanente.vencimientosConductoresId;
+const ID_SHEET_DOCUMENTOS = _initialSheetsCfg.permanente.periodicosId;
+const ID_SHEET_MOVIMIENTOS = getActiveMovimientosConfig().id;
 
 function parseHeaderDateToYMD(str) {
     if (!str) return null;

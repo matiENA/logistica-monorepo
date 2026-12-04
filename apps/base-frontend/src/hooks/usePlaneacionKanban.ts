@@ -234,6 +234,11 @@ export function usePlaneacionKanban(enabled = true) {
         liberado_circuito: liberadoCircuito,
         ubicacion_actual_box: ubicacionBox,
         ubicacion_actual_zone: ubicacionZone,
+        entrega_en_camino: Boolean(h.entrega_en_camino),
+        entregado_at: h.entregado_at ?? null,
+        entregado_por_nombre: h.entregado_por_nombre ?? null,
+        entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
+        es_siguiente_en_timeline: Boolean(h.es_siguiente_en_timeline),
       };
     });
   }, [holds, activos]);

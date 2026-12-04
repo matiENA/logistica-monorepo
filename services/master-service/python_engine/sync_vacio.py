@@ -6,7 +6,7 @@
 ================================================================================
 Descripción:
   Lee el dato de VACÍO (Columna X / índice 23) desde la pestaña 'Ruteos' y lo inyecta
-  al INICIO de las notas en hover de la hoja 'NOVIEMBRE 2026- Mov.Unidades y Choferes',
+  al INICIO de las notas en hover de la hoja 'DICIEMBRE 2026- Mov.Unidades y Choferes',
   separado de la información de tracking de la Columna H.
 
 Reglas:
@@ -44,10 +44,10 @@ from credentials_helper import get_google_credentials, resolve_credentials_file
 from sync_operativas_unificadas import is_valid_td
 
 DEFAULT_RUTEOS_ID = "1-wNLgr2b1TibP_MPwA9ToF9jlH_jiPxjN0iirWbFb3o"
-DEFAULT_MOV_ID = "1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc"
+DEFAULT_MOV_ID = "14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k"
 
 SOURCE_TAB_RUTEOS = "Ruteos"
-TARGET_TAB_MOV = "NOVIEMBRE 2026- Mov.Unidades y Choferes"
+TARGET_TAB_MOV = "DICIEMBRE 2026- Mov.Unidades y Choferes"
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",

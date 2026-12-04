@@ -1,24 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   GripVertical,
   History,
   Loader2,
   MapPin,
   Navigation,
   Pin,
+  QrCode,
+  Send,
   User,
   UserCheck,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import {
   agregarNotaProceso,
   fetchProcesoNotas,
   getSavedTallerUser,
 } from '../../services/planeacionApi';
-import type { CircuitoTimelineStep, EstadoBox, ProcesoNota } from '../../types/planeacion';
+import type {
+  CircuitoTimelineStep,
+  EstadoBox,
+  ProcesoNota,
+  SiguienteDestinoStep,
+} from '../../types/planeacion';
 import {
   resolveCardGeneralStatus,
   resolveLocationMeta,
@@ -68,6 +77,13 @@ export interface TallerCardItem {
   ultima_tarea_at?: string | null;
   en_proceso_activo?: boolean;
   liberado_circuito?: boolean;
+  entregado_at?: string | null;
+  entregado_por_nombre?: string | null;
+  entregado_destino_zone_id?: string | null;
+  entregado_destino_zone_name?: string | null;
+  siguiente_destino?: SiguienteDestinoStep | null;
+  entrega_en_camino?: boolean;
+  entregado_desde_zone_name?: string | null;
 }
 
 interface TallerUnitCardProps {
@@ -501,6 +517,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   const isReservadoCol = item.col === 'LLEGADA';
   const isHoldCol = item.col === 'HOLD';
   const isFinalizadoCol = item.col === 'SALIDA';
+  const siguienteDestinoName =
+    item.siguiente_destino?.zone_name || item.entregado_destino_zone_name || null;
+  const isEntregado = isFinalizadoCol && Boolean(item.entregado_at);
+  const isEntregaEnCamino = isHoldCol && Boolean(item.entrega_en_camino);
 
   const originOrCurrentZone = item.ubicacion_actual_zone || item.salida_origen_zone || null;
   const originOrCurrentBox = item.ubicacion_actual_box || item.salida_origen_box || null;
@@ -522,6 +542,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     isFinalizado: isFinalizadoCol,
     enProcesoActivo: item.en_proceso_activo,
     liberadoCircuito: isHoldFreed,
+    entregaEnCamino: isEntregaEnCamino,
+    entregadoDesdeZone: item.entregado_desde_zone_name,
+    entregadoAt: item.entregado_at,
+    siguienteDestinoZone: siguienteDestinoName,
     estadoBox: item.estado ?? null,
     originZone: originOrCurrentZone,
   });
@@ -552,21 +576,30 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   const statusDotDarkClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-400'
+      : isEntregaEnCamino || isEntregado
+      ? 'bg-sky-400'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
-        generalStatus.status === 'TRABAJANDO_AFUERA'
+        generalStatus.status === 'TRABAJANDO_AFUERA' ||
+        (isFinalizadoCol && Boolean(siguienteDestinoName))
       ? 'bg-amber-400'
       : generalStatus.status === 'PREASIGNADO_LIBRE' ||
-        generalStatus.status === 'TRABAJANDO_ADENTRO'
+        generalStatus.status === 'TRABAJANDO_ADENTRO' ||
+        isFinalizadoCol
       ? 'bg-emerald-400'
       : 'bg-zinc-400';
 
   const statusCompactDarkTextClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-blue-300'
-      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
+      : isEntregaEnCamino || isEntregado
+      ? 'text-sky-200'
+      : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
+        (isFinalizadoCol && Boolean(siguienteDestinoName))
       ? 'text-amber-200'
       : generalStatus.status === 'PREASIGNADO_LIBRE'
       ? 'text-emerald-200'
+      : isFinalizadoCol
+      ? 'text-emerald-300'
       : 'text-zinc-400';
 
   const renderLocationIcon = (size = 10) => {
@@ -1110,6 +1143,17 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono`}>{displayLocationBox}</span>
               </div>
 
+              {isEntregaEnCamino && (
+                <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-500/15 border border-sky-400/50 text-[10.5px] font-medium text-sky-200 shrink-0">
+                  <Send size={11} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                  <span className="truncate">
+                    Entregado desde {item.entregado_desde_zone_name || 'zona previa'}
+                    {item.entregado_at ? ` · ${formatDateTimeShort(item.entregado_at)}` : ''}
+                    {item.entregado_por_nombre ? ` (${item.entregado_por_nombre})` : ''}
+                  </span>
+                </div>
+              )}
+
               {renderAssignedBadges('shrink-0')}
 
               <div className="flex-1 min-h-0 overflow-hidden" onClick={(e) => e.stopPropagation()}>
@@ -1226,14 +1270,59 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         }`}
       >
         <div className="overflow-hidden min-h-0">
-          <div className="flex items-center justify-center gap-1 w-full leading-none">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-            <span
-              className={`text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
-            >
-              {generalStatus.compactLabel}
-            </span>
-          </div>
+          {isFinalizadoCol ? (
+            <div className="flex items-center justify-center gap-1 w-full leading-none">
+              <span
+                title={
+                  siguienteDestinoName
+                    ? isEntregado
+                      ? `Entregado a ${siguienteDestinoName}`
+                      : `Siguiente destino: ${siguienteDestinoName}`
+                    : 'Finalizado · Listo para egreso'
+                }
+                className={`inline-flex items-center gap-1 max-w-full px-1.5 py-[2px] rounded border text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${
+                  isEntregado
+                    ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
+                    : siguienteDestinoName
+                    ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
+                    : 'bg-emerald-500/10 border-emerald-400/40 text-emerald-300'
+                }`}
+              >
+                {isEntregado ? (
+                  <Send size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+                ) : siguienteDestinoName ? (
+                  <ArrowRight size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {siguienteDestinoName
+                    ? isEntregado
+                      ? `ENV · ${siguienteDestinoName}`
+                      : siguienteDestinoName
+                    : 'FIN · EGRESO'}
+                </span>
+              </span>
+              {item.tractor_plate && (
+                <QrCode
+                  size={10}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                  className="text-zinc-400 shrink-0"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-1 w-full leading-none">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+              <span
+                className={`text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
+              >
+                {generalStatus.compactLabel}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1355,6 +1444,69 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                     </span>
                   </span>
                 )}
+              {isFinalizadoCol && (
+                <div className="mt-2 pt-2 border-t border-white/10 flex items-center justify-between gap-2.5">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    {siguienteDestinoName ? (
+                      <>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider ${
+                              isEntregado
+                                ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
+                                : 'bg-amber-500/15 border-amber-400/55 text-amber-200'
+                            }`}
+                          >
+                            {isEntregado ? (
+                              <Send size={10} strokeWidth={2} aria-hidden="true" />
+                            ) : (
+                              <ArrowRight size={10} strokeWidth={2} aria-hidden="true" />
+                            )}
+                            <span className="truncate">
+                              {isEntregado
+                                ? `ENTREGADO A ${siguienteDestinoName}`
+                                : `DESTINO: ${siguienteDestinoName}`}
+                            </span>
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-zinc-300 leading-snug">
+                          {isEntregado
+                            ? `Entregó ${item.entregado_por_nombre || 'Encargado'} · ${formatDateTimeShort(
+                                item.entregado_at
+                              )} · Esperando recibido`
+                            : 'Escaneá el QR o confirmá entrega desde /qr'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-[9px] font-mono font-extrabold uppercase tracking-wider text-emerald-300">
+                          ÚLTIMA ETAPA · LISTO EGRESO
+                        </span>
+                        <p className="text-[10.5px] text-zinc-400 leading-snug">
+                          Sin siguiente zona en timeline
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  {item.tractor_plate ? (
+                    <UnitQrCode
+                      dominioTractor={item.tractor_plate}
+                      size={74}
+                      expandable
+                      subtitle={
+                        siguienteDestinoName
+                          ? `Siguiente destino: ${siguienteDestinoName}`
+                          : 'Última etapa · Lista para egreso'
+                      }
+                    />
+                  ) : (
+                    <span className="text-[9.5px] font-mono text-zinc-400 px-2 py-1 rounded border border-white/10 shrink-0">
+                      Solo semi
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Loader2,
   LogIn,
   MapPin,
+  Send,
   XCircle,
 } from 'lucide-react';
 import type { QrResolveTractorResult } from '../../services/qrApi';
@@ -22,7 +24,7 @@ export interface PostScanDoneFeedback {
   semiDominio: string | null;
   tractorN: string | null;
   semiN: string | null;
-  nextTabHint?: 'boxes' | 'pendientes' | null;
+  nextTabHint?: 'boxes' | 'pendientes' | 'terminados' | null;
 }
 
 interface QrPostScanViewProps {
@@ -38,11 +40,12 @@ interface QrPostScanViewProps {
   }) => Promise<void>;
   onConfirmLlegada: () => Promise<void>;
   onConfirmSalida: () => Promise<void>;
+  onConfirmEntrega: (destinoZoneId?: string | null) => Promise<void>;
   onResetScan: () => void;
   onNavigateTab: (tab: FieldTab) => void;
 }
 
-type PostScanStep = 'choose' | 'ot_form' | 'confirm_salida';
+type PostScanStep = 'choose' | 'ot_form' | 'confirm_salida' | 'pick_entrega_zone';
 
 export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   resolved,
@@ -53,6 +56,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   onConfirmIngreso,
   onConfirmLlegada,
   onConfirmSalida,
+  onConfirmEntrega,
   onResetScan,
   onNavigateTab,
 }) => {
@@ -111,10 +115,14 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => onNavigateTab('pendientes')}
+              onClick={() =>
+                onNavigateTab(
+                  doneFeedback.nextTabHint === 'terminados' ? 'terminados' : 'pendientes'
+                )
+              }
               className="h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
             >
-              Pendientes
+              {doneFeedback.nextTabHint === 'terminados' ? 'Terminados' : 'Pendientes'}
             </button>
             <button
               type="button"
@@ -401,9 +409,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
     );
   }
 
-  // Caso B: Unidad YA está en Base -> Llegada o Salida contextual de mi zona
+  // Caso B: Unidad YA está en Base -> Llegada, Salida o Entrega contextual de mi zona
   const isInMyZone =
     miZona?.estado_en_zona === 'RESERVADO' || miZona?.estado_en_zona === 'TRABAJANDO';
+  const isFinishedInMyZone = miZona?.estado_en_zona === 'TERMINADO';
+  const siguienteDestino = miZona?.siguiente_destino ?? null;
+  const deliveredDestinoName =
+    miZona?.entregado_destino_zone_name || siguienteDestino?.zone_name || null;
+  const isAlreadyDelivered = Boolean(isFinishedInMyZone && miZona?.entregado_at);
+  const entregaEntrante = resolved.entrega_entrante ?? null;
+  const zonasDisponibles = resolved.zonas_disponibles ?? [];
 
   return (
     <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
@@ -441,13 +456,61 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             Podés registrar la Salida de Zona o gestionarla desde {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Boxes' : 'Pendientes'}.
           </p>
         </div>
-      ) : (
-        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-700/60 p-3.5 text-center space-y-1">
-          <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
-            {miZona?.estado_en_zona === 'PREASIGNADO'
-              ? `Preasignada en ${miZona.zone_name || zoneLabel}. Pasará a Reservado.`
-              : `Se registrará Llegada (Reservado) en ${miZona?.zone_name || zoneLabel}.`}
+      ) : isFinishedInMyZone ? (
+        <div
+          className={`rounded-xl border p-3.5 text-center space-y-1 ${
+            isAlreadyDelivered
+              ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700/60'
+              : siguienteDestino
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60'
+              : 'bg-slate-100 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700'
+          }`}
+        >
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            Terminado en {miZona?.box_name || zoneLabel}
           </p>
+          {isAlreadyDelivered ? (
+            <p className="text-xs text-sky-900 dark:text-sky-200">
+              Entregada a <strong>{deliveredDestinoName || 'siguiente zona'}</strong>
+              {miZona?.entregado_por_nombre ? ` por ${miZona.entregado_por_nombre}` : ''}. Esperando confirmación de recibido.
+            </p>
+          ) : siguienteDestino ? (
+            <p className="text-xs text-amber-900 dark:text-amber-200">
+              Siguiente destino en timeline: <strong>{siguienteDestino.zone_name}</strong>
+            </p>
+          ) : (
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Última etapa del circuito. Podés entregarla a otra zona o verla en Terminados.
+            </p>
+          )}
+        </div>
+      ) : (
+        <div
+          className={`rounded-xl border p-3.5 text-center space-y-1 ${
+            entregaEntrante
+              ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700/60'
+              : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-700/60'
+          }`}
+        >
+          {entregaEntrante ? (
+            <>
+              <p className="text-sm font-semibold text-sky-950 dark:text-sky-100">
+                Entregada desde {entregaEntrante.desde_zone_name}
+              </p>
+              <p className="text-xs text-sky-800 dark:text-sky-200">
+                {entregaEntrante.entregado_por_nombre
+                  ? `Remitente: ${entregaEntrante.entregado_por_nombre}. `
+                  : ''}
+                Confirmá recibido para pasarla a Reservado en {miZona?.zone_name || zoneLabel}.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
+              {miZona?.estado_en_zona === 'PREASIGNADO'
+                ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para pasar a Reservado.`
+                : `Se registrará Llegada (Reservado) en ${miZona?.zone_name || zoneLabel}.`}
+            </p>
+          )}
           {miZona?.en_otra_zona && (
             <p className="text-xs text-amber-800 dark:text-amber-200">
               Nota: cerrará su estadía previa activa en {miZona.en_otra_zona}.
@@ -476,7 +539,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             <p className="text-sm font-semibold text-red-950 dark:text-red-100 text-center">
               ¿Confirmás la Salida de {zoneLabel}? La unidad pasará a Terminado.
             </p>
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-3">
               <button
                 type="button"
                 disabled={submitting}
@@ -531,6 +594,103 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             </button>
           </div>
         )
+      ) : isFinishedInMyZone ? (
+        step === 'pick_entrega_zone' ? (
+          <div className="space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Elegir zona destino para entregar
+            </p>
+            <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
+              {zonasDisponibles.map((z) => (
+                <button
+                  key={z.id}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void onConfirmEntrega(z.id)}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-left text-base font-semibold text-slate-900 dark:text-white flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{z.zone_name}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0 text-slate-500" strokeWidth={2} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setStep('choose')}
+              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+            >
+              Volver
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {!isAlreadyDelivered && siguienteDestino ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void onConfirmEntrega(siguienteDestino.zone_id)}
+                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                    <span>Registrando entrega...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span>Confirmar entrega a {siguienteDestino.zone_name}</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setStep('pick_entrega_zone')}
+                className={`w-full h-[52px] rounded-xl border font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform ${
+                  !isAlreadyDelivered
+                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white'
+                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+                }`}
+              >
+                <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <span>
+                  {isAlreadyDelivered ? 'Reasignar entrega a otra zona...' : 'Confirmar entrega a zona...'}
+                </span>
+              </button>
+            )}
+
+            {!isAlreadyDelivered && siguienteDestino && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setStep('pick_entrega_zone')}
+                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              >
+                Entregar a otra zona...
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('terminados')}
+              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            >
+              Ver QR en Terminados
+            </button>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onResetScan}
+              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-medium text-base"
+            >
+              Escanear otra unidad
+            </button>
+          </div>
+        )
       ) : (
         <div className="flex flex-col gap-3">
           <button
@@ -547,7 +707,11 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             ) : (
               <>
                 <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>Confirmar Llegada a {miZona?.zone_name || zoneLabel}</span>
+                <span>
+                  {entregaEntrante || miZona?.estado_en_zona === 'PREASIGNADO'
+                    ? `Confirmar recibido en ${miZona?.zone_name || zoneLabel}`
+                    : `Confirmar Llegada a ${miZona?.zone_name || zoneLabel}`}
+                </span>
               </>
             )}
           </button>

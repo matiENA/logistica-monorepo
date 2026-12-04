@@ -4,6 +4,7 @@ import type {
   PlaneacionCard,
   PlaneacionHold,
   ProcesoNota,
+  SiguienteDestinoStep,
   TallerZoneRenderMap,
 } from '../types/planeacion';
 
@@ -28,6 +29,20 @@ export interface QrResolveZoneState {
   box_name: string | null;
   estado_box: 'adentro' | 'afuera' | null;
   en_otra_zona: string | null;
+  entregado_at?: string | null;
+  entregado_por_nombre?: string | null;
+  entregado_destino_zone_id?: string | null;
+  entregado_destino_zone_name?: string | null;
+  siguiente_destino?: SiguienteDestinoStep | null;
+}
+
+export interface QrEntregaEntrante {
+  desde_zone_id: string;
+  desde_zone_name: string;
+  entregado_at: string;
+  entregado_por_nombre: string | null;
+  destino_zone_id: string | null;
+  destino_zone_name: string | null;
 }
 
 export interface QrResolveTractorResult {
@@ -45,6 +60,8 @@ export interface QrResolveTractorResult {
   circuito_abierto_id: string | null;
   ingreso_at: string | null;
   mi_zona: QrResolveZoneState | null;
+  entrega_entrante?: QrEntregaEntrante | null;
+  zonas_disponibles?: Array<{ id: string; zone_name: string }>;
 }
 
 export interface QrAltaCircuitoResult {
@@ -65,7 +82,19 @@ export interface QrZoneBoardData {
   activos: PlaneacionCard[];
   holds: PlaneacionHold[];
   taller_zone_map: TallerZoneRenderMap | null;
+  zonas_destino: Array<{ id: string; zone_name: string }>;
   updatedAt: number;
+}
+
+export interface QrEntregaResult {
+  proceso_id: string;
+  circuito_id: string;
+  zone_id: string;
+  zone_name: string;
+  destino_zone_id: string;
+  destino_zone_name: string;
+  entregado_at: string;
+  entregado_por_nombre: string | null;
 }
 
 export interface QrLlegadaZonaResult {
@@ -359,6 +388,14 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
     body.mi_zona && typeof body.mi_zona === 'object'
       ? (body.mi_zona as Record<string, unknown>)
       : null;
+  const rawEntregaEntrante =
+    body.entrega_entrante && typeof body.entrega_entrante === 'object'
+      ? (body.entrega_entrante as Record<string, unknown>)
+      : null;
+  const rawSiguiente =
+    rawZone?.siguiente_destino && typeof rawZone.siguiente_destino === 'object'
+      ? (rawZone.siguiente_destino as Record<string, unknown>)
+      : null;
 
   return {
     found: Boolean(body.found),
@@ -387,8 +424,49 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
               ? rawZone.estado_box
               : null,
           en_otra_zona: typeof rawZone.en_otra_zona === 'string' ? rawZone.en_otra_zona : null,
+          entregado_at: typeof rawZone.entregado_at === 'string' ? rawZone.entregado_at : null,
+          entregado_por_nombre:
+            typeof rawZone.entregado_por_nombre === 'string' ? rawZone.entregado_por_nombre : null,
+          entregado_destino_zone_id:
+            typeof rawZone.entregado_destino_zone_id === 'string'
+              ? rawZone.entregado_destino_zone_id
+              : null,
+          entregado_destino_zone_name:
+            typeof rawZone.entregado_destino_zone_name === 'string'
+              ? rawZone.entregado_destino_zone_name
+              : null,
+          siguiente_destino: rawSiguiente
+            ? {
+                proceso_id: String(rawSiguiente.proceso_id || ''),
+                zone_id: String(rawSiguiente.zone_id || ''),
+                zone_name: String(rawSiguiente.zone_name || ''),
+                orden: typeof rawSiguiente.orden === 'number' ? rawSiguiente.orden : null,
+              }
+            : null,
         }
       : null,
+    entrega_entrante: rawEntregaEntrante
+      ? {
+          desde_zone_id: String(rawEntregaEntrante.desde_zone_id || ''),
+          desde_zone_name: String(rawEntregaEntrante.desde_zone_name || ''),
+          entregado_at: String(rawEntregaEntrante.entregado_at || ''),
+          entregado_por_nombre:
+            typeof rawEntregaEntrante.entregado_por_nombre === 'string'
+              ? rawEntregaEntrante.entregado_por_nombre
+              : null,
+          destino_zone_id:
+            typeof rawEntregaEntrante.destino_zone_id === 'string'
+              ? rawEntregaEntrante.destino_zone_id
+              : null,
+          destino_zone_name:
+            typeof rawEntregaEntrante.destino_zone_name === 'string'
+              ? rawEntregaEntrante.destino_zone_name
+              : null,
+        }
+      : null,
+    zonas_disponibles: Array.isArray(body.zonas_disponibles)
+      ? (body.zonas_disponibles as Array<{ id: string; zone_name: string }>)
+      : [],
   };
 }
 
@@ -506,6 +584,75 @@ export async function confirmarSalidaZonaQr(
   };
 }
 
+export async function confirmarEntregaPorDominioQr(
+  dominioTractor: string,
+  destinoZoneId?: string | null
+): Promise<QrEntregaResult> {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/qr/entregar`, {
+    method: 'POST',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({
+      dominioTractor,
+      ...(destinoZoneId ? { destinoZoneId } : {}),
+    }),
+  });
+  const body = await parseJsonSafe(res);
+
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo confirmar la entrega de la unidad.'),
+      res.status
+    );
+  }
+
+  clearQrBoardCache();
+  return {
+    proceso_id: String(body.proceso_id || ''),
+    circuito_id: String(body.circuito_id || ''),
+    zone_id: String(body.zone_id || ''),
+    zone_name: String(body.zone_name || ''),
+    destino_zone_id: String(body.destino_zone_id || ''),
+    destino_zone_name: String(body.destino_zone_name || ''),
+    entregado_at: typeof body.entregado_at === 'string' ? body.entregado_at : new Date().toISOString(),
+    entregado_por_nombre:
+      typeof body.entregado_por_nombre === 'string' ? body.entregado_por_nombre : null,
+  };
+}
+
+export async function confirmarEntregaProcesoQr(
+  procesoId: string,
+  destinoZoneId?: string | null
+): Promise<QrEntregaResult> {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}/entregar`, {
+    method: 'POST',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({
+      ...(destinoZoneId ? { destinoZoneId } : {}),
+    }),
+  });
+  const body = await parseJsonSafe(res);
+
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo confirmar la entrega de la unidad.'),
+      res.status
+    );
+  }
+
+  clearQrBoardCache();
+  return {
+    proceso_id: String(body.proceso_id || ''),
+    circuito_id: String(body.circuito_id || ''),
+    zone_id: String(body.zone_id || ''),
+    zone_name: String(body.zone_name || ''),
+    destino_zone_id: String(body.destino_zone_id || ''),
+    destino_zone_name: String(body.destino_zone_name || ''),
+    entregado_at: typeof body.entregado_at === 'string' ? body.entregado_at : new Date().toISOString(),
+    entregado_por_nombre:
+      typeof body.entregado_por_nombre === 'string' ? body.entregado_por_nombre : null,
+  };
+}
+
 const qrBoardCache: Record<string, { etag: string | null; data: QrZoneBoardData | null }> = {};
 
 export function clearQrBoardCache(): void {
@@ -553,6 +700,9 @@ export async function fetchQrZoneBoard(zoneId: string): Promise<QrZoneBoardData>
       body.taller_zone_map && typeof body.taller_zone_map === 'object'
         ? (body.taller_zone_map as TallerZoneRenderMap)
         : null,
+    zonas_destino: Array.isArray(body.zonas_destino)
+      ? (body.zonas_destino as Array<{ id: string; zone_name: string }>)
+      : [],
     updatedAt: typeof body.updatedAt === 'number' ? body.updatedAt : Date.now(),
   };
 
@@ -593,7 +743,8 @@ export async function actualizarProcesoQr(
   patch: {
     boxId?: string;
     estado?: EstadoBox | null;
-    action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO';
+    usuariosIds?: string[];
+    action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO' | 'REABRIR';
     targetEstado?: 'LLEGADA' | 'INICIO';
   }
 ): Promise<void> {
@@ -606,6 +757,28 @@ export async function actualizarProcesoQr(
   if (!res.ok || !body.success) {
     throw new QrApiError(
       extractQrApiError(body, 'No se pudo actualizar el estado del proceso.'),
+      res.status
+    );
+  }
+  clearQrBoardCache();
+}
+
+export async function reasignarBoxOperarioQr(
+  operarioId: string,
+  boxId: string | null
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/taller/operarios/${operarioId}/box`,
+    {
+      method: 'PATCH',
+      headers: buildAuthHeaders(),
+      body: JSON.stringify({ boxId }),
+    }
+  );
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo reasignar el operario al box.'),
       res.status
     );
   }

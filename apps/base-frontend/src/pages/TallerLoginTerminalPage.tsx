@@ -575,6 +575,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
         ultima_tarea_at: h.ultima_tarea_at,
         en_proceso_activo: Boolean(h.en_proceso_activo),
         liberado_circuito: Boolean(h.liberado_circuito),
+        entrega_en_camino: Boolean(h.entrega_en_camino),
+        entregado_at: h.entregado_at ?? null,
+        entregado_por_nombre: h.entregado_por_nombre ?? null,
+        entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
       });
     }
 
@@ -627,6 +631,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
         salida_origen_zone: c.salida_origen_zone ?? null,
         ubicacion_actual_box: c.ubicacion_actual_box ?? null,
         ubicacion_actual_zone: c.ubicacion_actual_zone ?? null,
+        entregado_at: c.entregado_at ?? null,
+        entregado_por_nombre: c.entregado_por_nombre ?? null,
+        entregado_destino_zone_id: c.entregado_destino_zone_id ?? null,
+        entregado_destino_zone_name: c.entregado_destino_zone_name ?? null,
+        siguiente_destino: c.siguiente_destino ?? null,
       };
       if (targetCol === 'SALIDA') {
         colSalida.push(mapped);
@@ -804,7 +813,18 @@ export const TallerLoginTerminalPage: React.FC = () => {
           return {
             ...prev,
             holds: (prev.holds || []).filter((h) => h.hold_id !== item.id),
-            activos: [optimisticCard, ...(prev.activos || [])],
+            activos: [
+              optimisticCard,
+              ...(prev.activos || []).filter(
+                (a) =>
+                  !(
+                    Boolean(a.salida_at) &&
+                    ((item.circuito_id && a.circuito_id === item.circuito_id) ||
+                      (item.tractor_id && a.tractor_id === item.tractor_id) ||
+                      (item.semi_id && a.semi_id === item.semi_id))
+                  )
+              ),
+            ],
           };
         });
 
@@ -1148,16 +1168,23 @@ export const TallerLoginTerminalPage: React.FC = () => {
       }
 
       // 5. LLEGADA / INICIO -> SALIDA
-      // Regla: queda en TERMINADO únicamente si NO tiene PREASIGNADO abierto para este activo.
+      // Regla: permanece en TERMINADO con su siguiente destino visible hasta que otra zona confirme recibido.
       if ((item.col === 'LLEGADA' || item.col === 'INICIO') && targetCol === 'SALIDA') {
         setBoard((prev) => {
           if (!prev) return prev;
-          const hasPreasignacion = (prev.holds || []).some(
-            (h) =>
-              (item.unidad_id && h.unidad_id === item.unidad_id) ||
-              (item.tractor_id && h.tractor_id === item.tractor_id) ||
-              (item.semi_id && h.semi_id === item.semi_id)
-          );
+          const nextStepFromTimeline = item.circuito_id
+            ? (prev.circuitos_timelines?.[item.circuito_id] || []).find(
+                (s) => s.status === 'PREASIGNADO'
+              ) || null
+            : null;
+          const nextDestino = nextStepFromTimeline
+            ? {
+                proceso_id: nextStepFromTimeline.proceso_id,
+                zone_id: nextStepFromTimeline.zone_id,
+                zone_name: nextStepFromTimeline.zone_name,
+                orden: nextStepFromTimeline.orden,
+              }
+            : null;
           return {
             ...prev,
             holds: (prev.holds || []).map((h) => {
@@ -1180,13 +1207,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   ),
               };
             }),
-            activos: hasPreasignacion
-              ? (prev.activos || []).filter((a) => a.proceso_id !== item.id)
-              : (prev.activos || []).map((a) =>
-                  a.proceso_id === item.id
-                    ? { ...a, salida_at: nowIso, estado_proceso: 'FINALIZADO' }
-                    : a
-                ),
+            activos: (prev.activos || []).map((a) =>
+              a.proceso_id === item.id
+                ? {
+                    ...a,
+                    salida_at: nowIso,
+                    estado_proceso: 'FINALIZADO',
+                    siguiente_destino: nextDestino ?? a.siguiente_destino ?? null,
+                    pendiente_handoff: Boolean(nextDestino),
+                  }
+                : a
+            ),
           };
         });
 
@@ -1208,6 +1239,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
           const optimisticReopened: PlaneacionCard = {
             ...sourceCard,
             salida_at: null,
+            entregado_at: null,
+            entregado_por_nombre: null,
+            entregado_destino_zone_id: null,
+            entregado_destino_zone_name: null,
+            pendiente_handoff: false,
             inicio_at: targetCol === 'INICIO' ? sourceCard.inicio_at || nowIso : null,
             estado_proceso: targetCol === 'INICIO' ? 'EN_PROCESO' : 'EN_ESPERA',
             estado: targetCol === 'INICIO' ? targetEstado ?? 'adentro' : null,

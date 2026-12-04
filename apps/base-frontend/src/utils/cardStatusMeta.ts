@@ -85,6 +85,10 @@ export function resolveCardGeneralStatus(params: {
   isFinalizado: boolean;
   enProcesoActivo?: boolean;
   liberadoCircuito?: boolean;
+  entregaEnCamino?: boolean;
+  entregadoDesdeZone?: string | null;
+  entregadoAt?: string | null;
+  siguienteDestinoZone?: string | null;
   estadoBox?: EstadoBox | null;
   originZone?: string | null;
 }): CardGeneralStatusMeta {
@@ -97,6 +101,21 @@ export function resolveCardGeneralStatus(params: {
   }
 
   if (params.isFinalizado) {
+    const dest = params.siguienteDestinoZone?.trim();
+    if (params.entregadoAt && dest) {
+      return {
+        status: 'FINALIZADO',
+        compactLabel: `ENV · ${dest}`,
+        expandedLabel: `ENTREGADO A ${dest.toUpperCase()}`,
+      };
+    }
+    if (dest) {
+      return {
+        status: 'FINALIZADO',
+        compactLabel: dest,
+        expandedLabel: `SIGUIENTE: ${dest.toUpperCase()}`,
+      };
+    }
     return {
       status: 'FINALIZADO',
       compactLabel: 'FIN',
@@ -134,6 +153,14 @@ export function resolveCardGeneralStatus(params: {
         status: 'PREASIGNADO_OTRA_ZONA',
         compactLabel: 'OTRA ZONA',
         expandedLabel: origin ? `EN ${origin.toUpperCase()}` : 'EN OTRA ZONA',
+      };
+    }
+    if (params.entregaEnCamino) {
+      const fromZone = params.entregadoDesdeZone?.trim();
+      return {
+        status: 'PREASIGNADO_LIBRE',
+        compactLabel: fromZone ? `DE ${fromZone}` : 'EN CAMINO',
+        expandedLabel: fromZone ? `EN TRÁNSITO ← ${fromZone.toUpperCase()}` : 'EN TRÁNSITO',
       };
     }
     if (params.liberadoCircuito) {

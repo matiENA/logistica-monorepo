@@ -51,7 +51,7 @@ SERVICE_ACCOUNT_FILE = resolve_credentials_file()
 # IDs de Google Spreadsheet según el módulo correspondiente (auto-cutover calendario via load_config)
 SEGURIDAD_VIAL_SPREADSHEET_ID = _mes_act.get(
     "ruteos_id",
-    os.getenv("SEGURIDAD_VIAL_SPREADSHEET_ID", "1oIadEZE1vXCOaTjj8USAOAYVwibY5XMfmCaJbp0bqZE")
+    os.getenv("SEGURIDAD_VIAL_SPREADSHEET_ID", "1h-x0rFJLrZxyhzFhRi03BDPN3APSx0EwpkbJo7F15Ms")
 )
 SEGURIDAD_VIAL_NEXT_SPREADSHEET_ID = _mes_sig.get("ruteos_id")
 
@@ -173,11 +173,11 @@ DEFAULT_SYNC_INTERVAL_SECONDS = 300  # 5 minutos
 # ==============================================================================
 CONF_SOURCE_SHEET_NAME = _mes_act.get(
     "tab_conf_source",
-    os.getenv("CONF_SOURCE_SHEET_NAME", os.getenv("CONF_SOURCE_TAB", "UTE Cordillera Noviembre 26"))
+    os.getenv("CONF_SOURCE_SHEET_NAME", os.getenv("CONF_SOURCE_TAB", "UTE Cordillera Diciembre 26"))
 )
 CONF_TARGET_SHEET_NAME = _mes_act.get(
     "tab_conf_target",
-    os.getenv("CONF_TARGET_SHEET_NAME", os.getenv("CONF_TARGET_TAB", "CONF. DE VIAJE NOVIEMBRE 26"))
+    os.getenv("CONF_TARGET_SHEET_NAME", os.getenv("CONF_TARGET_TAB", "CONF. DE VIAJE DICIEMBRE 26"))
 )
 CONF_START_ROW = 5  # Los datos se escriben a partir de la fila 5
 

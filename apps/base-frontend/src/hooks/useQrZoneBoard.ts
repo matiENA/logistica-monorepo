@@ -7,7 +7,19 @@ import {
   type EncargadoZonaSession,
   type QrZoneBoardData,
 } from '../services/qrApi';
-import type { PlaneacionCard, PlaneacionHold, TallerBoxSlot } from '../types/planeacion';
+import type {
+  PlaneacionCard,
+  PlaneacionHold,
+  TallerBoxOperario,
+  TallerBoxSlot,
+} from '../types/planeacion';
+
+export interface ZoneOperarioOption {
+  id: string;
+  nombre_usuario: string;
+  currentBoxId: string | null;
+  currentBoxName: string | null;
+}
 
 function compareBoxNames(a: TallerBoxSlot, b: TallerBoxSlot): number {
   return a.box_name.localeCompare(b.box_name, 'es', { numeric: true, sensitivity: 'base' });
@@ -103,8 +115,40 @@ export function useQrZoneBoard(
 
   const boxes = useMemo<TallerBoxSlot[]>(() => {
     const rawBoxes = board?.taller_zone_map?.boxes || [];
-    return [...rawBoxes].sort(compareBoxNames);
-  }, [board]);
+    const seenActivoIds = new Set<string>();
+    const activosEnBox: PlaneacionCard[] = [];
+
+    for (const c of board?.activos || []) {
+      if (zoneId && c.zone_id !== zoneId) continue;
+      if (!c.inicio_at || c.salida_at) continue;
+      if (seenActivoIds.has(c.proceso_id)) continue;
+      seenActivoIds.add(c.proceso_id);
+      activosEnBox.push(c);
+    }
+
+    const mapped: TallerBoxSlot[] = [...rawBoxes].sort(compareBoxNames).map((b) => {
+      const boxItems = activosEnBox.filter((c) => c.box_id === b.box_id);
+      return {
+        ...b,
+        adentro: boxItems.filter((c) => c.estado !== 'afuera'),
+        afuera: boxItems.filter((c) => c.estado === 'afuera'),
+      };
+    });
+
+    const knownBoxIds = new Set(mapped.map((b) => b.box_id));
+    const unmappedItems = activosEnBox.filter((c) => !c.box_id || !knownBoxIds.has(c.box_id));
+    if (unmappedItems.length > 0) {
+      mapped.push({
+        box_id: '__SIN_BOX__',
+        box_name: 'SIN BOX',
+        operarios: board?.taller_zone_map?.sin_box?.operarios || [],
+        adentro: unmappedItems.filter((c) => c.estado !== 'afuera'),
+        afuera: unmappedItems.filter((c) => c.estado === 'afuera'),
+      });
+    }
+
+    return mapped;
+  }, [board, zoneId]);
 
   const reservados = useMemo<PlaneacionCard[]>(() => {
     if (!board || !zoneId) return [];
@@ -118,6 +162,12 @@ export function useQrZoneBoard(
     return board.holds
       .filter((h) => h.zone_id === zoneId)
       .sort((a, b) => {
+        const aEnt = a.entrega_en_camino ? 0 : 1;
+        const bEnt = b.entrega_en_camino ? 0 : 1;
+        if (aEnt !== bEnt) return aEnt - bEnt;
+        const aNext = a.es_siguiente_en_timeline ? 0 : 1;
+        const bNext = b.es_siguiente_en_timeline ? 0 : 1;
+        if (aNext !== bNext) return aNext - bNext;
         if ((a.orden ?? 999) !== (b.orden ?? 999)) {
           return (a.orden ?? 999) - (b.orden ?? 999);
         }
@@ -125,8 +175,59 @@ export function useQrZoneBoard(
       });
   }, [board, zoneId]);
 
+  const terminados = useMemo<PlaneacionCard[]>(() => {
+    if (!board || !zoneId) return [];
+    return board.activos
+      .filter((c) => c.zone_id === zoneId && Boolean(c.salida_at))
+      .sort((a, b) => {
+        const tA = a.salida_at ? new Date(a.salida_at).getTime() : 0;
+        const tB = b.salida_at ? new Date(b.salida_at).getTime() : 0;
+        return tB - tA;
+      });
+  }, [board, zoneId]);
+
+  const unassignedOperarios = useMemo<TallerBoxOperario[]>(() => {
+    const raw = board?.taller_zone_map?.sin_box?.operarios || [];
+    return [...raw].sort((a, b) =>
+      a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' })
+    );
+  }, [board]);
+
+  const allZoneOperarios = useMemo<ZoneOperarioOption[]>(() => {
+    const seen = new Set<string>();
+    const list: ZoneOperarioOption[] = [];
+
+    for (const op of unassignedOperarios) {
+      if (seen.has(op.id)) continue;
+      seen.add(op.id);
+      list.push({
+        id: op.id,
+        nombre_usuario: op.nombre_usuario,
+        currentBoxId: null,
+        currentBoxName: null,
+      });
+    }
+
+    for (const box of boxes) {
+      if (box.box_id === '__SIN_BOX__') continue;
+      for (const op of box.operarios || []) {
+        if (seen.has(op.id)) continue;
+        seen.add(op.id);
+        list.push({
+          id: op.id,
+          nombre_usuario: op.nombre_usuario,
+          currentBoxId: box.box_id,
+          currentBoxName: box.box_name,
+        });
+      }
+    }
+
+    return list;
+  }, [unassignedOperarios, boxes]);
+
   const counts = useMemo(() => {
-    const boxesOcupados = boxes.filter(
+    const physical = boxes.filter((b) => b.box_id !== '__SIN_BOX__');
+    const boxesOcupados = physical.filter(
       (b) => b.adentro.length > 0 || b.afuera.length > 0
     ).length;
     return {
@@ -134,15 +235,20 @@ export function useQrZoneBoard(
       pendientes: pendientes.length,
       pendientesReservados: reservados.length + pendientes.length,
       boxesOcupados,
-      totalBoxes: boxes.length,
+      totalBoxes: physical.length,
+      terminados: terminados.length,
     };
-  }, [boxes, reservados.length, pendientes.length]);
+  }, [boxes, reservados.length, pendientes.length, terminados.length]);
 
   return {
     board,
     boxes,
     reservados,
     pendientes,
+    terminados,
+    unassignedOperarios,
+    allZoneOperarios,
+    zonasDestino: board?.zonas_destino ?? [],
     counts,
     loading,
     error,

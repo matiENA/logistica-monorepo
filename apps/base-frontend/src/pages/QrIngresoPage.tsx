@@ -3,6 +3,7 @@ import { Loader2, Moon, QrCode, ShieldAlert, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   confirmarAltaCircuitoQr,
+  confirmarEntregaPorDominioQr,
   confirmarLlegadaZonaQr,
   confirmarSalidaZonaQr,
   getCachedEncargadoZonaUser,
@@ -25,6 +26,7 @@ import {
 } from '../components/qr/QrPostScanView';
 import { QrPendientesReservadosTab } from '../components/qr/QrPendientesReservadosTab';
 import { QrBoxesTab } from '../components/qr/QrBoxesTab';
+import { QrTerminadosTab } from '../components/qr/QrTerminadosTab';
 import {
   QrActionBottomSheet,
   type QrBottomSheetState,
@@ -36,6 +38,7 @@ const TAB_TITLES: Record<FieldTab, string> = {
   scanner: 'Escáner QR',
   pendientes: 'Pendientes y Reservados',
   boxes: 'Boxes',
+  terminados: 'Terminados',
 };
 
 function formatShortTime(iso: string | null | undefined): string {
@@ -94,6 +97,10 @@ export const QrIngresoPage: React.FC = () => {
     boxes,
     reservados,
     pendientes,
+    terminados,
+    unassignedOperarios,
+    allZoneOperarios,
+    zonasDestino,
     counts,
     loading: boardLoading,
     error: boardError,
@@ -325,6 +332,7 @@ export const QrIngresoPage: React.FC = () => {
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
         semiN: resolved.semi_n,
+        nextTabHint: 'terminados',
       });
       toast.success(`Salida registrada: ${dominioToSubmit}`);
     } catch (err) {
@@ -333,6 +341,38 @@ export const QrIngresoPage: React.FC = () => {
         return;
       }
       const msg = err instanceof Error ? err.message : 'No se pudo registrar la salida.';
+      setConfirmError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmEntrega = async (destinoZoneId?: string | null) => {
+    if (!resolved || !resolved.found) return;
+    const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
+
+    setConfirmError(null);
+    setSubmitting(true);
+    try {
+      const res = await confirmarEntregaPorDominioQr(dominioToSubmit, destinoZoneId);
+      await refreshBoard(true);
+      setDoneFeedback({
+        title: `Entrega confirmada a ${res.destino_zone_name}`,
+        subtitle: `Entregado desde ${res.zone_name || zoneLabel} · ${formatShortTime(res.entregado_at)}`,
+        dominio: dominioToSubmit,
+        semiDominio: resolved.semi_dominio,
+        tractorN: resolved.tractor_n,
+        semiN: resolved.semi_n,
+        nextTabHint: 'terminados',
+      });
+      toast.success(`Entrega confirmada hacia ${res.destino_zone_name}`);
+    } catch (err) {
+      if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
+        handleUnauthorized(err.message);
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'No se pudo confirmar la entrega.';
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -473,6 +513,7 @@ export const QrIngresoPage: React.FC = () => {
       pendientesCount={counts.pendientesReservados}
       boxesOcupados={counts.boxesOcupados}
       totalBoxes={counts.totalBoxes}
+      terminadosCount={counts.terminados}
       onSelectTab={handleSelectTab}
       onToggleTheme={toggleTheme}
       onLogout={handleLogout}
@@ -511,6 +552,7 @@ export const QrIngresoPage: React.FC = () => {
               onConfirmIngreso={handleConfirmIngreso}
               onConfirmLlegada={handleConfirmLlegada}
               onConfirmSalida={handleConfirmSalida}
+              onConfirmEntrega={handleConfirmEntrega}
               onResetScan={resetScannerFlow}
               onNavigateTab={handleSelectTab}
             />
@@ -576,17 +618,22 @@ export const QrIngresoPage: React.FC = () => {
           ) : (
             <QrBoxesTab
               boxes={boxes}
+              unassignedOperarios={unassignedOperarios}
               loading={boardLoading}
               onSelectOccupiedUnit={(card, _box, estado) =>
                 setSheet({ kind: 'unit_card', card, estadoActual: estado })
               }
-              onSelectEmptyBox={(box) =>
+              onSwipeUnitToTerminados={(card, box) =>
+                setSheet({ kind: 'confirm_swipe_finish', card, boxName: box.box_name })
+              }
+              onSelectBoxToAssignUnit={(box) =>
                 setSheet({
                   kind: 'assign_box',
                   presetBoxId: box.box_id,
                   presetEstado: 'adentro',
                 })
               }
+              onManageBoxOperarios={(box) => setSheet({ kind: 'manage_operarios', box })}
               onPressQuickAdd={() =>
                 setSheet({
                   kind: 'assign_box',
@@ -598,13 +645,41 @@ export const QrIngresoPage: React.FC = () => {
         </div>
       )}
 
-      {/* Bottom Sheet unificado de acciones, asignación a box y Notas C2 */}
+      {/* TAB 4: TERMINADOS */}
+      {activeTab === 'terminados' && (
+        <div className="space-y-3">
+          {boardError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-50 dark:bg-red-950/70 border border-red-300 dark:border-red-600/80 px-3.5 py-2.5 text-xs text-red-900 dark:text-red-100"
+            >
+              {boardError}
+            </div>
+          )}
+          {boardLoading && terminados.length === 0 ? (
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+              <span className="text-sm">Cargando terminados...</span>
+            </div>
+          ) : (
+            <QrTerminadosTab
+              terminados={terminados}
+              loading={boardLoading}
+              onSelectTerminado={(card) => setSheet({ kind: 'unit_terminado', card })}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Bottom Sheet unificado de acciones, operarios, swipe a terminados, asignación y Notas C2 */}
       <QrActionBottomSheet
         sheet={sheet}
         user={sessionUser}
         boxes={boxes}
         reservados={reservados}
         pendientes={pendientes}
+        allZoneOperarios={allZoneOperarios}
+        zonasDestino={zonasDestino}
         onClose={() => setSheet(null)}
         onMutationSuccess={async () => {
           await refreshBoard(true);

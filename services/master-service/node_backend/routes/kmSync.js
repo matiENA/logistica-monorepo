@@ -138,8 +138,10 @@ const mesesMap = {
  */
 async function sincronizarKmDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null) {
     const t0 = Date.now();
-    const spreadsheetId = process.env.ID_SHEET_KM || process.env.SHEET_KM_ID || ID_SHEET_KILOMETROS || '1TccPqkhXUa7W1uvd0xfKUinEEX_3_mgEgAhGQUwaT5U';
-    const tabName = process.env.TAB_SHEET_KM || process.env.SHEET_KM_TAB || TAB_SHEET_KILOMETROS || 'Reporte Novedades';
+    const { getSheetConfig } = require('../utils/sheetsConfig');
+    const anualCfg = getSheetConfig().anual;
+    const spreadsheetId = anualCfg.kmId || ID_SHEET_KILOMETROS;
+    const tabName = anualCfg.kmTab || TAB_SHEET_KILOMETROS;
     
     console.log(`🔄 [Partición 7 Auto-Sync] Sincronizando Kilómetros desde Google Sheets (${spreadsheetId} - ${tabName})...`);
 

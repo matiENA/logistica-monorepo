@@ -1,0 +1,199 @@
+# ==============================================================
+# 🚀 BLUEPRINT RENDER — MONOREPO LOGÍSTICA
+# Web Service Único: srv-db4302u0tbcc73ctq4ng (diaria-operativas)
+# Static Sites: dash-aa1f y eor
+# ==============================================================
+
+services:
+  # ------------------------------------------------------------
+  # 1. SERVICIO MAESTRO (Docker Multi-Runtime Python + Node.js)
+  # ------------------------------------------------------------
+  - type: web
+    name: diaria-operativas
+    env: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: TZ
+        value: America/Argentina/Buenos_Aires
+      - key: ENABLE_SCHEDULER
+        value: "true"
+      - key: DEFAULT_TASK_TIMEOUT
+        value: "3600"
+      - key: SOCKET_TIMEOUT
+        value: "1200"
+      - key: TIMEOUT_POLL_VACIO
+        value: "3600"
+      - key: TIMEOUT_DISPO
+        value: "3600"
+      - key: TIMEOUT_UNIFIED
+        value: "3600"
+      - key: TIMEOUT_ALL
+        value: "3600"
+      - key: TIMEOUT_CORDILLERA
+        value: "1800"
+      - key: TIMEOUT_CONF_VIAJE
+        value: "1800"
+      - key: TIMEOUT_BAJAS
+        value: "1800"
+      - key: TIMEOUT_LIMPIAR
+        value: "1800"
+      - key: NODE_TLS_REJECT_UNAUTHORIZED
+        value: "0"
+      # Conexión Directa a PostgreSQL (Pooler puerto 6543)
+      - key: DATABASE_URL
+        value: postgresql://postgres.rsvajuxihvmpmrmlcbul:kMmGplQEcWDYUBAB@aws-0-us-east-1.pooler.supabase.com:6543/postgres
+      - key: PG_MAX_CONNECTIONS
+        value: 5
+      - key: PG_IDLE_TIMEOUT
+        value: 10000
+      - key: KM_RAM_DIAS
+        value: 60
+      - key: ENABLE_RAM_CACHE_POLLING
+        value: "false"
+      # Supabase Fallback API
+      - key: SUPABASE_URL
+        value: https://rsvajuxihvmpmrmlcbul.supabase.co
+      - key: SUPABASE_KEY
+        value: sb_publishable_n97mVkSclRpuv_OsseO3gg_BjR9QT3R
+      # Google Sheets & Credenciales
+      - key: ID_SPREADSHEET_MASTER
+        value: 1eQ9Y5diL5fwxYTxvseNgZJFbX-lSUQ13axbp3cLiqPc
+      - key: SPREADSHEET_ID
+        value: 1eQ9Y5diL5fwxYTxvseNgZJFbX-lSUQ13axbp3cLiqPc
+      - key: ID_SPREADSHEET_DIAGRAMAS
+        value: 14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU
+      - key: ID_SHEET_MOVIMIENTOS
+        value: 1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc
+      - key: MES_MOVIMIENTOS_ID
+        value: 1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc
+      - key: TAB_MOVIMIENTOS
+        value: "NOVIEMBRE 2026- Mov.Unidades y Choferes"
+      - key: SHEET_KM_ID
+        value: 1TccPqkhXUa7W1uvd0xfKUinEEX_3_mgEgAhGQUwaT5U
+      - key: ID_SHEET_KM
+        value: 1TccPqkhXUa7W1uvd0xfKUinEEX_3_mgEgAhGQUwaT5U
+      - key: TAB_SHEET_KM
+        value: "Reporte Novedades"
+      - key: DEFAULT_RUTEOS_ID
+        value: 1oIadEZE1vXCOaTjj8USAOAYVwibY5XMfmCaJbp0bqZE
+      - key: CONF_SPREADSHEET_ID
+        value: 1bK99AJp7O1jluupQeM5lsH8Gu5QfT--HXWTNzMft9tU
+      - key: CONF_SOURCE_SHEET_NAME
+        value: "UTE Cordillera Noviembre 26"
+      - key: CONF_TARGET_SHEET_NAME
+        value: "CONF. DE VIAJE NOVIEMBRE 26"
+      - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
+        value: firebase-adminsdk-fbsvc@ute-logistica.iam.gserviceaccount.com
+      - key: GOOGLE_PRIVATE_KEY
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: TELEGRAM_NOTIFY_ALL
+        value: "false"
+
+  # ------------------------------------------------------------
+  # 2. FRONTEND DASH (Static Site — React 19 / Vite)
+  # ------------------------------------------------------------
+  - type: web
+    name: dash
+    runtime: static
+    rootDir: apps/dash-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com
+      - key: VITE_SOCKET_URL
+        value: https://diaria-operativas.onrender.com
+
+  # ------------------------------------------------------------
+  # 3. FRONTEND EOR / DIAGRAMAS (Static Site — React / Vite)
+  # ------------------------------------------------------------
+  - type: web
+    name: eor
+    runtime: static
+    rootDir: apps/eor-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com
+      - key: VITE_SUPABASE_URL
+        value: https://rsvajuxihvmpmrmlcbul.supabase.co
+      - key: VITE_SUPABASE_KEY
+        value: sb_publishable_n97mVkSclRpuv_OsseO3gg_BjR9QT3R
+      - key: VITE_ENABLE_REALTIME
+        value: "false"
+
+  # ------------------------------------------------------------
+  # 4. FRONTEND COORDINACIÓN (Static Site — Planeación Kanban)
+  # ------------------------------------------------------------
+  - type: web
+    name: coordinacion
+    runtime: static
+    rootDir: apps/base-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /coordinacion.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com
+      - key: VITE_SOCKET_URL
+        value: https://diaria-operativas.onrender.com
+
+  # ------------------------------------------------------------
+  # 5. FRONTEND TALLER (Static Site — Terminal Operativa Taller)
+  # ------------------------------------------------------------
+  - type: web
+    name: taller
+    runtime: static
+    rootDir: apps/base-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /taller.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com
+      - key: VITE_SOCKET_URL
+        value: https://diaria-operativas.onrender.com
+
+  # ------------------------------------------------------------
+  # 6. FRONTEND INGRESO QR (Static Site — Ingreso Solo-Tractor Encargados)
+  # ------------------------------------------------------------
+  - type: web
+    name: ingreso-qr
+    runtime: static
+    rootDir: apps/base-frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /qr.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com

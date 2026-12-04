@@ -42,6 +42,13 @@ export interface UsuarioCoordinacionSession {
   rol: 'coordinacion';
 }
 
+export interface SiguienteDestinoStep {
+  proceso_id: string;
+  zone_id: string;
+  zone_name: string;
+  orden: number | null;
+}
+
 export interface PlaneacionHold {
   hold_id: string;
   circuito_id?: string;
@@ -81,6 +88,11 @@ export interface PlaneacionHold {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  entrega_en_camino?: boolean;
+  entregado_at?: string | null;
+  entregado_por_nombre?: string | null;
+  entregado_desde_zone_name?: string | null;
+  es_siguiente_en_timeline?: boolean;
 }
 
 export interface PlaneacionCard {
@@ -122,6 +134,15 @@ export interface PlaneacionCard {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  entregado_at?: string | null;
+  entregado_por_nombre?: string | null;
+  entregado_destino_zone_id?: string | null;
+  entregado_destino_zone_name?: string | null;
+  siguiente_destino?: SiguienteDestinoStep | null;
+  pendiente_handoff?: boolean;
+  entrega_en_camino?: boolean;
+  entregado_desde_zone_name?: string | null;
+  es_siguiente_en_timeline?: boolean;
   etapa_ciclo?: 'HISTORICO_COLD' | 'ACTIVO_HOT' | 'PLANIFICADO_HOLD';
   hold_id?: string;
   orden?: number;
@@ -296,6 +317,7 @@ export interface BoardResponse {
   circuitos_timelines?: Record<string, CircuitoTimelineStep[]>;
   catalog: PlaneacionCatalog;
   taller_zone_map?: TallerZoneRenderMap | null;
+  zonas_destino?: Array<{ id: string; zone_name: string }>;
   updatedAt: number;
 }
 

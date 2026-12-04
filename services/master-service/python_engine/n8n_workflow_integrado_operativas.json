@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "# 🚀 Central Operativa Integrada: Flotas, Ruteos, Cordillera & Polling Inteligente\n**Pipeline Unificado de Producción** | Módulos 1 al 7 + **Motor de Polling Inteligente (Gatekeeper + Merge)**\nSincronización automatizada entre *Ruteos* y *NOVIEMBRE 2026- Mov.Unidades y Choferes* con protección de cuota API.",
+        "content": "# 🚀 Central Operativa Integrada: Flotas, Ruteos, Cordillera & Polling Inteligente\n**Pipeline Unificado de Producción** | Módulos 1 al 7 + **Motor de Polling Inteligente (Gatekeeper + Merge)**\nSincronización automatizada entre *Ruteos* y *DICIEMBRE 2026- Mov.Unidades y Choferes* con protección de cuota API.",
         "height": 280,
         "width": 1720,
         "color": 6
@@ -108,7 +108,7 @@
     },
     {
       "parameters": {
-        "content": "## 🏔️ TAREA 5: VIAJES CORDILLERA ➡️ SEGURIDA VIAL\n- **Origen:** Ruteos (`1oIadEZE1vXCOaTjj8USAOAYVwibY5XMfmCaJbp0bqZE`).\n- **Destino:** Pestaña `SEGURIDA VIAL` (Columnas contiguas A:V).\n- **Regla:** Viaje completo por TD (Col L) si al menos una parada tiene destino a Cordillera (21 localidades declaradas). Sincroniza 22 columnas ordenadas.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 main.py --seguridad-vial`",
+        "content": "## 🏔️ TAREA 5: VIAJES CORDILLERA ➡️ SEGURIDA VIAL\n- **Origen:** Ruteos (`1h-x0rFJLrZxyhzFhRi03BDPN3APSx0EwpkbJo7F15Ms`).\n- **Destino:** Pestaña `SEGURIDA VIAL` (Columnas contiguas A:V).\n- **Regla:** Viaje completo por TD (Col L) si al menos una parada tiene destino a Cordillera (21 localidades declaradas). Sincroniza 22 columnas ordenadas.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 main.py --seguridad-vial`",
         "height": 340,
         "width": 1350
       },
@@ -169,7 +169,7 @@
     },
     {
       "parameters": {
-        "content": "## 📋 TAREA 6: UTE CORDILLERA ➡️ CONF. DE VIAJE\n- **Origen:** Pestaña `UTE Cordillera Noviembre 26` (`1bK99AJp7O1jluupQeM5lsH8Gu5QfT--HXWTNzMft9tU`).\n- **Destino:** Pestaña `CONF. DE VIAJE NOVIEMBRE 26` (desde fila 5, Cols A:J).\n- **Regla:** Viaje completo por TD (Col I) si contiene símbolo ⚠️ en Columna F (Marca Temp - Respuesta). Escribe 10 columnas limpias con cliente formateado.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 main.py --conf-viaje`",
+        "content": "## 📋 TAREA 6: UTE CORDILLERA ➡️ CONF. DE VIAJE\n- **Origen:** Pestaña `UTE Cordillera Diciembre 26` (`1bK99AJp7O1jluupQeM5lsH8Gu5QfT--HXWTNzMft9tU`).\n- **Destino:** Pestaña `CONF. DE VIAJE DICIEMBRE 26` (desde fila 5, Cols A:J).\n- **Regla:** Viaje completo por TD (Col I) si contiene símbolo ⚠️ en Columna F (Marca Temp - Respuesta). Escribe 10 columnas limpias con cliente formateado.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 main.py --conf-viaje`",
         "height": 340,
         "width": 1350,
         "color": 6
@@ -218,7 +218,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.first().json;\nconst stdout = item.stdout || \"\";\nconst stderr = item.stderr || \"\";\nconst exitCode = item.exitCode ?? 0;\nconst lines = stdout.split(\"\\n\").map(l => l.trim()).filter(Boolean);\n\nreturn [{\n  json: {\n    tarea: \"Sincronización UTE Cordillera ➡️ CONF. DE VIAJE (Alerta ⚠️)\",\n    origen: \"UTE Cordillera Noviembre 26\",\n    destino: \"CONF. DE VIAJE NOVIEMBRE 26\",\n    criterio: \"Columna F con símbolo ⚠️\",\n    estado: exitCode === 0 ? \"EXITOSO\" : \"FALLIDO\",\n    exitCode,\n    resumen: lines.slice(-5).join(\" | \"),\n    logCompleto: stdout,\n    errores: stderr,\n    ejecutadoEn: new Date().toISOString()\n  }\n}];"
+        "jsCode": "const item = $input.first().json;\nconst stdout = item.stdout || \"\";\nconst stderr = item.stderr || \"\";\nconst exitCode = item.exitCode ?? 0;\nconst lines = stdout.split(\"\\n\").map(l => l.trim()).filter(Boolean);\n\nreturn [{\n  json: {\n    tarea: \"Sincronización UTE Cordillera ➡️ CONF. DE VIAJE (Alerta ⚠️)\",\n    origen: \"UTE Cordillera Diciembre 26\",\n    destino: \"CONF. DE VIAJE DICIEMBRE 26\",\n    criterio: \"Columna F con símbolo ⚠️\",\n    estado: exitCode === 0 ? \"EXITOSO\" : \"FALLIDO\",\n    exitCode,\n    resumen: lines.slice(-5).join(\" | \"),\n    logCompleto: stdout,\n    errores: stderr,\n    ejecutadoEn: new Date().toISOString()\n  }\n}];"
       },
       "id": "f76cc566-88ca-4380-a6b4-6a0fa5609141",
       "name": "Resumen CONF. DE VIAJE",
@@ -231,7 +231,7 @@
     },
     {
       "parameters": {
-        "content": "## 🧹 TAREA 7: LIMPIEZA DE VACÍO Y RESET (MOVIMIENTOS)\n- **Destino:** Planilla Mensual Movimientos (`1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc`).\n- **Propósito:** Herramienta administrativa para limpiar o resetear encabezados de VACÍO y bordes en hover notes ante arreglos de sheets o corrección de falsos positivos. Preserva intacto el tracking de Col H.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 limpiar_vacio.py --apply`\n\n*⚠️ Este carril posee únicamente DISPARADOR MANUAL INDIVIDUAL para evitar limpiezas accidentales no supervisadas. No está vinculado a ningún cron automático ni al orquestador general.*",
+        "content": "## 🧹 TAREA 7: LIMPIEZA DE VACÍO Y RESET (MOVIMIENTOS)\n- **Destino:** Planilla Mensual Movimientos (`14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k`).\n- **Propósito:** Herramienta administrativa para limpiar o resetear encabezados de VACÍO y bordes en hover notes ante arreglos de sheets o corrección de falsos positivos. Preserva intacto el tracking de Col H.\n- **Directorio:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\services\\master-service\\python_engine`\n- **Comando:** `py -3.13 limpiar_vacio.py --apply`\n\n*⚠️ Este carril posee únicamente DISPARADOR MANUAL INDIVIDUAL para evitar limpiezas accidentales no supervisadas. No está vinculado a ningún cron automático ni al orquestador general.*",
         "height": 340,
         "width": 1350,
         "color": 3

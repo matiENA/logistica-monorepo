@@ -25,6 +25,7 @@ from datetime import datetime, date, timedelta, timezone
 from typing import Dict, Any, Optional, List, Tuple
 
 BASE_DIR = Path(__file__).resolve().parent
+SHEETS_CONFIG_FILE = BASE_DIR.parent / "sheets.config.json"
 CONFIG_FILE = BASE_DIR / "config_operativas.json"
 CACHE_FILE_PREV_MONTH = BASE_DIR / "cache_ruteos_mes_anterior.json"
 
@@ -37,14 +38,14 @@ MESES_ES = [
 
 FALLBACK_CONFIG: Dict[str, Any] = {
     "mes_actual": {
-        "nombre": "Noviembre 2026",
-        "ruteos_id": "1oIadEZE1vXCOaTjj8USAOAYVwibY5XMfmCaJbp0bqZE",
+        "nombre": "Diciembre 2026",
+        "ruteos_id": "1h-x0rFJLrZxyhzFhRi03BDPN3APSx0EwpkbJo7F15Ms",
         "tab_ruteos": "Ruteos",
-        "movimientos_id": "1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc",
-        "tab_movimientos": "NOVIEMBRE 2026- Mov.Unidades y Choferes",
+        "movimientos_id": "14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k",
+        "tab_movimientos": "DICIEMBRE 2026- Mov.Unidades y Choferes",
         "conf_viaje_id": "1bK99AJp7O1jluupQeM5lsH8Gu5QfT--HXWTNzMft9tU",
-        "tab_conf_source": "UTE Cordillera Noviembre 26",
-        "tab_conf_target": "CONF. DE VIAJE NOVIEMBRE 26",
+        "tab_conf_source": "UTE Cordillera Diciembre 26",
+        "tab_conf_target": "CONF. DE VIAJE DICIEMBRE 26",
         "diagrama_tab": "Nov-26"
     },
     "mes_anterior": {
@@ -82,14 +83,14 @@ FALLBACK_CONFIG: Dict[str, Any] = {
             "diagrama_tab": "Oct-26"
         },
         "2026-11": {
-            "nombre": "Noviembre 2026",
-            "ruteos_id": "1oIadEZE1vXCOaTjj8USAOAYVwibY5XMfmCaJbp0bqZE",
+            "nombre": "Diciembre 2026",
+            "ruteos_id": "1h-x0rFJLrZxyhzFhRi03BDPN3APSx0EwpkbJo7F15Ms",
             "tab_ruteos": "Ruteos",
-            "movimientos_id": "1z66kNDjMki1k9csQevuyhfz50dYoHrQro4wPj-Yt-hc",
-            "tab_movimientos": "NOVIEMBRE 2026- Mov.Unidades y Choferes",
+            "movimientos_id": "14QpWY9KvOVj2Yinn5F1hOiSkTxASYwLc-Cd7F2rFO_k",
+            "tab_movimientos": "DICIEMBRE 2026- Mov.Unidades y Choferes",
             "conf_viaje_id": "1bK99AJp7O1jluupQeM5lsH8Gu5QfT--HXWTNzMft9tU",
-            "tab_conf_source": "UTE Cordillera Noviembre 26",
-            "tab_conf_target": "CONF. DE VIAJE NOVIEMBRE 26",
+            "tab_conf_source": "UTE Cordillera Diciembre 26",
+            "tab_conf_target": "CONF. DE VIAJE DICIEMBRE 26",
             "diagrama_tab": "Nov-26"
         },
         "2026-12": {
@@ -164,6 +165,32 @@ def _load_raw_json() -> Dict[str, Any]:
                     raw["dias_dual_print_cruce"] = [int(x) for x in data["dias_dual_print_cruce"]]
         except Exception as e:
             print(f"[WARN config_operativas] Error leyendo {CONFIG_FILE.name}: {e}. Usando fallback.")
+
+    # Fuente única superior: services/master-service/sheets.config.json
+    if SHEETS_CONFIG_FILE.exists():
+        try:
+            with open(SHEETS_CONFIG_FILE, "r", encoding="utf-8") as f:
+                scfg = json.load(f)
+            if isinstance(scfg, dict):
+                mensual = scfg.get("mensual") or {}
+                anual = scfg.get("anual") or {}
+                conf_viaje_id = anual.get("conf_viaje_id")
+                calendario = mensual.get("calendario") or {}
+                if isinstance(calendario, dict) and calendario:
+                    merged_meses = dict(raw.get("meses", {}))
+                    for ym, entry in calendario.items():
+                        if isinstance(entry, dict):
+                            item = dict(entry)
+                            if conf_viaje_id and not item.get("conf_viaje_id"):
+                                item["conf_viaje_id"] = conf_viaje_id
+                            merged_meses[ym] = {**merged_meses.get(ym, {}), **item}
+                    raw["meses"] = merged_meses
+                if "dias_transicion_lectura_dual" in mensual:
+                    raw["dias_transicion_lectura_dual"] = int(mensual["dias_transicion_lectura_dual"])
+                if isinstance(mensual.get("dias_dual_print_cruce"), list):
+                    raw["dias_dual_print_cruce"] = [int(x) for x in mensual["dias_dual_print_cruce"]]
+        except Exception as e:
+            print(f"[WARN config_operativas] Error leyendo {SHEETS_CONFIG_FILE.name}: {e}.")
     return raw
 
 

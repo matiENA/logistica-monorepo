@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  CheckCircle2,
   Clock,
   LayoutGrid,
   LogOut,
@@ -11,7 +12,7 @@ import {
 import type { EncargadoZonaSession } from '../../services/qrApi';
 import type { QrThemeMode } from '../../hooks/useQrTheme';
 
-export type FieldTab = 'scanner' | 'pendientes' | 'boxes';
+export type FieldTab = 'scanner' | 'pendientes' | 'boxes' | 'terminados';
 
 interface QrMobileShellProps {
   activeTab: FieldTab;
@@ -21,6 +22,7 @@ interface QrMobileShellProps {
   pendientesCount: number;
   boxesOcupados: number;
   totalBoxes: number;
+  terminadosCount: number;
   onSelectTab: (tab: FieldTab) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
@@ -35,6 +37,7 @@ const TAB_ITEMS: ReadonlyArray<{
   { id: 'scanner', label: 'Escáner', Icon: QrCode },
   { id: 'pendientes', label: 'Pendientes', Icon: Clock },
   { id: 'boxes', label: 'Boxes', Icon: LayoutGrid },
+  { id: 'terminados', label: 'Terminados', Icon: CheckCircle2 },
 ];
 
 export const QrMobileShell: React.FC<QrMobileShellProps> = ({
@@ -45,6 +48,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
   pendientesCount,
   boxesOcupados,
   totalBoxes,
+  terminadosCount,
   onSelectTab,
   onToggleTheme,
   onLogout,
@@ -106,12 +110,12 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
         {children}
       </main>
 
-      {/* Bottom Navigation Bar fija de 3 tabs (64px + safe-area · WCAG 2.2) */}
+      {/* Bottom Navigation Bar fija de 4 tabs (64px + safe-area · WCAG 2.2) */}
       <nav
         aria-label="Navegación principal de campo"
         className="fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#11161F] border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(15,23,42,0.05)] dark:shadow-none"
       >
-        <div className="max-w-md mx-auto grid grid-cols-3 h-16 px-2 py-1.5 gap-2">
+        <div className="max-w-md mx-auto grid grid-cols-4 h-16 px-1.5 py-1.5 gap-1.5">
           {TAB_ITEMS.map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
             const badgeText =
@@ -119,6 +123,8 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
                 ? String(pendientesCount)
                 : id === 'boxes' && totalBoxes > 0
                 ? `${boxesOcupados}/${totalBoxes}`
+                : id === 'terminados' && terminadosCount > 0
+                ? String(terminadosCount)
                 : null;
 
             return (
@@ -127,7 +133,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative min-h-[48px] px-2 flex flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-inset ${
+                className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-inset ${
                   isActive
                     ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
