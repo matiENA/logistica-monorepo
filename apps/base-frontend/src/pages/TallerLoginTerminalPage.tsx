@@ -205,6 +205,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   }>({ HOLD: {}, LLEGADA: {}, SALIDA: {} });
   const [pendingMove, setPendingMove] = useState<PendingMoveConfirm | null>(null);
   const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const skipVerifyOnLogoutRef = useRef(false);
   const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -413,10 +414,15 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
   // Verificación persistente de sesión en dispositivo (Cookie HttpOnly + Token + LocalStorage)
   useEffect(() => {
+    if (!user?.id && skipVerifyOnLogoutRef.current) {
+      skipVerifyOnLogoutRef.current = false;
+      return;
+    }
+
     let active = true;
 
     verificarAccesoTaller(user?.id).then((res) => {
-      if (!active) return;
+      if (!active || skipVerifyOnLogoutRef.current) return;
       if (res.authorized && res.user) {
         setUser(res.user);
       } else if (res.transientError) {
@@ -509,9 +515,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
-    void logoutUsuarioTaller();
+  const handleLogout = async () => {
+    skipVerifyOnLogoutRef.current = true;
+    await logoutUsuarioTaller();
     setUser(null);
+    setBoard(null);
     setPassword('');
     setAuthError(null);
   };
@@ -2179,9 +2187,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 }
               }}
               onDrop={(e) => handleTargetDrop(e, holdTarget)}
-              className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${
-                hasDeployedHold ? 'h-[312px]' : isHoldExpanded ? 'h-[232px]' : 'h-[150px]'
-              } ${isOverHold ? HOLD_CONFIG.borderOver : HOLD_CONFIG.borderIdle}`}
+              className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[border-color,background-color] ${SMOOTH_EASE} flex flex-col overflow-hidden h-auto ${
+                isOverHold ? HOLD_CONFIG.borderOver : HOLD_CONFIG.borderIdle
+              }`}
             >
               {/* Header con indicativo de hover + subtítulo explícito de zona */}
               <div
@@ -2215,7 +2223,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
               <div
                 ref={setHoldScrollRef}
                 onWheel={handleHoldWheel}
-                className="flex-1 min-h-0 px-3 py-2 flex flex-row items-center gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar"
+                className={`px-3 py-2 flex flex-row gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar ${
+                  holdItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+                }`}
               >
                 {holdItems.length === 0 ? (
                   <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xs">

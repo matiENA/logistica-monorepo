@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
+import { CardTimestamp } from '../common/CardTimestamp';
 import {
   agregarNotaProceso,
   fetchProcesoNotas,
@@ -123,47 +124,47 @@ interface TallerHoldToneSpec {
 
 const TALLER_HOLD_TONE_SPEC: Record<TallerHoldVisualTone, TallerHoldToneSpec> = {
   standard: {
-    zoomOutSurface: 'bg-[#0E131E] border-amber-500/25 hover:border-amber-400/60',
-    hoverSurface: 'bg-[#0E131E] border-amber-500/25 hover:border-amber-400/60',
-    expandedSurface: 'bg-[#1B2230] border-amber-400/60',
+    zoomOutSurface: 'bg-[#0E131E] border-amber-500/15 hover:border-amber-400/30',
+    hoverSurface: 'bg-[#0E131E] border-amber-400/30 hover:border-amber-400/35',
+    expandedSurface: 'bg-[#1B2230] border-amber-400/35',
     focusRing: 'focus-visible:ring-amber-400',
     dragRing: 'ring-2 ring-amber-400/50 shadow-lg',
     mutedText: 'text-zinc-400',
     boxIconText: 'text-emerald-400',
-    tzHoverText: 'text-emerald-400',
-    tzExpandedText: 'text-emerald-300',
+    tzHoverText: 'text-[#F8FAFC]',
+    tzExpandedText: 'text-[#F8FAFC]',
     boxValueText: 'text-emerald-400',
-    noteMetaText: 'text-zinc-400',
+    noteMetaText: 'text-[#F8FAFC]',
     inputClasses:
       'border-white/15 hover:border-white/30 focus:border-amber-400/80 text-zinc-100 placeholder:text-zinc-400',
   },
   yellow: {
-    zoomOutSurface: 'bg-[#3B2908] border-[#F59E0B]/80 hover:border-[#FBBF24]',
-    hoverSurface: 'bg-[#3B2908] border-[#F59E0B]/85 hover:border-[#FBBF24]',
-    expandedSurface: 'bg-[#47310A] border-[#FBBF24] ring-1 ring-[#F59E0B]/45',
+    zoomOutSurface: 'bg-[#3B2908] border-[#F59E0B]/20 hover:border-[#F59E0B]/35',
+    hoverSurface: 'bg-[#3B2908] border-[#F59E0B]/35 hover:border-[#FBBF24]/40',
+    expandedSurface: 'bg-[#47310A] border-[#FBBF24]/40',
     focusRing: 'focus-visible:ring-amber-400',
     dragRing: 'ring-2 ring-amber-400/70 shadow-lg',
     mutedText: 'text-amber-200/90',
     boxIconText: 'text-amber-300',
-    tzHoverText: 'text-amber-300',
-    tzExpandedText: 'text-amber-200',
+    tzHoverText: 'text-[#F8FAFC]',
+    tzExpandedText: 'text-[#F8FAFC]',
     boxValueText: 'text-amber-300',
-    noteMetaText: 'text-zinc-300',
+    noteMetaText: 'text-[#F8FAFC]',
     inputClasses:
       'border-amber-400/35 hover:border-amber-300/60 focus:border-[#FBBF24] text-zinc-100 placeholder:text-amber-200/75',
   },
   freed: {
-    zoomOutSurface: 'animate-taller-card-freed border-[#10B981]/85 hover:border-[#34D399]',
-    hoverSurface: 'bg-[#0B3B2E] border-[#10B981] hover:border-[#34D399]',
-    expandedSurface: 'bg-[#064E3B] border-[#34D399] ring-1 ring-[#10B981]/50',
+    zoomOutSurface: 'animate-taller-card-freed border-[#10B981]/20 hover:border-[#10B981]/35',
+    hoverSurface: 'bg-[#0B3B2E] border-[#10B981]/35 hover:border-[#34D399]/40',
+    expandedSurface: 'bg-[#064E3B] border-[#34D399]/40',
     focusRing: 'focus-visible:ring-emerald-400',
     dragRing: 'ring-2 ring-emerald-400/70 shadow-lg',
     mutedText: 'text-emerald-200/90',
     boxIconText: 'text-emerald-300',
-    tzHoverText: 'text-emerald-300',
-    tzExpandedText: 'text-emerald-200',
+    tzHoverText: 'text-[#F8FAFC]',
+    tzExpandedText: 'text-[#F8FAFC]',
     boxValueText: 'text-emerald-300',
-    noteMetaText: 'text-zinc-300',
+    noteMetaText: 'text-[#F8FAFC]',
     inputClasses:
       'border-emerald-400/35 hover:border-emerald-300/60 focus:border-[#34D399] text-zinc-100 placeholder:text-emerald-200/75',
   },
@@ -478,12 +479,21 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
   const colAccent =
     item.col === 'HOLD'
-      ? 'border-amber-500/25 hover:border-amber-400/60'
+      ? 'border-amber-500/15 hover:border-amber-400/30'
       : item.col === 'LLEGADA'
-      ? 'border-blue-500/25 hover:border-blue-400/60'
+      ? 'border-blue-500/15 hover:border-blue-400/30'
       : item.col === 'INICIO'
-      ? 'border-emerald-500/25 hover:border-emerald-400/60'
-      : 'border-zinc-700/60 hover:border-zinc-500/80';
+      ? 'border-emerald-500/15 hover:border-emerald-400/30'
+      : 'border-white/10 hover:border-white/15';
+
+  const colExpandedBorder =
+    item.col === 'HOLD'
+      ? 'border-amber-400/35'
+      : item.col === 'LLEGADA'
+      ? 'border-blue-400/35'
+      : item.col === 'INICIO'
+      ? 'border-emerald-400/35'
+      : 'border-white/20';
 
   const latestProcessNote =
     item.notes && item.notes.length > 0 ? item.notes[item.notes.length - 1] : null;
@@ -900,9 +910,12 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           )}
         </div>
         {opts.timestamp && (
-          <span className={`font-numeric font-medium ${holdToneSpec.noteMetaText} text-[10px] tabular-nums shrink-0 text-right`}>
-            {formatDateTimeShort(opts.timestamp)}
-          </span>
+          <CardTimestamp
+            iso={opts.timestamp}
+            theme="dark"
+            size="xs"
+            className={holdToneSpec.noteMetaText}
+          />
         )}
       </div>
       <p
@@ -1006,21 +1019,21 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         onKeyDown={handleKeyDown}
         onDragStart={handleDragStartInternal}
         onDragEnd={handleDragEndInternal}
-        className={`shrink-0 border rounded-xl flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,transform] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
+        className={`shrink-0 border rounded-xl flex flex-col justify-between overflow-hidden transition-[width,padding,border-color,background-color,box-shadow] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
           isExpanded
-            ? `w-[330px] h-[260px] p-2.5 ${holdSurfaceClass}`
+            ? `w-[336px] h-auto p-2.5 ${holdSurfaceClass}`
             : isContainerHovered
-            ? `w-[290px] h-[180px] p-2.5 ${holdSurfaceClass}`
-            : `w-[146px] h-[104px] px-2 py-1.5 ${holdSurfaceClass}`
+            ? `w-[308px] h-auto p-2.5 ${holdSurfaceClass}`
+            : `w-[146px] h-auto px-2 py-1.5 ${holdSurfaceClass}`
         } ${
           isDragging
             ? `opacity-40 scale-[0.98] ${holdToneSpec.dragRing}`
             : isExpanded
             ? ''
-            : 'hover:-translate-y-0.5 hover:shadow-md active:scale-[0.985]'
+            : 'hover:shadow-md'
         } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
       >
-        <div className="flex flex-col gap-1 w-full min-h-0 flex-1">
+        <div className="flex flex-col gap-1.5 w-full min-h-0">
           {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
           <div
             aria-hidden={!isZoomedOut}
@@ -1042,8 +1055,8 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             </div>
           </div>
 
-          {/* Header: Grip + Patentes | Hover: Ubicación (3 estados) lateral | Deployed: tz + Pin */}
-          <div className="flex items-center justify-between gap-2 min-w-0 w-full shrink-0">
+          {/* Header: Grip + Patentes a la izquierda | Columna 3 filas a la derecha (Hover & Deployed) */}
+          <div className={`flex min-w-0 w-full shrink-0 ${isZoomedOut ? 'items-center justify-center gap-1.5' : 'items-stretch gap-2'}`}>
             <div className="flex items-center gap-1.5 shrink-0">
               <GripVertical
                 size={isZoomedOut ? 14 : 15}
@@ -1052,63 +1065,59 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 focusable="false"
                 className={`${holdTone === 'standard' ? 'text-zinc-400' : 'text-zinc-200'} shrink-0 cursor-grab active:cursor-grabbing`}
               />
-              {renderPlates(!isExpanded, 'sm')}
+              {renderPlates(true, 'sm')}
             </div>
 
-            {/* Bloque Hover lateral (ÚLTIMA UBICACIÓN + tz) */}
+            {/* Columna Derecha Unificada (Hover & Deployed): Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
             <div
-              aria-hidden={!showHoverPane}
-              className={`flex flex-col justify-center min-w-0 self-stretch border-l border-white/10 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
-                showHoverPane
-                  ? 'flex-1 max-w-[160px] opacity-100 pl-2'
+              aria-hidden={isZoomedOut}
+              className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
+                !isZoomedOut
+                  ? 'flex-1 opacity-100 border-l border-white/10 pl-2'
                   : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
               }`}
             >
-              <div className="flex items-center justify-between gap-1 w-full">
-                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 truncate`}>
+              {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
+              <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
                   {renderLocationIcon(10)}
-                  {locationMeta.shortLabel}
+                  <span className="truncate">{locationMeta.shortLabel}</span>
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  {stageTz && (
-                    <span className={`text-[9.5px] font-mono ${holdToneSpec.tzHoverText} font-bold tabular-nums shrink-0`}>
-                      {formatDateTimeShort(stageTz)}
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                    <span className="truncate">{generalStatus.expandedLabel}</span>
+                  </span>
+                  {isExpanded && (
+                    <span
+                      title="Card fijada · Clic para desfijar"
+                      className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
+                    >
+                      <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
                     </span>
                   )}
-                  {canUndo && showHoverPane && renderUndoButton()}
+                  {canUndo && !isZoomedOut && renderUndoButton()}
                 </div>
               </div>
-              <div className="flex flex-col gap-0.5 mt-1">
-                <div className="flex items-center gap-1 text-[12px] leading-tight">
-                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase`}>ZONA:</span>
-                  <span className="font-extrabold text-white truncate" title={displayLocationZone}>{displayLocationZone}</span>
-                </div>
-                <div className="flex items-center gap-1 text-[12px] leading-tight">
-                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase`}>BOX:</span>
-                  <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>{displayLocationBox}</span>
-                </div>
-              </div>
-            </div>
 
-            {/* Bloque Deployed header right (tz + Pin + X top-right) */}
-            <div
-              aria-hidden={!isExpanded}
-              className={`flex items-center gap-1.5 shrink-0 transition-[max-width,opacity] ${SMOOTH_EASE} overflow-hidden ${
-                isExpanded ? 'max-w-[140px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
-              }`}
-            >
-              {stageTz && (
-                <span className={`text-[10px] font-numeric tabular-nums ${holdToneSpec.tzExpandedText} font-bold`}>
-                  {formatDateTimeShort(stageTz)}
+              {/* Fila 2: ZONA + BOX en dos bloques flex */}
+              <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
+                <span className="inline-flex items-baseline gap-1 min-w-0">
+                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>ZONA</span>
+                  <span className="font-extrabold text-white truncate" title={displayLocationZone}>{displayLocationZone}</span>
                 </span>
-              )}
-              <span
-                title="Card fijada · Clic para desfijar"
-                className="inline-flex items-center text-zinc-200 shrink-0"
-              >
-                <Pin size={12} strokeWidth={2} aria-hidden="true" focusable="false" className="rotate-45" />
-              </span>
-              {canUndo && isExpanded && renderUndoButton()}
+                <span className="inline-flex items-baseline gap-1 shrink-0">
+                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>BOX</span>
+                  <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>{displayLocationBox}</span>
+                </span>
+              </div>
+
+              {/* Fila 3: Solo hora y fecha sin container */}
+              <div className="flex items-baseline min-w-0">
+                <CardTimestamp iso={stageTz} theme="dark" size="sm" />
+              </div>
             </div>
           </div>
 
@@ -1116,33 +1125,22 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           <div
             aria-hidden={!showHoverPane}
             className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} ${
-              showHoverPane ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              showHoverPane && previewNote ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
             }`}
           >
             <div className="overflow-hidden min-h-0">
-              {renderPreviewComment('mt-0.5')}
+              {renderPreviewComment('pt-1 border-t border-white/10')}
             </div>
           </div>
 
-          {/* Panel Deployed: Ubicación + Badges + Todos los comentarios a ancho completo */}
+          {/* Panel Deployed: En tránsito + Badges + Todos los comentarios a ancho completo */}
           <div
             aria-hidden={!isExpanded}
             className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} min-h-0 ${
-              isExpanded ? 'grid-rows-[1fr] opacity-100 flex-1' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
             }`}
           >
             <div className="overflow-hidden min-h-0 flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5 text-[12px] leading-tight flex-wrap shrink-0">
-                {renderLocationIcon(10)}
-                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass}`}>
-                  {locationMeta.shortLabel}:
-                </span>
-                <span className="font-extrabold text-white">{displayLocationZone}</span>
-                <span className="text-zinc-500">|</span>
-                <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase`}>BOX:</span>
-                <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono`}>{displayLocationBox}</span>
-              </div>
-
               {isEntregaEnCamino && (
                 <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-sky-500/15 border border-sky-400/50 text-[10.5px] font-medium text-sky-200 shrink-0">
                   <Send size={11} strokeWidth={2} aria-hidden="true" className="shrink-0" />
@@ -1156,8 +1154,8 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
               {renderAssignedBadges('shrink-0')}
 
-              <div className="flex-1 min-h-0 overflow-hidden" onClick={(e) => e.stopPropagation()}>
-                {renderAllComments('max-h-[105px]')}
+              <div className="min-h-0 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                {renderAllComments('max-h-[120px]')}
               </div>
             </div>
           </div>
@@ -1216,7 +1214,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   // Contenedor persistente + acordeón CSS (0fr -> 1fr) para transiciones fluidas
   // ============================================================================
   const isZoomedOut = isCompactStage && !isContainerHovered && !isExpanded;
-  const showLocationBlock = !compact && !isZoomedOut;
+  const showSideExtraBlock = !compact && !isZoomedOut;
   const showBadgesBlock = hasAssignedBadges && (item.col === 'INICIO' || isExpanded);
   const zoneCardState = resolveZoneMatrixCardState({
     isPinned: isExpanded,
@@ -1248,16 +1246,16 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
       onMouseLeave={isZoneMatrixCard ? handleCardMouseLeave : undefined}
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
-      className={`border rounded-xl transition-[padding,border-color,background-color,box-shadow,transform] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
+      className={`border rounded-xl transition-[padding,border-color,background-color,box-shadow] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
         isZoomedOut ? 'px-1 py-1.5' : compact ? 'p-2.5' : 'p-3'
       } ${
-        isExpanded ? 'bg-[#1B2230] border-zinc-500/70' : `bg-[#0E131E] ${colAccent}`
+        isExpanded ? `bg-[#1B2230] ${colExpandedBorder}` : `bg-[#0E131E] ${colAccent}`
       } ${
         isDragging
           ? 'opacity-40 scale-[0.98] ring-2 ring-emerald-500/50 shadow-lg'
           : isExpanded
           ? ''
-          : 'hover:-translate-y-0.5 hover:shadow-md active:scale-[0.985]'
+          : 'hover:shadow-md'
       } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
     >
       {/* Micro-indicador de estado en reposo (zoom-out) para columnas laterales RESERVADO / TERMINADO */}
@@ -1326,14 +1324,14 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         </div>
       </div>
 
-      {/* Header persistente: Grip + Patentes a la izquierda | Timestamps al Top Right */}
+      {/* Header Unificado Flexbox: Grip + Patentes a la izquierda | Columna 3 filas a la derecha (cuando no está en zoomed-out) */}
       <div
-        className={`flex justify-between min-w-0 ${
-          isZoomedOut ? 'items-center gap-0.5' : 'items-start gap-2'
+        className={`flex min-w-0 ${
+          isZoomedOut ? 'items-center justify-center gap-0.5' : 'items-stretch gap-2'
         }`}
       >
         <div
-          className={`flex items-center min-w-0 ${
+          className={`flex items-center shrink-0 ${
             isZoomedOut ? 'gap-0.5' : 'gap-1.5'
           }`}
         >
@@ -1344,99 +1342,96 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             focusable="false"
             className="text-zinc-400 shrink-0 cursor-grab active:cursor-grabbing"
           />
-          {renderPlates(isZoomedOut, isZoomedOut ? 'xs' : 'sm')}
+          {renderPlates(true, isZoomedOut ? 'xs' : 'sm')}
         </div>
 
         <div
           aria-hidden={isZoomedOut}
-          className={`flex items-center gap-1.5 shrink-0 font-numeric tabular-nums text-right transition-[max-width,opacity] ${SMOOTH_EASE} overflow-hidden ${
-            isZoomedOut ? 'max-w-0 opacity-0 pointer-events-none' : 'max-w-[140px] opacity-100'
+          className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
+            !isZoomedOut
+              ? 'flex-1 opacity-100 border-l border-white/10 pl-2'
+              : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
           }`}
         >
-          {item.col === 'HOLD' && stageTz && (
-            <span className="text-[10px] text-emerald-300 font-bold">
-              {formatDateTimeShort(stageTz)}
+          {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
+          <div className="flex items-center justify-between gap-1 w-full min-w-0">
+            <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
+              {renderLocationIcon(10)}
+              <span className="truncate">{locationMeta.shortLabel}</span>
             </span>
-          )}
 
-          {item.col === 'LLEGADA' && item.llegada_at && (
-            <span className="text-xs font-medium text-blue-300">
-              {formatDateTimeShort(item.llegada_at)}
+            <div className="flex items-center gap-1 shrink-0">
+              {!isZoneMatrixCard && !(isFinalizadoCol && !compact) && (
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                  <span className="truncate">{generalStatus.expandedLabel}</span>
+                </span>
+              )}
+
+              {isExpanded && (
+                <span
+                  title="Card fijada · Clic para desfijar"
+                  className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
+                >
+                  <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+                </span>
+              )}
+
+              {showVerticalUndo && renderUndoButton()}
+            </div>
+          </div>
+
+          {/* Fila 2: ZONA + BOX en dos bloques flex */}
+          <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
+            <span className="inline-flex items-baseline gap-1 min-w-0">
+              <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">ZONA</span>
+              <span className="font-extrabold text-white truncate" title={displayLocationZone}>
+                {displayLocationZone}
+              </span>
             </span>
-          )}
-
-          {item.col === 'INICIO' && item.inicio_at && (
-            <span
-              className="text-xs font-medium text-emerald-300"
-              title={`Inicio: ${item.inicio_at}`}
-            >
-              {formatDateTimeShort(item.inicio_at)}
+            <span className="inline-flex items-baseline gap-1 shrink-0">
+              <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">BOX</span>
+              <span
+                className={`font-extrabold font-mono truncate ${
+                  isReservadoCol ? 'text-blue-300' : 'text-emerald-400'
+                }`}
+                title={displayLocationBox}
+              >
+                {displayLocationBox}
+              </span>
             </span>
-          )}
+          </div>
 
-          {item.col === 'SALIDA' && item.salida_at && (
-            <span className="text-xs font-medium text-zinc-300">
-              {formatDateTimeShort(item.salida_at)}
-            </span>
-          )}
-
-          {isExpanded && (
-            <span
-              title="Card fijada · Clic para desfijar"
-              className="inline-flex items-center text-zinc-200 shrink-0"
-            >
-              <Pin size={12} strokeWidth={2} aria-hidden="true" focusable="false" className="rotate-45" />
-            </span>
-          )}
-
-          {showVerticalUndo && renderUndoButton()}
+          {/* Fila 3: Solo hora y fecha sin container */}
+          <div className="flex items-baseline min-w-0">
+            <CardTimestamp
+              iso={stageTz}
+              theme="dark"
+              size="sm"
+              title={item.inicio_at ? `Inicio: ${item.inicio_at}` : undefined}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Ubicación (3 estados: UBICACIÓN ACTUAL en RESERVADO / ÚLTIMA UBICACIÓN en TERMINADO; omitida en Zona/Minimapa) */}
-      {!compact && (
+      {/* Info contextual lateral adicional (Desde otra zona en RESERVADO / QR entrega en TERMINADO) */}
+      {!compact && (isReservadoCol || isFinalizadoCol) && (
         <div
-          aria-hidden={!showLocationBlock}
+          aria-hidden={!showSideExtraBlock}
           className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} ${
-            showLocationBlock
+            showSideExtraBlock
               ? 'grid-rows-[1fr] opacity-100'
               : 'grid-rows-[0fr] opacity-0 pointer-events-none'
           }`}
         >
           <div className="overflow-hidden min-h-0">
-            <div className="mt-2 flex flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider flex items-center gap-1 ${locationHeaderClass}`}>
-                  {renderLocationIcon(10)}
-                  {locationMeta.label}
-                </span>
-                {isReservadoCol && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-blue-400/40 bg-blue-500/15 text-[8.5px] font-mono font-extrabold uppercase tracking-wider text-blue-200 shrink-0">
-                    EN ZONA · SIN BOX
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-[12px] leading-tight flex-wrap">
-                <span className="inline-flex items-center gap-1">
-                  <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase">ZONA:</span>
-                  <span className="font-extrabold text-white">{displayLocationZone}</span>
-                </span>
-                <span className="text-zinc-500">|</span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase">BOX:</span>
-                  <span
-                    className={`font-extrabold font-mono ${
-                      isReservadoCol ? 'text-blue-300' : 'text-emerald-400'
-                    }`}
-                  >
-                    {displayLocationBox}
-                  </span>
-                </span>
-              </div>
+            <div className="flex flex-col gap-0.5">
               {isReservadoCol &&
                 originOrCurrentZone &&
                 originOrCurrentZone.toLowerCase() !== (item.zone_name || '').toLowerCase() && (
-                  <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1 mt-0.5">
+                  <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1 mt-1.5">
                     <History size={9} strokeWidth={2} aria-hidden="true" className="text-zinc-500 shrink-0" />
                     <span>
                       Desde: {originOrCurrentZone}

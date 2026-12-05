@@ -1291,12 +1291,10 @@ class HotRamBaseService {
      * - Recorta `notes` de activos, holds y circuitos_abiertos a únicamente la última nota + `notes_count`
      *   (la cola completa se consulta On-Demand vía GET /api/planeacion/procesos/:id/notas).
      * - Omite `catalog.usuarios` (Coordinación no asigna operarios), conservando `zones`, `boxes` y `unidades`.
-     * - Omite tarjetas `pendiente_handoff` de FINALIZÓ en Coordinación (ya representadas en PREASIGNADO del destino).
+     * - Paridad 1:1 con /taller: conserva tarjetas `pendiente_handoff` en FINALIZÓ hasta que la zona destino confirme recepción (llegada_zona_at).
      */
     buildCoordinacionBoardPayload(snapshot) {
-        const activos = snapshot.activos
-            .filter((c) => !c.pendiente_handoff)
-            .map((c) => {
+        const activos = snapshot.activos.map((c) => {
             const trimmed = this.trimNotesPreview(c.notes);
             return {
                 ...c,

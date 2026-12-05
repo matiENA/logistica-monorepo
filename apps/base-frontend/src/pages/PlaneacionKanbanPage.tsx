@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   LogOut,
   Plus,
   RefreshCw,
@@ -43,6 +45,14 @@ import type {
   ProcesoNota,
   UsuarioCoordinacionSession,
 } from '../types/planeacion';
+
+type ZoneStageSectionKey = 'TRABAJANDO' | 'EN_ESPERA' | 'FINALIZO';
+
+const DEFAULT_SECTION_OPEN: Record<ZoneStageSectionKey, boolean> = {
+  TRABAJANDO: true,
+  EN_ESPERA: false,
+  FINALIZO: false,
+};
 
 interface FlyingCardState {
   key: string;
@@ -114,6 +124,27 @@ export const PlaneacionKanbanPage: React.FC = () => {
   const [pendingTerminar, setPendingTerminar] = useState<PendingTerminarState | null>(null);
   const [isTerminating, setIsTerminating] = useState(false);
   const [pinnedCardIds, setPinnedCardIds] = useState<Record<string, boolean>>({});
+  const [sectionOpenOverrides, setSectionOpenOverrides] = useState<Record<string, boolean>>({});
+
+  const toggleZoneSection = useCallback((colId: string, section: ZoneStageSectionKey) => {
+    const key = `${colId}:${section}`;
+    setSectionOpenOverrides((prev) => {
+      const current = prev[key] !== undefined ? prev[key] : DEFAULT_SECTION_OPEN[section];
+      return { ...prev, [key]: !current };
+    });
+  }, []);
+
+  const isZoneSectionOpen = useCallback(
+    (colId: string, section: ZoneStageSectionKey, sectionCards: PlaneacionCard[]) => {
+      if (sectionCards.some((c) => Boolean(pinnedCardIds[c.proceso_id]))) return true;
+      if (searchQuery.trim().length > 0 && sectionCards.length > 0) return true;
+      const key = `${colId}:${section}`;
+      return sectionOpenOverrides[key] !== undefined
+        ? sectionOpenOverrides[key]
+        : DEFAULT_SECTION_OPEN[section];
+    },
+    [pinnedCardIds, searchQuery, sectionOpenOverrides]
+  );
 
   const [flyingCard, setFlyingCard] = useState<FlyingCardState | null>(null);
   const [justLandedUnitKey, setJustLandedUnitKey] = useState<string | null>(null);
@@ -551,7 +582,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
       }
 
       if (data.type === 'CARD_PROCESO' && data.procesoId) {
-        // Caso 1 · Desde FINALIZÓ: sale de su columna del Kanban y pasa a la nueva zona en PREASIGNADO con su última ubicación
+        // Caso 1 · Desde FINALIZÓ: la card queda en FINALIZÓ hasta que el siguiente destino confirme recepción, y desprende PREASIGNADO en la nueva zona
         if (data.salidaAt) {
           const previousSnapshot = optimisticMoveFinalizadoToHold(data.procesoId, zoneId);
 
@@ -909,9 +940,15 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   dragOverZoneId === col.id ||
                   dragOverPreasignadoZoneId === col.id ||
                   hasPinnedInCol;
-                const salidaCards = col.cards.filter(
-                  (c) => !c.hold_id && c.etapa_ciclo !== 'PLANIFICADO_HOLD' && Boolean(c.salida_at)
-                );
+                const salidaCards = col.cards
+                  .filter(
+                    (c) => !c.hold_id && c.etapa_ciclo !== 'PLANIFICADO_HOLD' && Boolean(c.salida_at)
+                  )
+                  .sort((a, b) => {
+                    const tA = a.salida_at ? new Date(a.salida_at).getTime() : 0;
+                    const tB = b.salida_at ? new Date(b.salida_at).getTime() : 0;
+                    return tB - tA;
+                  });
                 const inicioCards = col.cards.filter(
                   (c) =>
                     !c.hold_id &&
@@ -927,8 +964,43 @@ export const PlaneacionKanbanPage: React.FC = () => {
                 const preasignadoCards = col.cards.filter((c) =>
                   Boolean(c.hold_id || c.etapa_ciclo === 'PLANIFICADO_HOLD')
                 );
-                // Unificación "EN ESPERA": primero RESERVADAS (ya en zona, sin box) y debajo PREASIGNADAS
-                const enEsperaCards = [...reservadoCards, ...preasignadoCards];
+                // Merge unificado "EN ESPERA": 1° reservadas en zona, 2° preasignadas libres/en camino, 3° preasignadas activas en otra zona
+                const preasignadoInmediatas = preasignadoCards.filter((c) => !c.en_proceso_activo);
+                const preasignadoOtraZonaCards = preasignadoCards.filter((c) =>
+                  Boolean(c.en_proceso_activo)
+                );
+                const enEsperaCards = [
+                  ...reservadoCards,
+                  ...preasignadoInmediatas,
+                  ...preasignadoOtraZonaCards,
+                ];
+
+                const isTrabajandoOpen = isZoneSectionOpen(col.id, 'TRABAJANDO', inicioCards);
+                const isEnEsperaOpen = isZoneSectionOpen(col.id, 'EN_ESPERA', enEsperaCards);
+                const isFinalizoOpen = isZoneSectionOpen(col.id, 'FINALIZO', salidaCards);
+
+                const handlePreasignadoDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverPreasignadoZoneId !== col.id) {
+                    setDragOverPreasignadoZoneId(col.id);
+                  }
+                };
+
+                const handlePreasignadoDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+                  e.stopPropagation();
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    if (dragOverPreasignadoZoneId === col.id) {
+                      setDragOverPreasignadoZoneId(null);
+                    }
+                  }
+                };
+
+                const handlePreasignadoDrop = (e: React.DragEvent<HTMLDivElement>) => {
+                  e.stopPropagation();
+                  handleDropOnZone(col.id, e, true);
+                };
 
                 return (
                   <section
@@ -971,51 +1043,26 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       isHovered={hoveredColId === col.id}
                       isPaused={Object.keys(pinnedCardIds).length > 0}
                       ariaLabel={`Zona ${col.title}`}
-                      className="flex flex-col gap-2.5 pr-0.5"
+                      className="flex flex-col gap-2 pr-0.5"
                     >
-                      {/* 1. TOPE: salida_at / FINALIZÓ */}
-                      <div className="flex flex-col gap-2">
-                        <div
-                          className="flex flex-col px-1 select-none"
-                          title={`Finalizadas en ${col.title}`}
-                        >
-                          <div className="flex items-center justify-between text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700">
-                            <span className="truncate">FINALIZÓ</span>
-                            <span className="tabular-nums font-semibold shrink-0">{salidaCards.length}</span>
-                          </div>
-                          <div
-                            aria-hidden={!isZoneExpanded}
-                            className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                              isZoneExpanded
-                                ? 'grid-rows-[1fr] opacity-100 mt-0.5'
-                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                            }`}
-                          >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight">
-                              Finalizadas en {col.title}
-                            </span>
-                          </div>
-                        </div>
-                        {salidaCards.length === 0 ? (
-                          <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                            sin unidades
-                          </div>
-                        ) : (
-                          salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                        )}
-                      </div>
-
-                      {/* DIVIDER */}
-                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70 my-0.5" />
-
-                      {/* 2. MEDIO: inicio_at / TRABAJANDO */}
-                      <div className="flex flex-col gap-2">
-                        <div
-                          className="flex flex-col px-1 select-none"
+                      {/* 1. TRABAJANDO (abierto por defecto) */}
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          onClick={() => toggleZoneSection(col.id, 'TRABAJANDO')}
+                          aria-expanded={isTrabajandoOpen}
                           title={`En boxes de ${col.title}`}
+                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
                         >
-                          <div className="flex items-center justify-between text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700">
-                            <span className="truncate">TRABAJANDO</span>
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              {isTrabajandoOpen ? (
+                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              ) : (
+                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              )}
+                              <span className="truncate">TRABAJANDO</span>
+                            </span>
                             <span className="tabular-nums font-semibold shrink-0">{inicioCards.length}</span>
                           </div>
                           <div
@@ -1026,46 +1073,41 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight">
+                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
                               En boxes de {col.title}
                             </span>
                           </div>
-                        </div>
-                        {inicioCards.length === 0 ? (
-                          <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                            sin unidades
+                        </button>
+                        <div
+                          aria-hidden={!isTrabajandoOpen}
+                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                            isTrabajandoOpen
+                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
+                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                            {isTrabajandoOpen &&
+                              (inicioCards.length === 0 ? (
+                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                  sin unidades
+                                </div>
+                              ) : (
+                                inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              ))}
                           </div>
-                        ) : (
-                          inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                        )}
+                        </div>
                       </div>
 
                       {/* DIVIDER */}
-                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70 my-0.5" />
+                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70" />
 
-                      {/* 3. FONDO UNIFICADO: EN ESPERA (1° Reservadas en zona sin box, 2° Preasignadas) */}
+                      {/* 2. EN ESPERA (unificado: reservadas + preasignadas · colapsado por defecto) */}
                       <div
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          e.dataTransfer.dropEffect = 'move';
-                          if (dragOverPreasignadoZoneId !== col.id) {
-                            setDragOverPreasignadoZoneId(col.id);
-                          }
-                        }}
-                        onDragLeave={(e) => {
-                          e.stopPropagation();
-                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                            if (dragOverPreasignadoZoneId === col.id) {
-                              setDragOverPreasignadoZoneId(null);
-                            }
-                          }
-                        }}
-                        onDrop={(e) => {
-                          e.stopPropagation();
-                          handleDropOnZone(col.id, e, true);
-                        }}
-                        className={`flex flex-col gap-2 rounded-lg ui-stroke-dashed transition-[padding,background-color,border-color,box-shadow] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                        onDragOver={handlePreasignadoDragOver}
+                        onDragLeave={handlePreasignadoDragLeave}
+                        onDrop={handlePreasignadoDrop}
+                        className={`flex flex-col rounded-lg ui-stroke-dashed transition-[padding,background-color,border-color,box-shadow] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                           isZoneExpanded ? 'p-1.5' : 'p-1'
                         } ${
                           dragOverPreasignadoZoneId === col.id
@@ -1073,12 +1115,22 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             : 'border-transparent'
                         }`}
                       >
-                        <div
-                          className="flex flex-col px-1 select-none"
+                        <button
+                          type="button"
+                          onClick={() => toggleZoneSection(col.id, 'EN_ESPERA')}
+                          aria-expanded={isEnEsperaOpen}
                           title={`Reservadas y preasignadas para ${col.title}`}
+                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700">
-                            <span className="truncate">EN ESPERA</span>
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              {isEnEsperaOpen ? (
+                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              ) : (
+                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              )}
+                              <span className="truncate">EN ESPERA</span>
+                            </span>
                             <span className="tabular-nums font-semibold shrink-0">
                               {enEsperaCards.length}
                             </span>
@@ -1091,18 +1143,87 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight">
+                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
                               Reservadas y preasignadas para {col.title}
                             </span>
                           </div>
-                        </div>
-                        {enEsperaCards.length === 0 ? (
-                          <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                            sin unidades
+                        </button>
+                        <div
+                          aria-hidden={!isEnEsperaOpen}
+                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                            isEnEsperaOpen
+                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
+                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                            {isEnEsperaOpen &&
+                              (enEsperaCards.length === 0 ? (
+                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                  sin unidades
+                                </div>
+                              ) : (
+                                enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              ))}
                           </div>
-                        ) : (
-                          enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                        )}
+                        </div>
+                      </div>
+
+                      {/* DIVIDER */}
+                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70" />
+
+                      {/* 3. FINALIZÓ (colapsado por defecto) */}
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          onClick={() => toggleZoneSection(col.id, 'FINALIZO')}
+                          aria-expanded={isFinalizoOpen}
+                          title={`Finalizadas en ${col.title}`}
+                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                            <span className="inline-flex items-center gap-1 min-w-0">
+                              {isFinalizoOpen ? (
+                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              ) : (
+                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
+                              )}
+                              <span className="truncate">FINALIZÓ</span>
+                            </span>
+                            <span className="tabular-nums font-semibold shrink-0">{salidaCards.length}</span>
+                          </div>
+                          <div
+                            aria-hidden={!isZoneExpanded}
+                            className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                              isZoneExpanded
+                                ? 'grid-rows-[1fr] opacity-100 mt-0.5'
+                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                            }`}
+                          >
+                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
+                              Finalizadas en {col.title}
+                            </span>
+                          </div>
+                        </button>
+                        <div
+                          aria-hidden={!isFinalizoOpen}
+                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                            isFinalizoOpen
+                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
+                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                            {isFinalizoOpen &&
+                              (salidaCards.length === 0 ? (
+                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                  sin unidades
+                                </div>
+                              ) : (
+                                salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              ))}
+                          </div>
+                        </div>
                       </div>
                     </AutoScrollColumn>
                   </section>

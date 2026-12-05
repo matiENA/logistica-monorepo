@@ -461,14 +461,66 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
         onMouseLeave={handleMouseLeave}
         className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
       >
-        {/* Header del dock: 3 tabs unificadas (Sin asignar · Finalizó · En espera) */}
+        {/* Panel de Patentes de la sección activa */}
+        <div
+          ref={setScrollContainerRef}
+          role="tabpanel"
+          id={`idle-tabpanel-${activeTab}`}
+          aria-labelledby={`idle-tab-${activeTab}`}
+          onWheel={handleWheel}
+          className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
+        >
+          <div
+            key={`${activeTab}-${tabState.seq}`}
+            className={`min-w-full w-max px-3 py-2 flex flex-row gap-2.5 ${
+              activeItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+            } ${panelAnimClass}`}
+          >
+            {activeItems.length === 0 ? (
+              <div className="flex items-center justify-center text-xs font-mono text-zinc-600 select-none">
+                <span>{activeSpec.emptyLabel}</span>
+              </div>
+            ) : (
+              activeItems.map((item) => {
+                const isHiddenForFlight = Boolean(flyingUnit && itemMatchesUnit(item, flyingUnit));
+                const isJustLanded =
+                  Boolean(justLandedUnitKey) &&
+                  buildUnitFlightSignature(item) === justLandedUnitKey;
+
+                const circId =
+                  item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
+                const timelineSteps = circId ? circuitosTimelines?.[circId] : undefined;
+
+                return (
+                  <IdleHorizontalCard
+                    key={item.key}
+                    item={item}
+                    dockState={dockState}
+                    timelineSteps={timelineSteps}
+                    onReorderTimeline={onReorderTimeline}
+                    isHiddenForFlight={isHiddenForFlight}
+                    isJustLanded={isJustLanded}
+                    registerCardRef={registerCardRef}
+                    onPinChange={handlePinChange}
+                    onNoteAdded={onNoteAdded}
+                    onDragStateChange={setIsDraggingCard}
+                    onUpdateCircuitoNumeros={onUpdateCircuitoNumeros}
+                    onBadgeEditStateChange={handleBadgeEditStateChange}
+                  />
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Footer del dock: 3 tabs unificadas ubicadas en el bottom (Sin asignar · Finalizó · En espera) */}
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setIsHovered((prev) => !prev);
             }
           }}
-          className="h-11 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-b border-zinc-400/70 shrink-0 select-none"
+          className="h-11 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-t border-zinc-400/70 shrink-0 select-none"
         >
           <div
             role="tablist"
@@ -533,58 +585,6 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           >
             {counts.total}
           </span>
-        </div>
-
-        {/* Panel de Patentes de la sección activa */}
-        <div
-          ref={setScrollContainerRef}
-          role="tabpanel"
-          id={`idle-tabpanel-${activeTab}`}
-          aria-labelledby={`idle-tab-${activeTab}`}
-          onWheel={handleWheel}
-          className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
-        >
-          <div
-            key={`${activeTab}-${tabState.seq}`}
-            className={`min-w-full w-max h-full px-3 py-2 flex flex-row items-center gap-2.5 ${
-              activeItems.length === 0 ? 'justify-center' : ''
-            } ${panelAnimClass}`}
-          >
-            {activeItems.length === 0 ? (
-              <div className="flex items-center justify-center text-xs font-mono text-zinc-600 select-none">
-                <span>{activeSpec.emptyLabel}</span>
-              </div>
-            ) : (
-              activeItems.map((item) => {
-                const isHiddenForFlight = Boolean(flyingUnit && itemMatchesUnit(item, flyingUnit));
-                const isJustLanded =
-                  Boolean(justLandedUnitKey) &&
-                  buildUnitFlightSignature(item) === justLandedUnitKey;
-
-                const circId =
-                  item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
-                const timelineSteps = circId ? circuitosTimelines?.[circId] : undefined;
-
-                return (
-                  <IdleHorizontalCard
-                    key={item.key}
-                    item={item}
-                    dockState={dockState}
-                    timelineSteps={timelineSteps}
-                    onReorderTimeline={onReorderTimeline}
-                    isHiddenForFlight={isHiddenForFlight}
-                    isJustLanded={isJustLanded}
-                    registerCardRef={registerCardRef}
-                    onPinChange={handlePinChange}
-                    onNoteAdded={onNoteAdded}
-                    onDragStateChange={setIsDraggingCard}
-                    onUpdateCircuitoNumeros={onUpdateCircuitoNumeros}
-                    onBadgeEditStateChange={handleBadgeEditStateChange}
-                  />
-                );
-              })
-            )}
-          </div>
         </div>
       </section>
     );

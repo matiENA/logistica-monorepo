@@ -596,22 +596,10 @@ export function usePlaneacionKanban(enabled = true) {
       if (!prev) return undefined;
 
       const targetZone = (prev.catalog?.zones || []).find((z) => z.id === targetZoneId);
-      const sourceHold = (prev.holds || []).find((h) => h.hold_id === holdId);
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
         ...prev,
-        // Wipe de cualquier proceso finalizado anterior de la misma unidad al arrastrar desde PREASIGNADO
-        activos: sourceHold
-          ? (prev.activos || []).filter(
-              (a) =>
-                !(
-                  Boolean(a.salida_at) &&
-                  ((sourceHold.unidad_id && a.unidad_id === sourceHold.unidad_id) ||
-                    (sourceHold.tractor_id && a.tractor_id === sourceHold.tractor_id) ||
-                    (sourceHold.semi_id && a.semi_id === sourceHold.semi_id))
-                )
-            )
-          : prev.activos,
+        // Conserva la card en FINALIZÓ hasta que el siguiente destino confirme recepción (llegada_zona_at)
         holds: (prev.holds || []).map((h) =>
           h.hold_id === holdId
             ? { ...h, zone_id: targetZoneId, zone_name: targetZone?.zone_name || h.zone_name, box_id: null, box_name: '' }
@@ -652,7 +640,8 @@ export function usePlaneacionKanban(enabled = true) {
     [queryClient]
   );
 
-  // Desde FINALIZÓ: sale de su columna del Kanban (archiva a cold) y pasa a la nueva zona en PREASIGNADO (hold) con su última ubicación (Zona · Box)
+  // Desde FINALIZÓ: conserva la card en FINALIZÓ hasta que el usuario del siguiente destino confirme recepción (llegada_zona_at)
+  // y desprende el PREASIGNADO (hold) en la zona destino con su última ubicación (Zona · Box)
   const optimisticMoveFinalizadoToHold = useCallback(
     (procesoId: string, targetZoneId: string) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
@@ -718,7 +707,21 @@ export function usePlaneacionKanban(enabled = true) {
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
         ...prev,
-        activos: (prev.activos || []).filter((a) => a.proceso_id !== procesoId),
+        // Retiene la card en FINALIZÓ (paridad C0 <-> C1) hasta confirmación de recepción en destino
+        activos: (prev.activos || []).map((a) =>
+          a.proceso_id === procesoId
+            ? {
+                ...a,
+                pendiente_handoff: true,
+                siguiente_destino: a.siguiente_destino ?? {
+                  proceso_id: newHold.hold_id,
+                  zone_id: targetZoneId,
+                  zone_name: targetZone?.zone_name || sourceCard.zone_name,
+                  orden: newHold.orden,
+                },
+              }
+            : a
+        ),
         holds: [newHold, ...filteredHolds],
       });
 

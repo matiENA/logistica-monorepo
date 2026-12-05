@@ -146,7 +146,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
                       });
                     }}
                     aria-label={`Incorporar patentes ${labelText} al circuito`}
-                    className="group p-1 rounded-lg bg-transparent border-0 flex flex-col items-center gap-[3px] cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.05] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED]"
+                    className="group p-1 rounded-lg bg-transparent border border-transparent hover:bg-zinc-200/70 hover:border-zinc-300 flex flex-col items-center gap-[3px] cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED]"
                   >
                     {u.tractor_plate && (
                       <UnitLicensePlate plate={u.tractor_plate} label="Tractor" size="sm" />

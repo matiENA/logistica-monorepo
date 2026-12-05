@@ -534,7 +534,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   ? (e) => handleOperarioBoxDrop(e, slot.boxId)
                   : undefined
               }
-              className={`flex-1 min-w-[195px] h-full min-h-0 flex flex-col transition-colors ${
+              className={`flex-1 min-w-[268px] h-full min-h-0 flex flex-col transition-colors ${
                 isOverBoxOperario
                   ? 'bg-sky-500/10 ring-1 ring-inset ring-sky-400/70 rounded-xl'
                   : ''

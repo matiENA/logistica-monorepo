@@ -5,6 +5,7 @@ import type { CircuitoTimelineStep, PlaneacionCard, ProcesoNota } from '../../ty
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
+import { CardTimestamp } from '../common/CardTimestamp';
 import {
   resolveCardGeneralStatus,
   resolveLocationMeta,
@@ -50,22 +51,20 @@ interface CardToneTheme {
   pinIconText: string;
   undoButton: string;
   zoneBoxPrefixText: string;
-  zoneBoxSeparatorText: string;
-  llegadaTimeText: string;
   inputClasses: string;
 }
 
 const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
   standard: {
     surfaceReposo:
-      'bg-white border border-zinc-300/90 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-md hover:border-zinc-500',
-    surfaceHover: 'bg-white border border-zinc-500 shadow-md',
-    surfacePinned: 'bg-[#F1F2F4] border border-zinc-400/90 shadow-sm',
+      'bg-white border border-zinc-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-md hover:border-zinc-300/90',
+    surfaceHover: 'bg-white border border-zinc-300/90 shadow-md',
+    surfacePinned: 'bg-[#F1F2F4] border border-zinc-300 shadow-sm',
     locationHeaderText: 'text-zinc-600',
     noteLocationText: 'text-[#B45309]',
     noteAuthorText: 'text-zinc-700',
     noteAuthorIcon: 'text-zinc-600',
-    noteTimestampText: 'text-zinc-600',
+    noteTimestampText: 'text-[#0F172A]',
     noteBodyText: 'text-zinc-800',
     loadingNotesText: 'text-zinc-600',
     emptyNotesText: 'text-zinc-500',
@@ -74,21 +73,19 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     pinIconText: 'text-zinc-700',
     undoButton: 'text-zinc-500 hover:text-red-700 hover:bg-red-100',
     zoneBoxPrefixText: 'text-zinc-600',
-    zoneBoxSeparatorText: 'text-zinc-400',
-    llegadaTimeText: 'text-amber-800',
     inputClasses:
       'border-zinc-300 hover:border-zinc-500 focus:border-zinc-950 text-zinc-800 placeholder:text-zinc-500',
   },
   reservado: {
     surfaceReposo:
-      'bg-[#EFF6FF] border border-[#2563EB]/70 shadow-[0_1px_3px_rgba(37,99,235,0.08)] hover:border-[#1D4ED8] hover:shadow-md',
-    surfaceHover: 'bg-[#DBEAFE] border border-[#1D4ED8] shadow-md',
-    surfacePinned: 'bg-[#DBEAFE] border border-[#1D4ED8] ring-1 ring-blue-700/35 shadow-sm',
+      'bg-[#EFF6FF] border border-[#2563EB]/25 shadow-[0_1px_3px_rgba(37,99,235,0.08)] hover:border-[#2563EB]/40 hover:shadow-md',
+    surfaceHover: 'bg-[#DBEAFE] border border-[#2563EB]/40 shadow-md',
+    surfacePinned: 'bg-[#DBEAFE] border border-[#1D4ED8]/45 shadow-sm',
     locationHeaderText: 'text-[#1E40AF]',
     noteLocationText: 'text-[#1E40AF]',
     noteAuthorText: 'text-zinc-900',
     noteAuthorIcon: 'text-[#1E40AF]',
-    noteTimestampText: 'text-[#1E3A8A]/85',
+    noteTimestampText: 'text-[#0F172A]',
     noteBodyText: 'text-zinc-950',
     loadingNotesText: 'text-[#1E40AF]',
     emptyNotesText: 'text-[#1E40AF]/80',
@@ -97,21 +94,19 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     pinIconText: 'text-[#1E40AF]',
     undoButton: 'text-[#1E40AF]/80 hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#1E40AF]',
-    zoneBoxSeparatorText: 'text-[#2563EB]/50',
-    llegadaTimeText: 'text-[#1D4ED8]',
     inputClasses:
       'border-[#2563EB]/60 hover:border-[#1E40AF] focus:border-zinc-950 text-zinc-950 placeholder:text-[#1E40AF]/75',
   },
   yellow: {
     surfaceReposo:
-      'bg-[#FDE68A] border-none shadow-[0_1px_3px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] hover:bg-[#FCD34D] hover:shadow-md',
-    surfaceHover: 'bg-[#FCD34D] border-none shadow-md',
-    surfacePinned: 'bg-[#FDE68A] border-none ring-1 ring-amber-600/45 shadow-sm',
+      'bg-[#FDE68A] border border-amber-500/25 shadow-[0_1px_3px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] hover:bg-[#FCD34D] hover:border-amber-500/40 hover:shadow-md',
+    surfaceHover: 'bg-[#FCD34D] border border-amber-500/40 shadow-md',
+    surfacePinned: 'bg-[#FDE68A] border border-amber-600/45 shadow-sm',
     locationHeaderText: 'text-[#78350F]',
     noteLocationText: 'text-[#78350F]',
     noteAuthorText: 'text-zinc-900',
     noteAuthorIcon: 'text-amber-900',
-    noteTimestampText: 'text-amber-950/85',
+    noteTimestampText: 'text-[#0F172A]',
     noteBodyText: 'text-zinc-950',
     loadingNotesText: 'text-amber-950/80',
     emptyNotesText: 'text-amber-950/70',
@@ -120,21 +115,19 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     pinIconText: 'text-amber-900',
     undoButton: 'text-amber-950/70 hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#78350F]',
-    zoneBoxSeparatorText: 'text-[#78350F]/60',
-    llegadaTimeText: 'text-zinc-900',
     inputClasses:
       'border-amber-500/80 hover:border-amber-700 focus:border-zinc-950 text-zinc-900 placeholder:text-zinc-700/70',
   },
   freed: {
     surfaceReposo:
-      'animate-card-freed border border-[#047857]/80 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#047857] hover:shadow-md',
-    surfaceHover: 'bg-[#DCFCE7] border border-[#047857] shadow-md',
-    surfacePinned: 'bg-[#D1FAE5] border border-[#047857] ring-1 ring-emerald-700/40 shadow-sm',
+      'animate-card-freed border border-[#047857]/25 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#047857]/40 hover:shadow-md',
+    surfaceHover: 'bg-[#DCFCE7] border border-[#047857]/40 shadow-md',
+    surfacePinned: 'bg-[#D1FAE5] border border-[#047857]/45 shadow-sm',
     locationHeaderText: 'text-[#065F46]',
     noteLocationText: 'text-[#065F46]',
     noteAuthorText: 'text-zinc-900',
     noteAuthorIcon: 'text-[#065F46]',
-    noteTimestampText: 'text-[#064E3B]/85',
+    noteTimestampText: 'text-[#0F172A]',
     noteBodyText: 'text-zinc-950',
     loadingNotesText: 'text-[#065F46]',
     emptyNotesText: 'text-[#065F46]/80',
@@ -143,8 +136,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     pinIconText: 'text-[#065F46]',
     undoButton: 'text-[#065F46]/80 hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#065F46]',
-    zoneBoxSeparatorText: 'text-[#047857]/50',
-    llegadaTimeText: 'text-emerald-800',
     inputClasses:
       'border-[#047857]/60 hover:border-[#065F46] focus:border-zinc-950 text-zinc-950 placeholder:text-[#065F46]/75',
   },
@@ -190,27 +181,6 @@ function resolveZoneCardState(deps: {
   if (deps.isPinned) return 'pinned';
   if (deps.isHovered || deps.isInputFocused) return 'hover';
   return 'reposo';
-}
-
-function formatDateTimeShort(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const isToday = d.toDateString() === new Date().toDateString();
-  if (isToday) {
-    return d.toLocaleTimeString('es-AR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  }
-  return d.toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
 }
 
 /**
@@ -650,11 +620,12 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           )}
         </div>
         {opts.timestamp && (
-          <span
-            className={`font-numeric text-[10px] font-medium tabular-nums shrink-0 text-right ${toneTheme.noteTimestampText}`}
-          >
-            {formatDateTimeShort(opts.timestamp)}
-          </span>
+          <CardTimestamp
+            iso={opts.timestamp}
+            theme="light"
+            size="xs"
+            className={toneTheme.noteTimestampText}
+          />
         )}
       </div>
       <p
@@ -751,12 +722,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           togglePin();
         }
       }}
-      className={`group rounded-[6px] overflow-hidden transform transition-[padding,background-color,border-color,box-shadow,transform] ${SMOOTH_EASE} will-change-transform ${
+      className={`group rounded-[6px] overflow-hidden transition-[padding,background-color,border-color,box-shadow] ${SMOOTH_EASE} ${
         isDragging
           ? 'opacity-40 scale-[0.98]'
-          : isPinned
-          ? ''
-          : 'hover:-translate-y-0.5 active:scale-[0.985]'
+          : ''
       } ${surfaceClass} focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:outline-none ${
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
       } cursor-pointer select-none flex flex-col`}
@@ -822,54 +791,38 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           )}
         </div>
 
-        {/* Columna Derecha 1:1: Ubicación + Timestamp/Libre + Pin Top-Right + Zona/Box */}
+        {/* Columna Derecha 1:1: Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
         <div
           aria-hidden={!isHorizontallyExpanded}
           className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 overflow-hidden transition-[max-width,opacity,padding] ${SMOOTH_EASE} ${
             isHorizontallyExpanded
-              ? 'flex-1 max-w-[220px] opacity-100 pl-2.5'
+              ? 'flex-1 opacity-100 pl-2.5'
               : 'max-w-0 opacity-0 pl-0 pointer-events-none'
           }`}
         >
-          {/* Header de Ubicación (3 estados: UBICACIÓN ACTUAL / EN OTRA ZONA / ÚLTIMA UBICACIÓN) + Timestamp + Pin */}
+          {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             <div className="flex items-center gap-1 min-w-0">
               {renderLocationIcon()}
               <span
                 className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
               >
-                {locationMeta.label}
+                {locationMeta.shortLabel}
               </span>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {card.salida_at ? (
-                <span
-                  className="text-[10.5px] font-numeric tabular-nums text-zinc-700 font-bold shrink-0"
-                  title={`Salida / Finalizó: ${card.salida_at}`}
-                >
-                  {formatDateTimeShort(card.salida_at)}
-                </span>
-              ) : card.inicio_at ? (
-                <span
-                  className="text-[10.5px] font-numeric tabular-nums text-emerald-700 font-bold shrink-0"
-                  title={`Inicio: ${card.inicio_at}`}
-                >
-                  {formatDateTimeShort(card.inicio_at)}
-                </span>
-              ) : card.llegada_at ? (
-                <span
-                  className={`text-[10.5px] font-numeric tabular-nums font-bold shrink-0 ${toneTheme.llegadaTimeText}`}
-                  title={`Preasignado / En espera: ${card.llegada_at}`}
-                >
-                  {formatDateTimeShort(card.llegada_at)}
-                </span>
-              ) : null}
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[118px] truncate ${statusPillClass}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                <span className="truncate">{generalStatus.expandedLabel}</span>
+              </span>
 
               {isPinned && (
                 <span
                   title="Card fijada · Clic para desfijar"
-                  className={`inline-flex items-center justify-center shrink-0 ${toneTheme.pinIconText}`}
+                  className={`inline-flex items-center justify-center w-4 h-4 shrink-0 ${toneTheme.pinIconText}`}
                 >
                   <Pin
                     size={12}
@@ -906,42 +859,34 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             </div>
           </div>
 
-          {/* Explicitación: Zona | Box + Pill discreto de Estado General */}
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12px] leading-tight w-full min-w-0">
+          {/* Fila 2: ZONA + BOX en dos bloques flex lado a lado (sin separador |) */}
+          <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
             <span
-              className={`inline-flex items-baseline gap-1 min-w-0 max-w-full ${toneTheme.zoneBoxPrefixText}`}
+              className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
             >
-              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">ZONA:</span>
+              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
               <span className="font-extrabold truncate text-zinc-950">
                 {lastZone || (isPreasignadoHold ? 'Sin Zona' : card.zone_name || 'Sin Zona')}
               </span>
             </span>
             <span
-              aria-hidden="true"
-              className={`text-[10px] shrink-0 ${toneTheme.zoneBoxSeparatorText}`}
+              className={`inline-flex items-baseline gap-1 shrink-0 ${toneTheme.zoneBoxPrefixText}`}
             >
-              |
-            </span>
-            <span
-              className={`inline-flex items-baseline gap-1 min-w-0 max-w-full ${toneTheme.zoneBoxPrefixText}`}
-            >
-              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX:</span>
+              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX</span>
               <span className="font-extrabold font-mono truncate text-zinc-950">
                 {isReservado ? 'Sin Box' : lastBox || 'Sin Box'}
               </span>
             </span>
           </div>
 
-          {!isFinalizado && (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider truncate ${statusPillClass}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                <span className="truncate">{generalStatus.expandedLabel}</span>
-              </span>
-            </div>
-          )}
+          {/* Fila 3: Solo hora y fecha sin container */}
+          <div className="flex items-baseline min-w-0">
+            <CardTimestamp
+              iso={card.salida_at || card.inicio_at || card.llegada_at || card.ultima_tarea_at}
+              theme="light"
+              size="sm"
+            />
+          </div>
 
           {extraRightSlot}
         </div>

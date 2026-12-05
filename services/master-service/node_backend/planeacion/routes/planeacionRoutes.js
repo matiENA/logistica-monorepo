@@ -566,8 +566,8 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v5-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v5"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v6-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v6"`
                 : sectorZoneId
                     ? `${snapshot.etag.slice(0, -1)}-taller-v7-${sectorZoneId}"`
                     : `${snapshot.etag.slice(0, -1)}-taller-v7"`;

@@ -10,6 +10,7 @@ import type {
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
+import { CardTimestamp } from '../common/CardTimestamp';
 import {
   IDLE_CARD_STATE_SPEC,
   IDLE_SMOOTH_EASE,
@@ -63,27 +64,6 @@ const TIER_META: Record<
     badgeTextClass: 'text-amber-800',
   },
 };
-
-function formatDateTimeShort(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const isToday = d.toDateString() === new Date().toDateString();
-  if (isToday) {
-    return d.toLocaleTimeString('es-AR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  }
-  return d.toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
 
 export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   item,
@@ -543,9 +523,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                   )}
                 </div>
                 {note.timestamp && (
-                  <span className="font-numeric text-[10px] font-medium tabular-nums shrink-0 text-right text-zinc-600">
-                    {formatDateTimeShort(note.timestamp)}
-                  </span>
+                  <CardTimestamp iso={note.timestamp} theme="light" size="xs" />
                 )}
               </div>
               <p className="font-notes text-[11.5px] font-medium leading-snug text-zinc-800 whitespace-pre-wrap">
@@ -574,7 +552,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       onKeyDown={handleKeyDown}
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
-      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
+      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
         isReservado
           ? stateSpec.surfaceReservadoClass
           : isUnfinalizedPreasignado
@@ -587,9 +565,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       } ${isHiddenForFlight ? 'opacity-0 pointer-events-none' : ''} ${
         isDragging
           ? 'opacity-40 scale-[0.98]'
-          : cardState === 'pinned'
-          ? 'cursor-pointer'
-          : 'cursor-pointer hover:-translate-y-0.5 active:scale-[0.985]'
+          : 'cursor-pointer'
       }`}
     >
       <div className="flex flex-col w-full min-h-0 flex-1 gap-1">
@@ -612,9 +588,9 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           </div>
         </div>
 
-        {/* Header: Patentes (Zoom-Out) | Hover/Pinned: Grip + Info */}
+        {/* Header: Patentes (Zoom-Out) | Hover/Pinned: Grip + Patentes + Columna 3 filas */}
         <div
-          className={`flex items-center min-w-0 w-full shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.headerLayoutClass}`}
+          className={`flex min-w-0 w-full shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.headerLayoutClass}`}
         >
           <div
             className={`flex items-center shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.platesGroupGapClass}`}
@@ -636,82 +612,82 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             {renderPlates()}
           </div>
 
-          {/* Bloque Hover lateral (Jerarquía + Ubicación + Timestamp) */}
+          {/* Columna Derecha Unificada (Hover & Pinned): Fila 1 (Ubicación + Badge + Pin) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
           <div
-            aria-hidden={!slots.showHoverMetadata}
-            className={`flex flex-col justify-center min-w-0 self-stretch border-l border-zinc-200 transition-[max-width,opacity,padding] ${IDLE_SMOOTH_EASE} overflow-hidden ${
-              slots.showHoverMetadata
-                ? 'flex-1 max-w-[178px] opacity-100 pl-2'
+            aria-hidden={!slots.showMetadata}
+            className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${IDLE_SMOOTH_EASE} overflow-hidden ${
+              slots.showMetadata
+                ? 'flex-1 opacity-100 border-l border-zinc-200/80 pl-2.5'
                 : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
             }`}
           >
-            <div className="flex items-center justify-between gap-1 w-full">
-              <span
-                className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${
-                  isFreedPreasignado
-                    ? 'text-[#065F46]'
-                    : isReservado
-                    ? 'text-blue-900'
-                    : tierMeta.badgeTextClass
-                }`}
-              >
-                {generalStatus.expandedLabel}
-              </span>
-              {item.timestamp && (
-                <span className="text-[10px] font-numeric font-bold text-zinc-700 tabular-nums shrink-0">
-                  {formatDateTimeShort(item.timestamp)}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-0.5 mt-1">
-              <div className="flex items-center gap-1 text-[9px] font-mono font-bold uppercase tracking-wider leading-none text-zinc-600">
+            {/* Fila 1: Ubicación + Badge Estado + Pin */}
+            <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+              <div className="flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider leading-none text-zinc-600 min-w-0">
                 {renderLocationIcon(10)}
                 <span className="truncate">{locationMeta.shortLabel}</span>
               </div>
-              <div className="flex items-center gap-1 text-[11.5px] leading-tight">
+
+              <div className="flex items-center gap-1 shrink-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[116px] truncate ${
+                    isFreedPreasignado
+                      ? 'text-[#065F46]'
+                      : isReservado
+                      ? 'text-blue-900'
+                      : tierMeta.badgeTextClass
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                  <span className="truncate">{generalStatus.expandedLabel}</span>
+                </span>
+
+                {slots.showPinnedHeaderMeta && (
+                  <span
+                    title="Card fijada · Clic para desfijar"
+                    className="inline-flex items-center justify-center w-4 h-4 text-zinc-700 shrink-0"
+                  >
+                    <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Fila 2: ZONA + BOX en dos bloques flex */}
+            <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
+              <span className="inline-flex items-baseline gap-1 min-w-0">
+                <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">ZONA</span>
                 <span className="font-extrabold text-zinc-950 truncate" title={displayZone}>
                   {displayZone}
                 </span>
-                <span className="text-zinc-400">|</span>
+              </span>
+              <span className="inline-flex items-baseline gap-1 shrink-0">
+                <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">BOX</span>
                 <span className="font-bold font-mono text-zinc-800 truncate" title={displayBox}>
                   {displayBox}
                 </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Bloque Pinned header right (Timestamp + Pin) */}
-          <div
-            aria-hidden={!slots.showPinnedHeaderMeta}
-            className={`flex items-center gap-1.5 shrink-0 transition-[max-width,opacity] ${IDLE_SMOOTH_EASE} overflow-hidden ${
-              slots.showPinnedHeaderMeta ? 'max-w-[110px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
-            }`}
-          >
-            {item.timestamp && (
-              <span className="text-[10.5px] font-numeric tabular-nums text-zinc-700 font-bold">
-                {formatDateTimeShort(item.timestamp)}
               </span>
-            )}
-            <span
-              title="Card fijada · Clic para desfijar"
-              className="inline-flex items-center text-zinc-700 shrink-0"
-            >
-              <Pin size={12} strokeWidth={2} aria-hidden="true" focusable="false" className="rotate-45" />
-            </span>
+            </div>
+
+            {/* Fila 3: Solo hora y fecha sin container */}
+            <div className="flex items-baseline min-w-0">
+              <CardTimestamp iso={item.timestamp} theme="light" size="sm" />
+            </div>
           </div>
         </div>
 
-        {/* Panel Hover inferior: Preview de última nota */}
+        {/* Panel Hover inferior: Preview de última nota (ancho completo, sin sangría) */}
         <div
           aria-hidden={!slots.showHoverNotePreview}
           className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} ${
-            slots.showHoverNotePreview ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            slots.showHoverNotePreview && previewNote
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
           }`}
         >
           <div className="overflow-hidden min-h-0">
             {previewNote && (
-              <div className="mt-0.5 pl-5 space-y-0.5">
+              <div className="mt-1 pt-1.5 border-t border-zinc-200/80 space-y-0.5">
                 <div className="flex items-center justify-between gap-2 leading-tight">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
@@ -735,9 +711,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                     )}
                   </div>
                   {previewTimestamp && (
-                    <span className="font-numeric font-medium text-zinc-600 text-[9.5px] tabular-nums shrink-0">
-                      {formatDateTimeShort(previewTimestamp)}
-                    </span>
+                    <CardTimestamp iso={previewTimestamp} theme="light" size="xs" />
                   )}
                 </div>
                 <p className="font-notes text-[11.5px] font-medium leading-snug text-zinc-800 line-clamp-2">
@@ -748,37 +722,15 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           </div>
         </div>
 
-        {/* Panel Pinned: Jerarquía + Ubicación + Cola completa de notas */}
+        {/* Panel Pinned: Cola completa de notas a ancho completo */}
         <div
-          aria-hidden={!slots.showPinnedBody}
+          aria-hidden={!slots.showPinnedComments}
           className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} min-h-0 ${
-            slots.showPinnedBody ? 'grid-rows-[1fr] opacity-100 flex-1' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            slots.showPinnedComments ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
           }`}
         >
-          <div className="overflow-hidden min-h-0 flex flex-col gap-1.5">
-            <div className="pl-5 flex items-center gap-1.5 text-[11.5px] leading-tight flex-wrap shrink-0">
-              <span
-                className={`text-[9.5px] font-mono font-extrabold uppercase ${
-                  isFreedPreasignado
-                    ? 'text-[#065F46]'
-                    : isReservado
-                    ? 'text-blue-900'
-                    : tierMeta.badgeTextClass
-                }`}
-              >
-                {generalStatus.expandedLabel}
-              </span>
-              <span className="text-zinc-400">·</span>
-              {renderLocationIcon(10)}
-              <span className="text-[9px] font-mono font-bold uppercase text-zinc-600">
-                {locationMeta.shortLabel}:
-              </span>
-              <span className="font-extrabold text-zinc-950">{displayZone}</span>
-              <span className="text-zinc-400">|</span>
-              <span className="font-bold text-zinc-800 font-mono">{displayBox}</span>
-            </div>
-
-            <div className="pl-5 flex-1 min-h-0 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+          <div className="overflow-hidden min-h-0 flex flex-col">
+            <div className="pt-1" onClick={(e) => e.stopPropagation()}>
               {renderAllComments()}
             </div>
           </div>
@@ -793,7 +745,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="overflow-hidden min-h-0 pl-5 pt-1">
+        <div className="overflow-hidden min-h-0 pt-1">
           <input
             type="text"
             tabIndex={dataDependencies.allowNoteInputFocus ? 0 : -1}
