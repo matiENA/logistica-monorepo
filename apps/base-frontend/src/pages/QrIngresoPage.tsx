@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Moon, QrCode, ShieldAlert, Sun } from 'lucide-react';
+import { Loader2, Moon, ShieldAlert, Sun } from 'lucide-react';
+import { GerLogo } from '../components/common/GerLogo';
 import { toast } from 'sonner';
 import {
   confirmarAltaCircuitoQr,
@@ -31,6 +32,7 @@ import {
   QrActionBottomSheet,
   type QrBottomSheetState,
 } from '../components/qr/QrActionBottomSheet';
+import { splitHourAndDate } from '../components/common/CardTimestamp';
 
 type ScanPhase = 'scan' | 'resolving' | 'post_scan';
 
@@ -42,17 +44,8 @@ const TAB_TITLES: Record<FieldTab, string> = {
 };
 
 function formatShortTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleString('es-AR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
+  const parts = splitHourAndDate(iso);
+  return parts ? `${parts.date} ${parts.hour}` : '';
 }
 
 export const QrIngresoPage: React.FC = () => {
@@ -403,7 +396,7 @@ export const QrIngresoPage: React.FC = () => {
           <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-11 h-11 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <GerLogo className="w-8 h-8" />
               </div>
               <div className="min-w-0">
                 <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white truncate">

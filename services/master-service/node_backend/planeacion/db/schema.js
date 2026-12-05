@@ -106,6 +106,8 @@ exports.procesos = exports.baseSchema.table('procesos', {
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
+    anuladoOrigen: (0, pg_core_1.text)('anulado_origen').$type(),
+    anuladoPorId: (0, pg_core_1.uuid)('anulado_por_id'),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 // Notas Normalizadas por Circuito (base.procesos_notas - Opción C):
@@ -144,6 +146,8 @@ exports.procesosCold = exports.baseSchema.table('procesos_cold', {
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
+    anuladoOrigen: (0, pg_core_1.text)('anulado_origen').$type(),
+    anuladoPorId: (0, pg_core_1.uuid)('anulado_por_id'),
     archivedAt: (0, pg_core_1.timestamp)('archived_at', { withTimezone: true }).notNull().defaultNow(),
 });
 // Relaciones Drizzle

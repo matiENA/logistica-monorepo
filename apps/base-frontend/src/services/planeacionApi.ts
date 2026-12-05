@@ -640,7 +640,6 @@ export async function agregarNotaProceso(
 ): Promise<NotaMutationResponse> {
   const isTaller = isTallerPathname();
   const tallerUser = isTaller ? getSavedTallerUser() : null;
-  const coordUser = !isTaller ? getSavedCoordinacionUser() : null;
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -654,20 +653,18 @@ export async function agregarNotaProceso(
     usuarioId = tallerUser.id;
     usuario = tallerUser.nombre_usuario;
     location = tallerUser.box_name || 'Box';
-    headers['x-taller-user-id'] = tallerUser.id;
-    headers['x-user-id'] = tallerUser.id;
+    const tallerToken = getSavedTallerToken();
+    if (tallerToken) headers['Authorization'] = `Bearer ${tallerToken}`;
     headers['x-usuario-nombre'] = tallerUser.nombre_usuario;
     headers['x-origen'] = 'taller';
   } else {
-    // Coordinación: sin usuario en nota, location = 'Coordinación', pero envía auth header de sesión
+    // Coordinación: sin usuario en nota, location = 'Coordinación', envía Bearer/Cookie de sesión
     usuarioId = null;
     usuario = null;
     location = 'Coordinación';
     headers['x-origen'] = 'coordinacion';
-    if (coordUser) {
-      headers['x-coordinacion-user-id'] = coordUser.id;
-      headers['x-user-id'] = coordUser.id;
-    }
+    const coordToken = getSavedCoordinacionToken();
+    if (coordToken) headers['Authorization'] = `Bearer ${coordToken}`;
   }
 
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}/notas`, {
@@ -723,7 +720,7 @@ export async function logoutUsuarioCoordinacion(): Promise<void> {
 }
 
 export async function verificarAccesoCoordinacion(
-  userId?: string
+  _userId?: string
 ): Promise<{
   authorized: boolean;
   user?: UsuarioCoordinacionSession;
@@ -732,12 +729,10 @@ export async function verificarAccesoCoordinacion(
 }> {
   const token = getSavedCoordinacionToken();
   const headers: Record<string, string> = {};
-  if (userId) headers['x-coordinacion-user-id'] = userId;
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : '';
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/coordinacion/verify${qs}`, {
+    const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/coordinacion/verify`, {
       headers,
     });
     const data = await res.json().catch(() => ({}));
@@ -803,7 +798,7 @@ export async function logoutUsuarioTaller(): Promise<void> {
 }
 
 export async function verificarAccesoTaller(
-  userId?: string
+  _userId?: string
 ): Promise<{
   authorized: boolean;
   user?: UsuarioTallerSession;
@@ -812,12 +807,10 @@ export async function verificarAccesoTaller(
 }> {
   const token = getSavedTallerToken();
   const headers: Record<string, string> = {};
-  if (userId) headers['x-taller-user-id'] = userId;
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : '';
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify${qs}`, {
+    const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify`, {
       headers,
     });
     const data = await res.json().catch(() => ({}));
@@ -861,14 +854,16 @@ export async function editarNotaProceso(
     'Content-Type': 'application/json',
   };
   if (activeUser?.rol === 'coordinacion') {
-    headers['x-coordinacion-user-id'] = activeUser.id;
+    const coordToken = getSavedCoordinacionToken();
+    if (coordToken) headers['Authorization'] = `Bearer ${coordToken}`;
     headers['x-origen'] = 'coordinacion';
   } else if (activeUser?.rol === 'taller') {
-    headers['x-taller-user-id'] = activeUser.id;
+    const tallerToken = getSavedTallerToken();
+    if (tallerToken) headers['Authorization'] = `Bearer ${tallerToken}`;
     headers['x-origen'] = 'taller';
-  }
-  if (usuarioId) {
-    headers['x-user-id'] = usuarioId;
+  } else {
+    const fallbackToken = isTallerPathname() ? getSavedTallerToken() : getSavedCoordinacionToken();
+    if (fallbackToken) headers['Authorization'] = `Bearer ${fallbackToken}`;
   }
   if (usuario) {
     headers['x-usuario-nombre'] = usuario;

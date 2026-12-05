@@ -2,6 +2,8 @@ export type EstadoProceso = 'PREASIGNADO' | 'EN_ESPERA' | 'EN_PROCESO' | 'FINALI
 
 export type EstadoBox = 'adentro' | 'afuera';
 
+export type UbicacionActualEstado = 'TRABAJANDO' | 'RESERVADO' | 'FINALIZADO' | 'INTERRUMPIDO';
+
 export type IdleHierarchyTier =
   | 'SIN_ASIGNACION'
   | 'TERMINADO'
@@ -88,6 +90,11 @@ export interface PlaneacionHold {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  ubicacion_actual_at?: string | null;
+  ubicacion_actual_estado?: UbicacionActualEstado | null;
+  ubicacion_responsable?: string | null;
+  ubicacion_interrumpida?: boolean;
+  cerrado_por_coordinacion?: boolean;
   entrega_en_camino?: boolean;
   entregado_at?: string | null;
   entregado_por_nombre?: string | null;
@@ -116,7 +123,10 @@ export interface PlaneacionCard {
   llegada_at: string;
   inicio_at: string | null;
   salida_at: string | null;
+  created_at?: string | null;
   anulado_at?: string | null;
+  anulado_origen?: 'coordinacion' | 'taller' | null;
+  cerrado_por_coordinacion?: boolean;
   usuarios_ids: string[];
   usuarios_nombres: string[];
   encargado_id?: string | null;
@@ -134,6 +144,10 @@ export interface PlaneacionCard {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  ubicacion_actual_at?: string | null;
+  ubicacion_actual_estado?: UbicacionActualEstado | null;
+  ubicacion_responsable?: string | null;
+  ubicacion_interrumpida?: boolean;
   entregado_at?: string | null;
   entregado_por_nombre?: string | null;
   entregado_destino_zone_id?: string | null;
@@ -237,6 +251,13 @@ export interface CircuitoAbierto {
   alta_coord_id: string | null;
   pasos_count: number;
   paso_activo_id: string | null;
+  ultima_ubicacion_zone_id?: string | null;
+  ultima_ubicacion_zone?: string | null;
+  ultima_ubicacion_box?: string | null;
+  ultima_ubicacion_responsable?: string | null;
+  ultima_ubicacion_at?: string | null;
+  ultimo_proceso_interrumpido?: boolean;
+  cerrado_por_coordinacion?: boolean;
   notes: ProcesoNota[];
   notes_count: number;
 }
@@ -286,8 +307,15 @@ export interface IdleDockItem {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  ubicacion_actual_at?: string | null;
+  ubicacion_actual_estado?: UbicacionActualEstado | null;
+  ubicacion_responsable?: string | null;
+  ultimo_proceso_interrumpido?: boolean;
+  cerrado_por_coordinacion?: boolean;
+  salida_previa_at?: string | null;
   salida_origen_box?: string | null;
   salida_origen_zone?: string | null;
+  created_at?: string | null;
   timestamp: string | null;
   notes: ProcesoNota[];
   notes_count: number;
@@ -297,7 +325,7 @@ export interface IdleDockItem {
   is_temp?: boolean;
 }
 
-export type ProcesoTimelineStatus = 'TERMINADO' | 'EN_CURSO' | 'PREASIGNADO';
+export type ProcesoTimelineStatus = 'TERMINADO' | 'INTERRUMPIDO' | 'EN_CURSO' | 'PREASIGNADO';
 
 export interface CircuitoTimelineStep {
   proceso_id: string;
@@ -306,6 +334,10 @@ export interface CircuitoTimelineStep {
   status: ProcesoTimelineStatus;
   orden: number | null;
   pendiente_at: string;
+  box_name?: string | null;
+  encargado_nombre?: string | null;
+  cerrado_por_coordinacion?: boolean;
+  anulado_at?: string | null;
 }
 
 export interface BoardResponse {

@@ -1,7 +1,9 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, MessageSquare, QrCode, Send, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, History, MessageSquare, QrCode, Send, Users } from 'lucide-react';
 import type { PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
+import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 interface QrTerminadosTabProps {
   terminados: PlaneacionCard[];
@@ -10,17 +12,8 @@ interface QrTerminadosTabProps {
 }
 
 function formatFinishTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleString('es-AR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
+  const parts = splitHourAndDate(iso);
+  return parts ? `${parts.hour} ${parts.date}` : '';
 }
 
 export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
@@ -55,6 +48,20 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
         const nextDestName =
           card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
         const isEntregado = Boolean(card.entregado_at);
+        const locMeta = resolveLocationMeta({
+          isHold: false,
+          isFinalizado: true,
+          isReservado: false,
+          isTrabajando: false,
+          currentZone: card.zone_name,
+        });
+        const tzMeta = resolveCardTimestampMeta({
+          isHold: false,
+          isReservado: false,
+          isTrabajando: false,
+          isFinalizado: true,
+          salidaAt: card.salida_at,
+        });
 
         return (
           <button
@@ -96,11 +103,33 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                 )}
               </div>
 
-              {card.salida_at && (
-                <span className="text-xs font-numeric text-slate-500 dark:text-slate-400 shrink-0">
-                  {formatFinishTime(card.salida_at)}
-                </span>
-              )}
+              <CardTimestamp
+                iso={tzMeta.iso}
+                theme="auto"
+                size="xs"
+                label={tzMeta.label}
+                labelTone={tzMeta.tone}
+                icon={tzMeta.icon}
+                title={tzMeta.tooltip}
+              />
+            </div>
+
+            {/* Título de última ubicación (WCAG 2.2 AA) */}
+            <div className="flex items-center gap-1 text-[11px] leading-tight min-w-0">
+              <History
+                size={11}
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+                className="text-[#475569] dark:text-slate-300 shrink-0"
+              />
+              <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300 shrink-0">
+                {locMeta.shortLabel}
+              </span>
+              <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                {card.zone_name || 'Sin Zona'}
+                {card.box_name ? ` · ${card.box_name}` : ''}
+              </span>
             </div>
 
             <div className="flex items-center justify-between gap-3">

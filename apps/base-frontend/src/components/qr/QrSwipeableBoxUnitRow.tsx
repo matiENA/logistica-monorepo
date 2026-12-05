@@ -1,7 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, ChevronsRight, MessageSquare } from 'lucide-react';
+import { CheckCircle2, ChevronsRight, MapPin, MessageSquare } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { CardTimestamp } from '../common/CardTimestamp';
+import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 interface QrSwipeableBoxUnitRowProps {
   card: PlaneacionCard;
@@ -13,18 +15,6 @@ interface QrSwipeableBoxUnitRowProps {
 const SWIPE_THRESHOLD_PX = 92;
 const MAX_SWIPE_PX = 148;
 const LOCK_DELTA_PX = 10;
-
-function formatHourShort(iso: string | null | undefined): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleTimeString('es-AR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
-}
 
 export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   card,
@@ -110,6 +100,21 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   const notesCount = card.notes_count ?? card.notes?.length ?? 0;
   const swipingRight = offsetX > 0;
   const thresholdReached = Math.abs(offsetX) >= SWIPE_THRESHOLD_PX;
+  const locationMeta = resolveLocationMeta({
+    isHold: false,
+    isFinalizado: false,
+    isReservado: false,
+    isTrabajando: true,
+    currentZone: card.zone_name,
+  });
+  const timestampMeta = resolveCardTimestampMeta({
+    isHold: false,
+    isReservado: false,
+    isTrabajando: true,
+    isFinalizado: false,
+    inicioAt: card.inicio_at,
+    llegadaAt: card.llegada_at,
+  });
 
   return (
     <div className="relative overflow-hidden select-none">
@@ -171,6 +176,26 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           )}
         </div>
 
+        {/* Fila de ubicación actual y estado con títulos WCAG 2.2 AA */}
+        <div className="flex items-center justify-between gap-2 text-[11px] leading-tight">
+          <span className="inline-flex items-center gap-1 min-w-0">
+            <MapPin
+              size={11}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className="text-[#166534] dark:text-emerald-300 shrink-0"
+            />
+            <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#166534] dark:text-emerald-300 shrink-0">
+              {locationMeta.shortLabel}
+            </span>
+            <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+              {card.zone_name || 'Sin Zona'}
+              {card.box_name ? ` · ${card.box_name}` : ''}
+            </span>
+          </span>
+        </div>
+
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span
@@ -183,11 +208,15 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               {estado}
             </span>
 
-            {card.inicio_at && (
-              <span className="text-[11px] font-numeric text-slate-500 dark:text-slate-400">
-                {formatHourShort(card.inicio_at)}
-              </span>
-            )}
+            <CardTimestamp
+              iso={timestampMeta.iso}
+              theme="auto"
+              size="sm"
+              label={timestampMeta.label}
+              labelTone={timestampMeta.tone}
+              icon={timestampMeta.icon}
+              title={timestampMeta.tooltip}
+            />
 
             {notesCount > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-numeric text-slate-600 dark:text-slate-300">
@@ -197,7 +226,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
             )}
           </div>
 
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
             <ChevronsRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
             <span>Deslizar</span>
           </span>

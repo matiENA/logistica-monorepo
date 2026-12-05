@@ -45,21 +45,24 @@ export function useQrZoneBoard(
   const onUnauthorizedRef = useRef(onUnauthorized);
   onUnauthorizedRef.current = onUnauthorized;
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasBoardRef = useRef(false);
 
   const zoneId = user?.zone_id || null;
 
   const refresh = useCallback(
     async (forceInvalidate = false) => {
       if (!zoneId) {
+        hasBoardRef.current = false;
         setBoard(null);
         return;
       }
       if (forceInvalidate) {
         clearQrBoardCache();
       }
-      setLoading((prev) => prev || !board);
+      setLoading((prev) => prev || !hasBoardRef.current);
       try {
         const data = await fetchQrZoneBoard(zoneId);
+        hasBoardRef.current = true;
         setBoard(data);
         setError(null);
       } catch (err) {
@@ -72,7 +75,7 @@ export function useQrZoneBoard(
         setLoading(false);
       }
     },
-    [zoneId, board]
+    [zoneId]
   );
 
   // Use a stable ref for refresh inside socket/visibility listeners to avoid re-subscribing

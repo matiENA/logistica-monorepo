@@ -578,6 +578,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
         salida_origen_zone: h.salida_origen_zone,
         ubicacion_actual_box: h.ubicacion_actual_box,
         ubicacion_actual_zone: h.ubicacion_actual_zone,
+        ubicacion_actual_at: h.ubicacion_actual_at ?? null,
+        ubicacion_actual_estado: h.ubicacion_actual_estado ?? null,
+        ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         ultima_tarea: h.ultima_tarea,
         ultima_tarea_usuario: h.ultima_tarea_usuario,
         ultima_tarea_at: h.ultima_tarea_at,
@@ -1134,6 +1137,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
           proceso_origen_id: item.id,
           created_at: item.created_at || nowIso,
           updated_at: nowIso,
+          salida_previa_at: item.salida_previa_at ?? null,
+          salida_origen_zone: item.salida_origen_zone ?? null,
+          salida_origen_box: item.salida_origen_box ?? null,
+          ubicacion_actual_zone: item.salida_origen_zone ?? null,
+          ubicacion_actual_box: item.salida_origen_box ?? null,
+          ubicacion_actual_at: item.salida_previa_at ?? null,
+          ubicacion_actual_estado: item.salida_previa_at ? 'FINALIZADO' : null,
           en_proceso_activo: false,
           liberado_circuito: Boolean(
             item.salida_previa_at &&
@@ -1207,6 +1217,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 ...h,
                 en_proceso_activo: false,
                 salida_previa_at: nowIso,
+                ubicacion_actual_at: nowIso,
+                ubicacion_actual_estado: 'FINALIZADO',
                 liberado_circuito:
                   wasActive ||
                   Boolean(

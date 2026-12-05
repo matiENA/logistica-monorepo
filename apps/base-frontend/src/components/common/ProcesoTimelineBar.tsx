@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import type { CircuitoTimelineStep, ProcesoTimelineStatus } from '../../types/planeacion';
+
+export type ProcesoTimelineMode = 'compact' | 'expanded';
 
 export interface ProcesoTimelineBarProps {
   steps: CircuitoTimelineStep[];
   theme: 'light' | 'dark';
+  mode?: ProcesoTimelineMode;
   canReorder?: boolean;
   onReorder?: (orderedPreasignadoIds: string[]) => void;
   className?: string;
 }
 
 const TIMELINE_STEP_DRAG_MIME = 'application/x-proceso-timeline-step';
+const MAX_COMPACT_SLOTS = 5;
 
 const STEP_STYLE_BY_THEME: Record<
   'light' | 'dark',
@@ -17,38 +22,63 @@ const STEP_STYLE_BY_THEME: Record<
 > = {
   light: {
     TERMINADO: 'bg-emerald-700 text-white font-bold',
-    EN_CURSO: 'bg-blue-700 text-white font-normal',
-    PREASIGNADO: 'bg-zinc-600 text-white font-normal',
+    INTERRUMPIDO: 'bg-[#DC2626] text-white font-bold',
+    EN_CURSO: 'bg-blue-700 text-white font-semibold',
+    PREASIGNADO: 'bg-zinc-700 text-white font-medium',
   },
   dark: {
-    TERMINADO: 'bg-emerald-800 text-emerald-50 font-bold',
-    EN_CURSO: 'bg-blue-800 text-blue-50 font-normal',
-    PREASIGNADO: 'bg-zinc-700 text-zinc-100 font-normal',
+    TERMINADO: 'bg-emerald-800 text-emerald-50 font-bold ring-1 ring-inset ring-emerald-400/30',
+    INTERRUMPIDO: 'bg-[#991B1B] text-red-50 font-bold ring-1 ring-inset ring-red-400/35',
+    EN_CURSO: 'bg-blue-800 text-blue-50 font-semibold ring-1 ring-inset ring-blue-400/35',
+    PREASIGNADO: 'bg-zinc-700 text-zinc-100 font-medium ring-1 ring-inset ring-white/15',
   },
 };
 
 const STATUS_LABEL: Record<ProcesoTimelineStatus, string> = {
   TERMINADO: 'Terminado',
+  INTERRUMPIDO: 'Interrumpido',
   EN_CURSO: 'En curso',
   PREASIGNADO: 'Preasignado',
 };
 
-function getChevronClipPath(isFirst: boolean): string {
-  // Flecha encastrada derecha (8px) y muesca izquierda (8px) salvo en el primer elemento
-  return isFirst
-    ? 'polygon(0% 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 0% 100%)'
-    : 'polygon(0% 0%, calc(100% - 8px) 0%, 100% 50%, calc(100% - 8px) 100%, 0% 100%, 8px 50%)';
+function buildStepMeta(step: CircuitoTimelineStep, isStepDraggable: boolean) {
+  const interruptedDetails =
+    step.status === 'INTERRUMPIDO'
+      ? [
+          step.cerrado_por_coordinacion ? 'Cerrado por Coordinación' : null,
+          step.box_name ? `Box ${step.box_name}` : null,
+          step.encargado_nombre ? `Resp.: ${step.encargado_nombre}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+
+  const zoneLabel = step.zone_name || 'Zona';
+  const stepTitle = isStepDraggable
+    ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (Arrastrar o ←/→ para reordenar)`
+    : interruptedDetails
+    ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (${interruptedDetails})`
+    : `${zoneLabel} · ${STATUS_LABEL[step.status]}`;
+
+  const ariaLabel = `${zoneLabel} (${STATUS_LABEL[step.status]})${
+    interruptedDetails ? ` · ${interruptedDetails}` : ''
+  }${isStepDraggable ? ' · Reordenable con flechas o arrastrando' : ''}`;
+
+  return { zoneLabel, stepTitle, ariaLabel };
 }
 
 /**
- * Timeline horizontal de procesos en forma de chevrones encastrados (tied bottom):
- * - Verde bold: procesos terminados
- * - Azul regular: proceso en curso
- * - Gris regular: procesos preasignados (reordenables exclusivamente por Coordinación)
+ * Timeline dual de procesos con diseño unificado de badges (sin chevrones poligonales ni Shift+Scroll):
+ * - mode="compact" (Estado 2 · Hover): 1 fila de badges redondeados con índice secuencial y conector ›;
+ *   si supera 5 pasos, condensa los TERMINADO iniciales en un badge resumen `✓ ×N`.
+ * - mode="expanded" (Estado 3 · Fijada): mismos badges en flex-wrap multilínea dentro del mismo ancho
+ *   de card (preserva comparativa multi-card), lectura completa sin hover y reordenamiento directo
+ *   de PREASIGNADO (Drag & Drop + botones flat ←/→ + teclado).
  */
 export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
   steps,
   theme,
+  mode = 'compact',
   canReorder = false,
   onReorder,
   className = '',
@@ -59,19 +89,27 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
   if (!steps || steps.length === 0) return null;
 
   const preasignadoSteps = steps.filter((s) => s.status === 'PREASIGNADO');
+  const preasignadoIds = preasignadoSteps.map((s) => s.proceso_id);
   const canDragPreasignados = canReorder && Boolean(onReorder) && preasignadoSteps.length > 1;
 
   const commitMove = (fromProcesoId: string, toProcesoId: string) => {
     if (!onReorder || fromProcesoId === toProcesoId) return;
-    const ids = preasignadoSteps.map((s) => s.proceso_id);
-    const fromIdx = ids.indexOf(fromProcesoId);
-    const toIdx = ids.indexOf(toProcesoId);
+    const fromIdx = preasignadoIds.indexOf(fromProcesoId);
+    const toIdx = preasignadoIds.indexOf(toProcesoId);
     if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
 
-    const next = [...ids];
+    const next = [...preasignadoIds];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
     onReorder(next);
+  };
+
+  const shiftPreasignado = (procesoId: string, delta: -1 | 1) => {
+    const idx = preasignadoIds.indexOf(procesoId);
+    if (idx === -1) return;
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= preasignadoIds.length) return;
+    commitMove(procesoId, preasignadoIds[targetIdx]);
   };
 
   const handleKeyboardShift = (
@@ -83,119 +121,366 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
 
     e.preventDefault();
     e.stopPropagation();
-
-    const ids = preasignadoSteps.map((s) => s.proceso_id);
-    const idx = ids.indexOf(step.proceso_id);
-    if (idx === -1) return;
-
-    const targetIdx = e.key === 'ArrowLeft' ? idx - 1 : idx + 1;
-    if (targetIdx < 0 || targetIdx >= ids.length) return;
-
-    commitMove(step.proceso_id, ids[targetIdx]);
+    shiftPreasignado(step.proceso_id, e.key === 'ArrowLeft' ? -1 : 1);
   };
 
   const themeMap = STEP_STYLE_BY_THEME[theme];
+  const containerThemeClass =
+    theme === 'light'
+      ? 'border-zinc-300/70 bg-black/[0.03]'
+      : 'border-white/10 bg-black/25';
+  const separatorClass = theme === 'light' ? 'text-zinc-400' : 'text-zinc-500';
+  const indexPillClass =
+    theme === 'light'
+      ? 'bg-black/20 text-white/95'
+      : 'bg-black/30 text-white/95';
+
+  // ============================================================================
+  // MODO EXPANDED (Estado 3 · Fijada): Flex-wrap multilínea con lectura completa
+  // ============================================================================
+  if (mode === 'expanded') {
+
+    return (
+      <div
+        role="list"
+        aria-label="Timeline completo de procesos del circuito"
+        data-timeline-mode="expanded"
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}
+      >
+        <div className="flex flex-wrap items-center gap-y-1.5 gap-x-1 w-full">
+          {steps.map((step, idx) => {
+            const isPreasignado = step.status === 'PREASIGNADO';
+            const isStepDraggable = canDragPreasignados && isPreasignado;
+            const isBeingDragged = draggingId === step.proceso_id;
+            const isDropTarget =
+              dragOverId === step.proceso_id && draggingId !== step.proceso_id;
+            const preIdx = isPreasignado ? preasignadoIds.indexOf(step.proceso_id) : -1;
+            const canMoveLeft = isStepDraggable && preIdx > 0;
+            const canMoveRight =
+              isStepDraggable && preIdx !== -1 && preIdx < preasignadoIds.length - 1;
+            const { zoneLabel, stepTitle, ariaLabel } = buildStepMeta(
+              step,
+              isStepDraggable
+            );
+
+            return (
+              <React.Fragment key={step.proceso_id}>
+                {idx > 0 && (
+                  <ChevronRight
+                    size={11}
+                    strokeWidth={2.25}
+                    aria-hidden="true"
+                    focusable="false"
+                    className={`shrink-0 ${separatorClass}`}
+                  />
+                )}
+                <div
+                  role="listitem"
+                  tabIndex={isStepDraggable ? 0 : undefined}
+                  draggable={isStepDraggable}
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => handleKeyboardShift(e, step)}
+                  onDragStart={(e) => {
+                    if (!isStepDraggable) {
+                      e.preventDefault();
+                      return;
+                    }
+                    e.stopPropagation();
+                    setDraggingId(step.proceso_id);
+                    try {
+                      e.dataTransfer.setData(TIMELINE_STEP_DRAG_MIME, step.proceso_id);
+                      e.dataTransfer.setData('text/plain', step.proceso_id);
+                      e.dataTransfer.effectAllowed = 'move';
+                    } catch {
+                      // ignore dataTransfer restrictions
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    if (!isStepDraggable || !draggingId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== step.proceso_id) {
+                      setDragOverId(step.proceso_id);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    e.stopPropagation();
+                    if (dragOverId === step.proceso_id) {
+                      setDragOverId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (!isStepDraggable) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const droppedId =
+                      e.dataTransfer.getData(TIMELINE_STEP_DRAG_MIME) || draggingId;
+                    setDraggingId(null);
+                    setDragOverId(null);
+                    if (droppedId) {
+                      commitMove(droppedId, step.proceso_id);
+                    }
+                  }}
+                  onDragEnd={(e) => {
+                    e.stopPropagation();
+                    setDraggingId(null);
+                    setDragOverId(null);
+                  }}
+                  title={stepTitle}
+                  aria-label={ariaLabel}
+                  className={`inline-flex items-center gap-1 min-h-[24px] max-w-full rounded-[4px] px-1.5 py-0.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                    themeMap[step.status]
+                  } ${
+                    isStepDraggable
+                      ? 'cursor-grab active:cursor-grabbing hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1'
+                      : 'cursor-default'
+                  } ${isBeingDragged ? 'opacity-45 scale-95' : ''} ${
+                    isDropTarget ? 'ring-2 ring-amber-300 brightness-125' : ''
+                  }`}
+                >
+                  {isStepDraggable && (
+                    <GripVertical
+                      size={11}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="opacity-75 shrink-0 -ml-0.5"
+                    />
+                  )}
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[14px] h-[14px] px-0.5 rounded-[3px] font-mono text-[9px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                    aria-hidden="true"
+                  >
+                    {idx + 1}
+                  </span>
+                  <span className="text-[10.5px] leading-tight whitespace-nowrap">
+                    {zoneLabel}
+                  </span>
+
+                  {isStepDraggable && (
+                    <span className="inline-flex items-center gap-0.5 ml-0.5 pl-1 border-l border-white/25 shrink-0">
+                      <button
+                        type="button"
+                        draggable={false}
+                        disabled={!canMoveLeft}
+                        onDragStart={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          shiftPreasignado(step.proceso_id, -1);
+                        }}
+                        aria-label={`Mover ${zoneLabel} antes en el circuito`}
+                        title="Mover antes"
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-[3px] text-white/90 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                      >
+                        <ChevronLeft
+                          size={12}
+                          strokeWidth={2.25}
+                          aria-hidden="true"
+                          focusable="false"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        draggable={false}
+                        disabled={!canMoveRight}
+                        onDragStart={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          shiftPreasignado(step.proceso_id, 1);
+                        }}
+                        aria-label={`Mover ${zoneLabel} después en el circuito`}
+                        title="Mover después"
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-[3px] text-white/90 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                      >
+                        <ChevronRight
+                          size={12}
+                          strokeWidth={2.25}
+                          aria-hidden="true"
+                          focusable="false"
+                        />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // MODO COMPACT (Estado 2 · Hover): 1 fila sin Shift+Scroll, comprime TERMINADO
+  // ============================================================================
+  let collapsedTerminados: CircuitoTimelineStep[] = [];
+  let visibleCompactSteps = steps;
+
+  if (steps.length > MAX_COMPACT_SLOTS) {
+    let leadingTerminados = 0;
+    while (
+      leadingTerminados < steps.length &&
+      steps[leadingTerminados].status === 'TERMINADO'
+    ) {
+      leadingTerminados++;
+    }
+    const excess = steps.length - (MAX_COMPACT_SLOTS - 1);
+    if (leadingTerminados >= 2 && excess > 0) {
+      const safeCollapseCount = Math.min(
+        leadingTerminados,
+        Math.max(2, excess),
+        steps.length - 1
+      );
+      collapsedTerminados = steps.slice(0, safeCollapseCount);
+      visibleCompactSteps = steps.slice(safeCollapseCount);
+    }
+  }
+
+  const hasCollapsedSummary = collapsedTerminados.length > 0;
+  const collapsedSummaryTitle = hasCollapsedSummary
+    ? `${collapsedTerminados.length} terminados: ${collapsedTerminados
+        .map((s) => s.zone_name || 'Zona')
+        .join(' → ')} (Clic en la card para ver completo)`
+    : '';
+  const collapsedOffset = collapsedTerminados.length;
 
   return (
     <div
       role="list"
       aria-label="Timeline de procesos del circuito"
+      data-timeline-mode="compact"
       onClick={(e) => e.stopPropagation()}
-      className={`flex items-center w-full overflow-x-auto no-scrollbar border-t ${
-        theme === 'light'
-          ? 'border-zinc-300/70 bg-black/[0.03]'
-          : 'border-white/10 bg-black/25'
-      } px-1.5 py-1 rounded-b-[5px] ${className}`}
+      className={`flex items-center w-full overflow-hidden border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}
     >
-      <div className="flex items-center min-w-0 w-full">
-        {steps.map((step, idx) => {
-          const isFirst = idx === 0;
+      <div className="flex items-center gap-1 min-w-0 w-full">
+        {hasCollapsedSummary && (
+          <div
+            role="listitem"
+            title={collapsedSummaryTitle}
+            aria-label={`${collapsedTerminados.length} procesos terminados previos`}
+            className={`inline-flex items-center justify-center gap-0.5 shrink-0 h-[22px] rounded-[4px] px-1.5 select-none cursor-default ${themeMap.TERMINADO}`}
+          >
+            <Check
+              size={10}
+              strokeWidth={2.5}
+              aria-hidden="true"
+              focusable="false"
+              className="shrink-0"
+            />
+            <span className="font-mono text-[10px] leading-none font-bold">
+              ×{collapsedTerminados.length}
+            </span>
+          </div>
+        )}
+
+        {visibleCompactSteps.map((step, idx) => {
+          const showLeadingChevron = hasCollapsedSummary || idx > 0;
+          const realStepNumber = collapsedOffset + idx + 1;
           const isPreasignado = step.status === 'PREASIGNADO';
           const isStepDraggable = canDragPreasignados && isPreasignado;
           const isBeingDragged = draggingId === step.proceso_id;
-          const isDropTarget = dragOverId === step.proceso_id && draggingId !== step.proceso_id;
+          const isDropTarget =
+            dragOverId === step.proceso_id && draggingId !== step.proceso_id;
+          const { zoneLabel, stepTitle, ariaLabel } = buildStepMeta(
+            step,
+            isStepDraggable
+          );
 
           return (
-            <div
-              key={step.proceso_id}
-              role="listitem"
-              tabIndex={isStepDraggable ? 0 : undefined}
-              draggable={isStepDraggable}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => handleKeyboardShift(e, step)}
-              onDragStart={(e) => {
-                if (!isStepDraggable) {
+            <React.Fragment key={step.proceso_id}>
+              {showLeadingChevron && (
+                <ChevronRight
+                  size={10}
+                  strokeWidth={2.25}
+                  aria-hidden="true"
+                  focusable="false"
+                  className={`shrink-0 ${separatorClass}`}
+                />
+              )}
+              <div
+                role="listitem"
+                tabIndex={isStepDraggable ? 0 : undefined}
+                draggable={isStepDraggable}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => handleKeyboardShift(e, step)}
+                onDragStart={(e) => {
+                  if (!isStepDraggable) {
+                    e.preventDefault();
+                    return;
+                  }
+                  e.stopPropagation();
+                  setDraggingId(step.proceso_id);
+                  try {
+                    e.dataTransfer.setData(TIMELINE_STEP_DRAG_MIME, step.proceso_id);
+                    e.dataTransfer.setData('text/plain', step.proceso_id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  } catch {
+                    // ignore dataTransfer restrictions
+                  }
+                }}
+                onDragOver={(e) => {
+                  if (!isStepDraggable || !draggingId) return;
                   e.preventDefault();
-                  return;
-                }
-                e.stopPropagation();
-                setDraggingId(step.proceso_id);
-                try {
-                  e.dataTransfer.setData(TIMELINE_STEP_DRAG_MIME, step.proceso_id);
-                  e.dataTransfer.setData('text/plain', step.proceso_id);
-                  e.dataTransfer.effectAllowed = 'move';
-                } catch {
-                  // ignore dataTransfer restrictions
-                }
-              }}
-              onDragOver={(e) => {
-                if (!isStepDraggable || !draggingId) return;
-                e.preventDefault();
-                e.stopPropagation();
-                e.dataTransfer.dropEffect = 'move';
-                if (dragOverId !== step.proceso_id) {
-                  setDragOverId(step.proceso_id);
-                }
-              }}
-              onDragLeave={(e) => {
-                e.stopPropagation();
-                if (dragOverId === step.proceso_id) {
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverId !== step.proceso_id) {
+                    setDragOverId(step.proceso_id);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  e.stopPropagation();
+                  if (dragOverId === step.proceso_id) {
+                    setDragOverId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!isStepDraggable) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const droppedId =
+                    e.dataTransfer.getData(TIMELINE_STEP_DRAG_MIME) || draggingId;
+                  setDraggingId(null);
                   setDragOverId(null);
-                }
-              }}
-              onDrop={(e) => {
-                if (!isStepDraggable) return;
-                e.preventDefault();
-                e.stopPropagation();
-                const droppedId =
-                  e.dataTransfer.getData(TIMELINE_STEP_DRAG_MIME) || draggingId;
-                setDraggingId(null);
-                setDragOverId(null);
-                if (droppedId) {
-                  commitMove(droppedId, step.proceso_id);
-                }
-              }}
-              onDragEnd={(e) => {
-                e.stopPropagation();
-                setDraggingId(null);
-                setDragOverId(null);
-              }}
-              style={{
-                clipPath: getChevronClipPath(isFirst),
-                zIndex: steps.length - idx,
-              }}
-              title={
-                isStepDraggable
-                  ? `${step.zone_name || 'Zona'} · ${STATUS_LABEL[step.status]} (Arrastrar o ←/→ para reordenar)`
-                  : `${step.zone_name || 'Zona'} · ${STATUS_LABEL[step.status]}`
-              }
-              aria-label={`${step.zone_name || 'Zona'} (${STATUS_LABEL[step.status]})${
-                isStepDraggable ? ' · Reordenable con flechas o arrastrando' : ''
-              }`}
-              className={`relative flex-1 min-w-[46px] h-[22px] flex items-center justify-center select-none transition-[opacity,transform,filter] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                isFirst ? 'pl-2 pr-3 rounded-l-[3px]' : 'pl-3.5 pr-3 -ml-[5px]'
-              } ${themeMap[step.status]} ${
-                isStepDraggable
-                  ? 'cursor-grab active:cursor-grabbing hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400'
-                  : 'cursor-default'
-              } ${isBeingDragged ? 'opacity-45 scale-95' : ''} ${
-                isDropTarget ? 'ring-2 ring-white/90 brightness-125' : ''
-              }`}
-            >
-              <span className="text-[10px] leading-none tracking-tight truncate">
-                {step.zone_name || 'Zona'}
-              </span>
-            </div>
+                  if (droppedId) {
+                    commitMove(droppedId, step.proceso_id);
+                  }
+                }}
+                onDragEnd={(e) => {
+                  e.stopPropagation();
+                  setDraggingId(null);
+                  setDragOverId(null);
+                }}
+                title={stepTitle}
+                aria-label={ariaLabel}
+                className={`inline-flex items-center justify-center gap-1 flex-1 min-w-0 h-[22px] rounded-[4px] px-1.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                  themeMap[step.status]
+                } ${
+                  isStepDraggable
+                    ? 'cursor-grab active:cursor-grabbing hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1'
+                    : 'cursor-default'
+                } ${isBeingDragged ? 'opacity-45 scale-95' : ''} ${
+                  isDropTarget ? 'ring-2 ring-amber-300 brightness-125' : ''
+                }`}
+              >
+                <span
+                  className={`inline-flex items-center justify-center min-w-[13px] h-[13px] px-0.5 rounded-[3px] font-mono text-[8.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                  aria-hidden="true"
+                >
+                  {realStepNumber}
+                </span>
+                <span className="text-[10px] leading-none tracking-tight truncate">
+                  {zoneLabel}
+                </span>
+              </div>
+            </React.Fragment>
           );
         })}
       </div>

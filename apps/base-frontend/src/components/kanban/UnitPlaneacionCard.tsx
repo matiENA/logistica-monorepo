@@ -7,7 +7,12 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
 import {
+  CardInterventionBadge,
+  type InterventionBadgeAccent,
+} from '../common/CardInterventionBadge';
+import {
   resolveCardGeneralStatus,
+  resolveCardTimestampMeta,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -304,7 +309,56 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     originZone: lastZone,
   });
 
+  const timestampMeta = resolveCardTimestampMeta({
+    isHold: isPreasignadoHold,
+    isReservado,
+    isTrabajando,
+    isFinalizado,
+    isInterrumpido: Boolean(card.ubicacion_interrumpida),
+    enProcesoActivo: card.en_proceso_activo,
+    liberadoCircuito: isFreedPreasignado,
+    inicioAt: card.inicio_at,
+    llegadaAt: card.llegada_at,
+    salidaAt: card.salida_at,
+    salidaPreviaAt: card.salida_previa_at,
+    ubicacionActualAt: card.ubicacion_actual_at,
+    ubicacionActualEstado: card.ubicacion_actual_estado,
+    createdAt: card.created_at,
+  });
+
   const isEntregaEnCamino = isPreasignadoHold && Boolean(card.entrega_en_camino);
+
+  const hasPriorOrOtherIntervention =
+    isPreasignadoHold &&
+    (isUnfinalizedPreasignado || Boolean(lastZone || card.salida_previa_at));
+  const interventionAccent: InterventionBadgeAccent = isUnfinalizedPreasignado
+    ? 'amber'
+    : isEntregaEnCamino
+    ? 'sky'
+    : card.ubicacion_interrumpida
+    ? 'danger'
+    : isFreedPreasignado
+    ? 'emerald'
+    : 'neutral';
+
+  const hasReservadoPriorIntervention =
+    isReservado &&
+    Boolean(
+      card.salida_origen_zone &&
+        card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
+        card.salida_previa_at
+    );
+  const reservadoPriorTimestampMeta = hasReservadoPriorIntervention
+    ? resolveCardTimestampMeta({
+        isHold: true,
+        isReservado: false,
+        isTrabajando: false,
+        isFinalizado: false,
+        enProcesoActivo: false,
+        liberadoCircuito: true,
+        salidaPreviaAt: card.salida_previa_at,
+      })
+    : null;
 
   const statusDotClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
@@ -354,10 +408,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       : locationMeta.mode === 'ACTUAL_LOCAL'
       ? isReservado
         ? 'text-[#1E40AF]'
-        : 'text-[#065F46]'
+        : 'text-[#166534]'
       : isFreedPreasignado
-      ? 'text-[#065F46]'
-      : 'text-zinc-600';
+      ? 'text-[#166534]'
+      : 'text-[#475569]';
 
   const renderLocationIcon = () => {
     if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
@@ -802,22 +856,33 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         >
           {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-            <div className="flex items-center gap-1 min-w-0">
-              {renderLocationIcon()}
+            {hasPriorOrOtherIntervention ? (
               <span
-                className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
-              >
-                {locationMeta.shortLabel}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[118px] truncate ${statusPillClass}`}
+                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[140px] truncate ${statusPillClass}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                 <span className="truncate">{generalStatus.expandedLabel}</span>
               </span>
+            ) : (
+              <div className="flex items-center gap-1 min-w-0">
+                {renderLocationIcon()}
+                <span
+                  className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
+                >
+                  {locationMeta.shortLabel}
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1 shrink-0">
+              {!hasPriorOrOtherIntervention && (
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[118px] truncate ${statusPillClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                  <span className="truncate">{generalStatus.expandedLabel}</span>
+                </span>
+              )}
 
               {isPinned && (
                 <span
@@ -859,34 +924,65 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             </div>
           </div>
 
-          {/* Fila 2: ZONA + BOX en dos bloques flex lado a lado (sin separador |) */}
-          <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
-            <span
-              className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
-            >
-              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
-              <span className="font-extrabold truncate text-zinc-950">
-                {lastZone || (isPreasignadoHold ? 'Sin Zona' : card.zone_name || 'Sin Zona')}
-              </span>
-            </span>
-            <span
-              className={`inline-flex items-baseline gap-1 shrink-0 ${toneTheme.zoneBoxPrefixText}`}
-            >
-              <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX</span>
-              <span className="font-extrabold font-mono truncate text-zinc-950">
-                {isReservado ? 'Sin Box' : lastBox || 'Sin Box'}
-              </span>
-            </span>
-          </div>
-
-          {/* Fila 3: Solo hora y fecha sin container */}
-          <div className="flex items-baseline min-w-0">
-            <CardTimestamp
-              iso={card.salida_at || card.inicio_at || card.llegada_at || card.ultima_tarea_at}
+          {hasPriorOrOtherIntervention ? (
+            <CardInterventionBadge
               theme="light"
-              size="sm"
+              accent={interventionAccent}
+              locationLabel={locationMeta.shortLabel}
+              locationKind={isUnfinalizedPreasignado ? 'other_zone' : 'last_intervention'}
+              zoneName={lastZone || 'Sin Zona'}
+              boxName={lastBox || 'Sin Box'}
+              timestampMeta={timestampMeta}
             />
-          </div>
+          ) : (
+            <>
+              {/* Fila 2: ZONA + BOX en dos bloques flex lado a lado (sin separador |) */}
+              <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
+                <span
+                  className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
+                >
+                  <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
+                  <span className="font-extrabold truncate text-zinc-950">
+                    {lastZone || (isPreasignadoHold ? 'Sin Zona' : card.zone_name || 'Sin Zona')}
+                  </span>
+                </span>
+                <span
+                  className={`inline-flex items-baseline gap-1 shrink-0 ${toneTheme.zoneBoxPrefixText}`}
+                >
+                  <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                  <span className="font-extrabold font-mono truncate text-zinc-950">
+                    {isReservado ? 'Sin Box' : lastBox || 'Sin Box'}
+                  </span>
+                </span>
+              </div>
+
+              {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
+              <div className="flex items-baseline min-w-0">
+                <CardTimestamp
+                  iso={timestampMeta.iso}
+                  theme="light"
+                  size="sm"
+                  label={timestampMeta.label}
+                  labelTone={timestampMeta.tone}
+                  icon={timestampMeta.icon}
+                  title={timestampMeta.tooltip}
+                />
+              </div>
+
+              {hasReservadoPriorIntervention && reservadoPriorTimestampMeta && (
+                <CardInterventionBadge
+                  theme="light"
+                  accent="emerald"
+                  locationLabel="ÚLT. INTERVENCIÓN"
+                  locationKind="last_intervention"
+                  zoneName={card.salida_origen_zone || 'Zona previa'}
+                  boxName={card.salida_origen_box}
+                  timestampMeta={reservadoPriorTimestampMeta}
+                  className="mt-0.5"
+                />
+              )}
+            </>
+          )}
 
           {extraRightSlot}
         </div>
@@ -979,6 +1075,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             <ProcesoTimelineBar
               steps={timelineSteps}
               theme="light"
+              mode={cardState === 'pinned' ? 'expanded' : 'compact'}
               canReorder={Boolean(onReorderTimeline && card.circuito_id)}
               onReorder={(orderedIds) => {
                 if (card.circuito_id) {

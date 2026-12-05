@@ -1,11 +1,25 @@
-import type { EstadoBox } from '../types/planeacion';
+import type { EstadoBox, UbicacionActualEstado } from '../types/planeacion';
 
-export type LocationMode = 'ACTUAL_LOCAL' | 'ACTIVA_OTRA_ZONA' | 'ULTIMA_UBICACION';
+export type LocationMode =
+  | 'ACTUAL_LOCAL'
+  | 'ACTIVA_OTRA_ZONA'
+  | 'ULTIMA_UBICACION'
+  | 'SIN_UBICACION';
 
 export interface LocationMeta {
   mode: LocationMode;
   label: string;
   shortLabel: string;
+}
+
+export type CardTimestampTone = 'success' | 'primary' | 'warning' | 'danger' | 'neutral';
+
+export interface CardTimestampMeta {
+  iso: string | null;
+  label: string;
+  tooltip: string;
+  tone: CardTimestampTone;
+  icon: 'clock' | 'check';
 }
 
 export type CardGeneralStatus =
@@ -16,6 +30,7 @@ export type CardGeneralStatus =
   | 'TRABAJANDO_ADENTRO'
   | 'TRABAJANDO_AFUERA'
   | 'FINALIZADO'
+  | 'INTERRUMPIDO'
   | 'SIN_ASIGNACION';
 
 export interface CardGeneralStatusMeta {
@@ -25,6 +40,7 @@ export interface CardGeneralStatusMeta {
 }
 
 export function resolveLocationMeta(params: {
+  isSinAsignacion?: boolean;
   isHold: boolean;
   isFinalizado: boolean;
   isReservado: boolean;
@@ -33,6 +49,23 @@ export function resolveLocationMeta(params: {
   originZone?: string | null;
   currentZone?: string | null;
 }): LocationMeta {
+  const hasOriginZone = Boolean(params.originZone?.trim());
+
+  if (params.isSinAsignacion) {
+    if (hasOriginZone) {
+      return {
+        mode: 'ULTIMA_UBICACION',
+        label: 'ÚLTIMA UBICACIÓN',
+        shortLabel: 'ÚLT. UBICACIÓN',
+      };
+    }
+    return {
+      mode: 'SIN_UBICACION',
+      label: 'EN PLANTA',
+      shortLabel: 'EN PLANTA',
+    };
+  }
+
   if (params.isFinalizado) {
     return {
       mode: 'ULTIMA_UBICACION',
@@ -55,10 +88,18 @@ export function resolveLocationMeta(params: {
       };
     }
 
+    if (hasOriginZone) {
+      return {
+        mode: 'ULTIMA_UBICACION',
+        label: 'ÚLTIMA UBICACIÓN',
+        shortLabel: 'ÚLT. UBICACIÓN',
+      };
+    }
+
     return {
-      mode: 'ULTIMA_UBICACION',
-      label: 'ÚLTIMA UBICACIÓN',
-      shortLabel: 'ÚLT. UBICACIÓN',
+      mode: 'SIN_UBICACION',
+      label: 'SIN UBICACIÓN',
+      shortLabel: 'SIN UBICACIÓN',
     };
   }
 
@@ -77,8 +118,183 @@ export function resolveLocationMeta(params: {
   };
 }
 
+/**
+ * Fuente única de verdad para el TZ operativo y su título correspondiente al estado de la card
+ * en los 3 links (/coordinacion, /taller, /qr). Nunca recurre a timestamps de comentarios.
+ *
+ * Reglas aprobadas:
+ * - Trabajando: cuándo empezó (`inicioAt`).
+ * - Preasignado activo en otra zona: cuándo empezó/llegó en esa ubicación (`ubicacionActualAt`).
+ * - En espera con última ubicación (PREASIGNADO / SIN_ASIGNACION): TZ de finalizado de la última tarea
+ *   (`salidaPreviaAt` / `ubicacionActualAt`) hasta que se confirme la transferencia/recepción en zona.
+ * - Reservado (ya recibido en zona, `llegadaAt`): desde cuándo está en la zona actual (`llegadaAt`).
+ * - Finalizó / Terminado: horario de terminado (`salidaAt`).
+ */
+export function resolveCardTimestampMeta(params: {
+  isSinAsignacion?: boolean;
+  isInterrumpido?: boolean;
+  isHold: boolean;
+  isReservado: boolean;
+  isTrabajando: boolean;
+  isFinalizado: boolean;
+  enProcesoActivo?: boolean;
+  liberadoCircuito?: boolean;
+  inicioAt?: string | null;
+  llegadaAt?: string | null;
+  salidaAt?: string | null;
+  salidaPreviaAt?: string | null;
+  ubicacionActualAt?: string | null;
+  ubicacionActualEstado?: UbicacionActualEstado | null;
+  createdAt?: string | null;
+  fallbackTimestamp?: string | null;
+}): CardTimestampMeta {
+  if (params.isFinalizado) {
+    return {
+      iso: params.salidaAt || null,
+      label: 'TERMINADO',
+      tooltip: 'Horario de terminado en zona',
+      tone: 'neutral',
+      icon: 'check',
+    };
+  }
+
+  if (params.isTrabajando) {
+    return {
+      iso: params.inicioAt || params.llegadaAt || null,
+      label: 'INICIO',
+      tooltip: 'Horario de inicio de trabajo en box',
+      tone: 'success',
+      icon: 'clock',
+    };
+  }
+
+  if (params.isReservado) {
+    return {
+      iso: params.llegadaAt || null,
+      label: 'EN ZONA',
+      tooltip: 'En zona desde (esperando ingreso a box)',
+      tone: 'primary',
+      icon: 'clock',
+    };
+  }
+
+  if (params.isHold) {
+    if (params.enProcesoActivo) {
+      const activeIso =
+        params.ubicacionActualAt || params.salidaPreviaAt || params.createdAt || null;
+      const isOtherZoneWaiting = params.ubicacionActualEstado === 'RESERVADO';
+      return {
+        iso: activeIso,
+        label: isOtherZoneWaiting ? 'EN ZONA' : 'INICIO',
+        tooltip: isOtherZoneWaiting
+          ? 'En espera en otra zona desde'
+          : 'Trabajando en otra zona desde',
+        tone: 'warning',
+        icon: 'clock',
+      };
+    }
+
+    const prevFinishIso = params.salidaPreviaAt || params.ubicacionActualAt || null;
+    if (prevFinishIso) {
+      const wasInterrupted =
+        Boolean(params.isInterrumpido) || params.ubicacionActualEstado === 'INTERRUMPIDO';
+      return {
+        iso: prevFinishIso,
+        label: wasInterrupted ? 'INTERRUMPIDO' : 'FINALIZÓ',
+        tooltip: wasInterrupted
+          ? 'Horario de interrupción en última ubicación'
+          : 'Horario de terminado de la última tarea',
+        tone: wasInterrupted ? 'danger' : params.liberadoCircuito ? 'success' : 'neutral',
+        icon: 'check',
+      };
+    }
+
+    return {
+      iso: params.createdAt || params.fallbackTimestamp || null,
+      label: 'PREASIGNADO',
+      tooltip: 'Horario de preasignación en zona',
+      tone: 'neutral',
+      icon: 'clock',
+    };
+  }
+
+  if (params.isSinAsignacion) {
+    const prevIso = params.ubicacionActualAt || params.salidaPreviaAt || null;
+    if (prevIso) {
+      return {
+        iso: prevIso,
+        label: params.isInterrumpido ? 'INTERRUMPIDO' : 'FINALIZÓ',
+        tooltip: params.isInterrumpido
+          ? 'Horario de interrupción en última ubicación'
+          : 'Horario de terminado en última ubicación',
+        tone: params.isInterrumpido ? 'danger' : 'neutral',
+        icon: 'check',
+      };
+    }
+    return {
+      iso: params.fallbackTimestamp || params.createdAt || null,
+      label: 'INGRESO',
+      tooltip: 'Horario de ingreso a planta',
+      tone: 'success',
+      icon: 'clock',
+    };
+  }
+
+  return {
+    iso:
+      params.salidaAt ||
+      params.inicioAt ||
+      params.llegadaAt ||
+      params.salidaPreviaAt ||
+      params.createdAt ||
+      params.fallbackTimestamp ||
+      null,
+    label: 'ACTUAL',
+    tooltip: 'Horario operativo actual',
+    tone: 'neutral',
+    icon: 'clock',
+  };
+}
+
+/**
+ * Tokens de color WCAG 2.2 AA (>= 4.5:1) para títulos de hora y zona (/ui-design-system).
+ */
+export function getCardMetaTitleColorClass(
+  tone: CardTimestampTone,
+  theme: 'light' | 'dark'
+): string {
+  if (theme === 'dark') {
+    switch (tone) {
+      case 'success':
+        return 'text-emerald-300';
+      case 'primary':
+        return 'text-blue-300';
+      case 'warning':
+        return 'text-amber-200';
+      case 'danger':
+        return 'text-red-300';
+      default:
+        return 'text-slate-300';
+    }
+  }
+
+  switch (tone) {
+    case 'success':
+      return 'text-[#166534]';
+    case 'primary':
+      return 'text-[#1E40AF]';
+    case 'warning':
+      return 'text-[#78350F]';
+    case 'danger':
+      return 'text-[#B91C1C]';
+    default:
+      return 'text-[#475569]';
+  }
+}
+
 export function resolveCardGeneralStatus(params: {
   isSinAsignacion?: boolean;
+  isInterrumpido?: boolean;
   isHold: boolean;
   isReservado: boolean;
   isTrabajando: boolean;
@@ -93,6 +309,13 @@ export function resolveCardGeneralStatus(params: {
   originZone?: string | null;
 }): CardGeneralStatusMeta {
   if (params.isSinAsignacion) {
+    if (params.isInterrumpido) {
+      return {
+        status: 'INTERRUMPIDO',
+        compactLabel: 'INTERRUMP.',
+        expandedLabel: 'INTERRUMPIDO',
+      };
+    }
     return {
       status: 'SIN_ASIGNACION',
       compactLabel: 'SIN ASIGNAR',

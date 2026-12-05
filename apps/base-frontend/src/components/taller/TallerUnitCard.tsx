@@ -19,6 +19,10 @@ import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
 import {
+  CardInterventionBadge,
+  type InterventionBadgeAccent,
+} from '../common/CardInterventionBadge';
+import {
   agregarNotaProceso,
   fetchProcesoNotas,
   getSavedTallerUser,
@@ -28,9 +32,11 @@ import type {
   EstadoBox,
   ProcesoNota,
   SiguienteDestinoStep,
+  UbicacionActualEstado,
 } from '../../types/planeacion';
 import {
   resolveCardGeneralStatus,
+  resolveCardTimestampMeta,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -73,6 +79,9 @@ export interface TallerCardItem {
   salida_origen_zone?: string | null;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  ubicacion_actual_at?: string | null;
+  ubicacion_actual_estado?: UbicacionActualEstado | null;
+  ubicacion_interrumpida?: boolean;
   ultima_tarea?: string | null;
   ultima_tarea_usuario?: string | null;
   ultima_tarea_at?: string | null;
@@ -574,14 +583,14 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
   const locationHeaderClass =
     locationMeta.mode === 'ACTIVA_OTRA_ZONA'
-      ? 'text-amber-300'
+      ? 'text-amber-200'
       : locationMeta.mode === 'ACTUAL_LOCAL'
       ? isReservadoCol
         ? 'text-blue-300'
         : 'text-emerald-300'
       : isHoldFreed
-      ? 'text-emerald-200'
-      : 'text-zinc-400';
+      ? 'text-emerald-300'
+      : 'text-slate-300';
 
   const statusDotDarkClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
@@ -643,14 +652,52 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     );
   };
 
-  const stageTz =
-    item.col === 'HOLD'
-      ? item.salida_previa_at || item.ultima_tarea_at || item.created_at
-      : item.col === 'LLEGADA'
-      ? item.llegada_at
-      : item.col === 'SALIDA'
-      ? item.salida_at
-      : item.inicio_at;
+  const timestampMeta = resolveCardTimestampMeta({
+    isHold: isHoldCol,
+    isReservado: isReservadoCol,
+    isTrabajando: isZoneMatrixCard,
+    isFinalizado: isFinalizadoCol,
+    isInterrumpido: Boolean(item.ubicacion_interrumpida),
+    enProcesoActivo: item.en_proceso_activo,
+    liberadoCircuito: isHoldFreed,
+    inicioAt: item.inicio_at,
+    llegadaAt: item.llegada_at,
+    salidaAt: item.salida_at,
+    salidaPreviaAt: item.salida_previa_at,
+    ubicacionActualAt: item.ubicacion_actual_at,
+    ubicacionActualEstado: item.ubicacion_actual_estado,
+    createdAt: item.created_at,
+  });
+
+  const hasHoldInterventionBadge =
+    isHoldCol && (isHoldYellow || Boolean(originOrCurrentZone || item.salida_previa_at));
+  const holdInterventionAccent: InterventionBadgeAccent = isHoldYellow
+    ? 'amber'
+    : isEntregaEnCamino
+    ? 'sky'
+    : item.ubicacion_interrumpida
+    ? 'danger'
+    : isHoldFreed
+    ? 'emerald'
+    : 'neutral';
+
+  const hasReservadoPriorIntervention =
+    isReservadoCol &&
+    Boolean(
+      originOrCurrentZone &&
+        originOrCurrentZone.toLowerCase() !== (item.zone_name || '').toLowerCase()
+    );
+  const reservadoPriorTimestampMeta = hasReservadoPriorIntervention
+    ? resolveCardTimestampMeta({
+        isHold: true,
+        isReservado: false,
+        isTrabajando: false,
+        isFinalizado: false,
+        enProcesoActivo: false,
+        liberadoCircuito: true,
+        salidaPreviaAt: item.salida_previa_at,
+      })
+    : null;
 
   const showBoxBadge = !compact && item.col !== 'INICIO' && Boolean(item.box_name);
   const hasEncargadoBadge = Boolean(
@@ -1079,17 +1126,28 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             >
               {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
               <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
-                  {renderLocationIcon(10)}
-                  <span className="truncate">{locationMeta.shortLabel}</span>
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
+                {hasHoldInterventionBadge ? (
                   <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${statusCompactDarkTextClass}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
                     <span className="truncate">{generalStatus.expandedLabel}</span>
                   </span>
+                ) : (
+                  <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
+                    {renderLocationIcon(10)}
+                    <span className="truncate">{locationMeta.shortLabel}</span>
+                  </span>
+                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {!hasHoldInterventionBadge && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                      <span className="truncate">{generalStatus.expandedLabel}</span>
+                    </span>
+                  )}
                   {isExpanded && (
                     <span
                       title="Card fijada · Clic para desfijar"
@@ -1102,22 +1160,44 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               </div>
 
-              {/* Fila 2: ZONA + BOX en dos bloques flex */}
-              <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
-                <span className="inline-flex items-baseline gap-1 min-w-0">
-                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>ZONA</span>
-                  <span className="font-extrabold text-white truncate" title={displayLocationZone}>{displayLocationZone}</span>
-                </span>
-                <span className="inline-flex items-baseline gap-1 shrink-0">
-                  <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>BOX</span>
-                  <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>{displayLocationBox}</span>
-                </span>
-              </div>
+              {hasHoldInterventionBadge ? (
+                <CardInterventionBadge
+                  theme="dark"
+                  accent={holdInterventionAccent}
+                  locationLabel={locationMeta.shortLabel}
+                  locationKind={isHoldYellow ? 'other_zone' : 'last_intervention'}
+                  zoneName={displayLocationZone}
+                  boxName={displayLocationBox}
+                  timestampMeta={timestampMeta}
+                />
+              ) : (
+                <>
+                  {/* Fila 2: ZONA + BOX en dos bloques flex */}
+                  <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
+                    <span className="inline-flex items-baseline gap-1 min-w-0">
+                      <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>ZONA</span>
+                      <span className="font-extrabold text-white truncate" title={displayLocationZone}>{displayLocationZone}</span>
+                    </span>
+                    <span className="inline-flex items-baseline gap-1 shrink-0">
+                      <span className={`text-[9.5px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>BOX</span>
+                      <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>{displayLocationBox}</span>
+                    </span>
+                  </div>
 
-              {/* Fila 3: Solo hora y fecha sin container */}
-              <div className="flex items-baseline min-w-0">
-                <CardTimestamp iso={stageTz} theme="dark" size="sm" />
-              </div>
+                  {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
+                  <div className="flex items-baseline min-w-0">
+                    <CardTimestamp
+                      iso={timestampMeta.iso}
+                      theme="dark"
+                      size="sm"
+                      label={timestampMeta.label}
+                      labelTone={timestampMeta.tone}
+                      icon={timestampMeta.icon}
+                      title={timestampMeta.tooltip}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -1201,7 +1281,12 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="overflow-hidden min-h-0">
-              <ProcesoTimelineBar steps={timelineSteps} theme="dark" canReorder={false} />
+              <ProcesoTimelineBar
+                steps={timelineSteps}
+                theme="dark"
+                mode={isExpanded ? 'expanded' : 'compact'}
+                canReorder={false}
+              />
             </div>
           </div>
         )}
@@ -1404,13 +1489,16 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             </span>
           </div>
 
-          {/* Fila 3: Solo hora y fecha sin container */}
+          {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
           <div className="flex items-baseline min-w-0">
             <CardTimestamp
-              iso={stageTz}
+              iso={timestampMeta.iso}
               theme="dark"
               size="sm"
-              title={item.inicio_at ? `Inicio: ${item.inicio_at}` : undefined}
+              label={timestampMeta.label}
+              labelTone={timestampMeta.tone}
+              icon={timestampMeta.icon}
+              title={timestampMeta.tooltip}
             />
           </div>
         </div>
@@ -1428,17 +1516,18 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         >
           <div className="overflow-hidden min-h-0">
             <div className="flex flex-col gap-0.5">
-              {isReservadoCol &&
-                originOrCurrentZone &&
-                originOrCurrentZone.toLowerCase() !== (item.zone_name || '').toLowerCase() && (
-                  <span className="text-[10px] font-mono text-zinc-400 flex items-center gap-1 mt-1.5">
-                    <History size={9} strokeWidth={2} aria-hidden="true" className="text-zinc-500 shrink-0" />
-                    <span>
-                      Desde: {originOrCurrentZone}
-                      {originOrCurrentBox ? ` · ${originOrCurrentBox}` : ''}
-                    </span>
-                  </span>
-                )}
+              {hasReservadoPriorIntervention && reservadoPriorTimestampMeta && (
+                <CardInterventionBadge
+                  theme="dark"
+                  accent="emerald"
+                  locationLabel="ÚLT. INTERVENCIÓN"
+                  locationKind="last_intervention"
+                  zoneName={originOrCurrentZone || 'Zona previa'}
+                  boxName={originOrCurrentBox}
+                  timestampMeta={reservadoPriorTimestampMeta}
+                  className="mt-1.5"
+                />
+              )}
               {isFinalizadoCol && (
                 <div className="mt-2 pt-2 border-t border-white/10 flex items-center justify-between gap-2.5">
                   <div className="flex-1 min-w-0 space-y-1">
@@ -1626,7 +1715,12 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           >
             <div className="overflow-hidden min-h-0">
               {timelineSteps && timelineSteps.length > 0 && (
-                <ProcesoTimelineBar steps={timelineSteps} theme="dark" canReorder={false} />
+                <ProcesoTimelineBar
+                  steps={timelineSteps}
+                  theme="dark"
+                  mode={isExpanded ? 'expanded' : 'compact'}
+                  canReorder={false}
+                />
               )}
             </div>
           </div>

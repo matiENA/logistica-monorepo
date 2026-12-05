@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { usePlaneacionKanban, type CatalogUnitItem } from '../hooks/usePlaneacionKanban';
 import { useDragAutoScroll, useIsCardDragging } from '../hooks/useDragAutoScroll';
 import { AutoScrollColumn } from '../components/common/AutoScrollColumn';
+import { UnitLicensePlate } from '../components/common/UnitLicensePlate';
 import { UnitPlaneacionCard } from '../components/kanban/UnitPlaneacionCard';
 import { NewIngresoModal, type OriginRect } from '../components/kanban/NewIngresoModal';
 import {
@@ -23,6 +24,7 @@ import {
 import { FlyingCardTransition } from '../components/kanban/FlyingCardTransition';
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { CoordinacionConfirmTerminarModal } from '../components/kanban/CoordinacionConfirmTerminarModal';
+import { CoordinacionConfirmUndoModal } from '../components/kanban/CoordinacionConfirmUndoModal';
 import {
   COORDINACION_AUTH_STORAGE_KEY,
   PlaneacionApiError,
@@ -345,27 +347,36 @@ export const PlaneacionKanbanPage: React.FC = () => {
     [optimisticSyncCircuitoNotes, refresh]
   );
 
-  const handleUndoCard = useCallback(
-    async (card: PlaneacionCard) => {
-      if (card.salida_at) return;
-      const isHold = Boolean(card.hold_id || card.etapa_ciclo === 'PLANIFICADO_HOLD');
-      const targetId = card.hold_id || card.proceso_id;
-      if (!targetId || targetId.startsWith('temp_')) return;
+  const [pendingUndoCard, setPendingUndoCard] = useState<PlaneacionCard | null>(null);
 
-      const previousSnapshot = optimisticUndoCard(targetId, isHold);
-      try {
-        await actualizarProceso(targetId, { action: 'DESHACER' });
-      } catch (err) {
-        rollbackBoard(previousSnapshot);
-        if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-          forceAuthLogout(err.message);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : 'No se pudo deshacer la card');
+  const handleUndoCard = useCallback((card: PlaneacionCard) => {
+    if (card.salida_at) return;
+    const targetId = card.hold_id || card.proceso_id;
+    if (!targetId || targetId.startsWith('temp_')) return;
+    setPendingUndoCard(card);
+  }, []);
+
+  const handleConfirmUndoCard = useCallback(async () => {
+    const card = pendingUndoCard;
+    if (!card) return;
+    setPendingUndoCard(null);
+    if (card.salida_at) return;
+    const isHold = Boolean(card.hold_id || card.etapa_ciclo === 'PLANIFICADO_HOLD');
+    const targetId = card.hold_id || card.proceso_id;
+    if (!targetId || targetId.startsWith('temp_')) return;
+
+    const previousSnapshot = optimisticUndoCard(targetId, isHold);
+    try {
+      await actualizarProceso(targetId, { action: 'DESHACER' });
+    } catch (err) {
+      rollbackBoard(previousSnapshot);
+      if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
+        forceAuthLogout(err.message);
+        return;
       }
-    },
-    [optimisticUndoCard, rollbackBoard, forceAuthLogout]
-  );
+      toast.error(err instanceof Error ? err.message : 'No se pudo deshacer la card');
+    }
+  }, [pendingUndoCard, optimisticUndoCard, rollbackBoard, forceAuthLogout]);
 
   const executeAltaCircuito = useCallback(
     async (
@@ -1244,11 +1255,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   }
                 }}
                 onDrop={handleDropOnEgreso}
-                className={`h-full flex flex-col min-h-0 shrink-0 px-2.5 pt-2 pb-2 rounded-xl ui-stroke-dashed transition-[width,background-color,border-color,transform] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[width,background-color,border-color,transform] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                   isDragOverEgreso
-                    ? 'w-[220px] border-rose-500 bg-rose-50/80 text-rose-950 scale-[1.01]'
+                    ? 'w-[232px] border-rose-500 bg-rose-50/80 text-rose-950 scale-[1.01]'
                     : circuitosTerminados.length > 0
-                    ? 'w-[196px] border-zinc-400/75 bg-zinc-200/35 text-zinc-700'
+                    ? 'w-[220px] border-zinc-400/75 bg-zinc-200/35 text-zinc-700'
                     : 'w-[160px] border-zinc-400/75 bg-zinc-200/30 text-zinc-700'
                 }`}
               >
@@ -1288,6 +1299,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           [circ.tractor_plate, circ.semi_plate].filter(Boolean).join(' / ') ||
                           circ.n_ute ||
                           'Unidad';
+                        const showTractorPlate =
+                          Boolean(circ.tractor_plate) ||
+                          (circ.modalidad_tracking === 'SOLO_TRACTOR' && !circ.semi_plate);
+                        const showSemiPlate =
+                          Boolean(circ.semi_plate) ||
+                          (circ.modalidad_tracking === 'SOLO_SEMI' && !circ.tractor_plate);
+                        const hasAnyPlate = showTractorPlate || showSemiPlate;
                         const egresoLabel = new Date(circ.egreso_at).toLocaleString('es-AR', {
                           day: '2-digit',
                           month: '2-digit',
@@ -1299,50 +1317,59 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           <article
                             key={circ.circuito_id}
                             aria-label={`Circuito terminado ${primaryPlate}`}
-                            className="rounded-lg border border-zinc-300/90 bg-white/85 px-2.5 py-2 text-left select-none shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                            className="rounded-lg border border-zinc-300/90 bg-white/90 px-2.5 py-2 text-left select-none shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                           >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="font-mono text-[11px] font-black text-zinc-900 truncate">
-                                {primaryPlate}
-                              </span>
-                              <CheckCircle2
-                                size={13}
-                                strokeWidth={2}
-                                aria-hidden="true"
-                                className="text-emerald-700 shrink-0"
-                              />
-                            </div>
-                            {(circ.tractor_n || circ.semi_n) && (
-                              <div className="mt-1 flex flex-wrap items-center gap-1">
-                                {circ.tractor_n && (
-                                  <span
-                                    title={`N° Tractor: ${circ.tractor_n}`}
-                                    className="px-1.5 py-[1px] rounded bg-[#DCDCDC] text-zinc-950 font-slashed-zero text-[10px] font-semibold tracking-[0.04em] leading-tight"
-                                  >
-                                    {circ.tractor_n}
-                                  </span>
+                            <div className="flex items-stretch justify-between gap-2 min-w-0">
+                              <div className="flex flex-col justify-center gap-1 shrink-0">
+                                {showTractorPlate && (
+                                  <UnitLicensePlate
+                                    plate={circ.tractor_plate}
+                                    label="Tractor"
+                                    size="xs"
+                                    numberValue={circ.tractor_n}
+                                  />
                                 )}
-                                {circ.semi_n && (
-                                  <span
-                                    title={`N° Semi: ${circ.semi_n}`}
-                                    className="px-1.5 py-[1px] rounded bg-[#DCDCDC] text-zinc-950 font-slashed-zero text-[10px] font-semibold tracking-[0.04em] leading-tight"
-                                  >
-                                    {circ.semi_n}
+                                {showSemiPlate && (
+                                  <UnitLicensePlate
+                                    plate={circ.semi_plate}
+                                    label="Semi"
+                                    size="xs"
+                                    numberValue={circ.semi_n}
+                                  />
+                                )}
+                                {!hasAnyPlate && (
+                                  <span className="font-mono text-[11px] font-black text-zinc-900">
+                                    UTE {circ.n_ute || 'S/N'}
                                   </span>
                                 )}
                               </div>
-                            )}
-                            <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-mono text-zinc-500">
-                              <span className="truncate">
-                                {circ.n_ute ? `UTE ${circ.n_ute}` : circ.es_desunido ? 'Desunido' : 'Egresado'}
-                              </span>
-                              <span className="tabular-nums shrink-0">{egresoLabel}</span>
-                            </div>
-                            {circ.baja_coord_nombre && (
-                              <div className="mt-0.5 text-[10px] font-mono text-zinc-400 truncate">
-                                {circ.baja_coord_nombre}
+
+                              <div className="flex-1 min-w-0 flex flex-col justify-between items-end text-right py-0.5">
+                                <CheckCircle2
+                                  size={14}
+                                  strokeWidth={2}
+                                  aria-hidden="true"
+                                  className="text-emerald-700 shrink-0"
+                                />
+                                <div className="w-full min-w-0 flex flex-col gap-0.5 text-[10px] font-mono leading-tight">
+                                  <span className="truncate font-semibold text-zinc-700">
+                                    {circ.n_ute
+                                      ? `UTE ${circ.n_ute}`
+                                      : circ.es_desunido
+                                      ? 'Desunido'
+                                      : 'Egresado'}
+                                  </span>
+                                  <span className="tabular-nums text-zinc-600">
+                                    {egresoLabel}
+                                  </span>
+                                  {circ.baja_coord_nombre && (
+                                    <span className="truncate text-zinc-600">
+                                      {circ.baja_coord_nombre}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                            )}
+                            </div>
                           </article>
                         );
                       })}
@@ -1374,6 +1401,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
         availableUnits={availableCatalogUnits}
         onClose={() => setIsNewIngresoOpen(false)}
         onSelectUnit={handleSelectPlateUnit}
+      />
+
+      {/* Pop-up minimalista de confirmación para eliminar/deshacer card */}
+      <CoordinacionConfirmUndoModal
+        open={Boolean(pendingUndoCard)}
+        onCancel={() => setPendingUndoCard(null)}
+        onConfirm={handleConfirmUndoCard}
       />
 
       {/* Pop-up de confirmación de usuario antes de cerrar el circuito en TERMINADOS */}

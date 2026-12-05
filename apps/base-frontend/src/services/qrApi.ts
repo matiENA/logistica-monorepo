@@ -203,6 +203,7 @@ function clearTallerSessionStorage(): void {
     // ignore
   }
   deleteDeviceCookie(TALLER_TOKEN_STORAGE_KEY);
+  deleteDeviceCookie(TALLER_AUTH_STORAGE_KEY);
 }
 
 function saveTallerUser(user: EncargadoZonaSession): void {
@@ -236,10 +237,6 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   const token = getSavedTallerToken();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
-  }
-  const cachedUser = getCachedEncargadoZonaUser();
-  if (cachedUser?.id) {
-    headers['x-taller-user-id'] = cachedUser.id;
   }
   return headers;
 }
@@ -276,9 +273,7 @@ export async function verifyEncargadoZonaSession(): Promise<{
   user?: EncargadoZonaSession;
   error?: string;
 }> {
-  const cached = getCachedEncargadoZonaUser();
-  const qs = cached?.id ? `?user_id=${encodeURIComponent(cached.id)}` : '';
-  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify${qs}`, {
+  const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify`, {
     method: 'GET',
     headers: buildAuthHeaders(),
   });
@@ -673,7 +668,7 @@ export async function fetchQrZoneBoard(zoneId: string): Promise<QrZoneBoardData>
   }
 
   const res = await fetchWithTimeout(
-    `${API_BASE}/api/planeacion/board?includeCatalog=0&zoneId=${encodeURIComponent(cleanZoneId)}`,
+    `${API_BASE}/api/planeacion/board?includeCatalog=0&includeTimelines=0&zoneId=${encodeURIComponent(cleanZoneId)}`,
     {
       method: 'GET',
       headers,

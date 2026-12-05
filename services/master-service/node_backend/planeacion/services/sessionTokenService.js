@@ -19,9 +19,19 @@ const COOKIE_NAMES = {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function getSigningKey() {
     const rawSecret = process.env.SESSION_SECRET ||
+        process.env.SYSTEM_AUTH_SECRET ||
         process.env.JWT_SECRET ||
-        process.env.DATABASE_URL ||
-        'base-planeacion-local-dev-secret-v1';
+        (process.env.NODE_ENV === 'production' ? process.env.DATABASE_URL : '') ||
+        '';
+    if (!rawSecret) {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error('Falta SESSION_SECRET o SYSTEM_AUTH_SECRET en variables de entorno de producción.');
+        }
+        return node_crypto_1.default
+            .createHash('sha256')
+            .update('base_session_v1:base-planeacion-local-dev-secret-v1')
+            .digest();
+    }
     return node_crypto_1.default.createHash('sha256').update(`base_session_v1:${rawSecret}`).digest();
 }
 function toBase64Url(input) {

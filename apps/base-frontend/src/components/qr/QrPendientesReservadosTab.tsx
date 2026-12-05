@@ -1,19 +1,14 @@
 import React, { useState } from 'react';
-import { Clock, MoreHorizontal, QrCode, Send } from 'lucide-react';
+import { Clock, MapPin, MoreHorizontal, QrCode, Send } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
+import { CardInterventionBadge } from '../common/CardInterventionBadge';
+import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 function formatHandoverTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleTimeString('es-AR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return '';
-  }
+  const parts = splitHourAndDate(iso);
+  return parts ? parts.hour : '';
 }
 
 interface QrPendientesReservadosTabProps {
@@ -88,6 +83,20 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             const draftEstado = getDraftEstado(card.proceso_id);
             const hasTractor = Boolean(card.tractor_plate);
             const hasSemi = Boolean(card.semi_plate);
+            const locMeta = resolveLocationMeta({
+              isHold: false,
+              isFinalizado: false,
+              isReservado: true,
+              isTrabajando: false,
+              currentZone: card.zone_name,
+            });
+            const tzMeta = resolveCardTimestampMeta({
+              isHold: false,
+              isReservado: true,
+              isTrabajando: false,
+              isFinalizado: false,
+              llegadaAt: card.llegada_at,
+            });
 
             return (
               <article
@@ -105,7 +114,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   ___
                 </button>
 
-                <div className="flex-1 min-w-0 space-y-2.5">
+                <div className="flex-1 min-w-0 space-y-2">
                   <div className="flex flex-wrap items-end gap-2">
                     {hasTractor && (
                       <UnitLicensePlate
@@ -124,6 +133,56 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
                   </div>
+
+                  {/* Título de zona actual + hora en zona (WCAG 2.2 AA) */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      <MapPin
+                        size={11}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        focusable="false"
+                        className="text-[#1E40AF] dark:text-blue-300 shrink-0"
+                      />
+                      <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#1E40AF] dark:text-blue-300 shrink-0">
+                        {locMeta.shortLabel}
+                      </span>
+                      <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                        {card.zone_name || 'Sin Zona'}
+                      </span>
+                    </span>
+                    <CardTimestamp
+                      iso={tzMeta.iso}
+                      theme="auto"
+                      size="xs"
+                      label={tzMeta.label}
+                      labelTone={tzMeta.tone}
+                      icon={tzMeta.icon}
+                      title={tzMeta.tooltip}
+                    />
+                  </div>
+
+                  {/* Badge con accent color si llegó desde otra zona con última intervención */}
+                  {card.salida_origen_zone &&
+                    card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
+                    card.salida_previa_at && (
+                      <CardInterventionBadge
+                        theme="auto"
+                        accent="emerald"
+                        density="compact"
+                        locationLabel="ÚLT. INTERVENCIÓN"
+                        locationKind="last_intervention"
+                        zoneName={card.salida_origen_zone}
+                        boxName={card.salida_origen_box}
+                        timestampMeta={{
+                          iso: card.salida_previa_at,
+                          label: 'FINALIZÓ',
+                          tone: 'success',
+                          icon: 'check',
+                          tooltip: `Finalizó intervención previa en ${card.salida_origen_zone}`,
+                        }}
+                      />
+                    )}
 
                   {/* Toggle Pill inline Adentro | Afuera + botón de opciones */}
                   <div className="flex items-center justify-between gap-2">
@@ -187,6 +246,43 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             const hasTractor = Boolean(hold.tractor_plate);
             const hasSemi = Boolean(hold.semi_plate);
             const isEnCamino = Boolean(hold.entrega_en_camino);
+            const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
+            const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
+            const isEnOtraZona = Boolean(hold.en_proceso_activo);
+            const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
+            const locMeta = resolveLocationMeta({
+              isHold: true,
+              isFinalizado: false,
+              isReservado: false,
+              isTrabajando: false,
+              enProcesoActivo: isEnOtraZona,
+              originZone,
+              currentZone: hold.zone_name,
+            });
+            const tzMeta = resolveCardTimestampMeta({
+              isHold: true,
+              isReservado: false,
+              isTrabajando: false,
+              isFinalizado: false,
+              isInterrumpido: Boolean(hold.ubicacion_interrumpida),
+              enProcesoActivo: isEnOtraZona,
+              liberadoCircuito: isFreed,
+              salidaPreviaAt: hold.salida_previa_at,
+              ubicacionActualAt: hold.ubicacion_actual_at,
+              ubicacionActualEstado: hold.ubicacion_actual_estado,
+              createdAt: hold.created_at,
+            });
+            const hasPriorOrOtherBoxInfo =
+              isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
+            const interventionAccent = isEnOtraZona
+              ? 'amber'
+              : isEnCamino
+              ? 'sky'
+              : hold.ubicacion_interrumpida
+              ? 'danger'
+              : isFreed
+              ? 'emerald'
+              : 'neutral';
 
             return (
               <article
@@ -213,7 +309,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 <button
                   type="button"
                   onClick={() => onOpenPendienteActions(hold)}
-                  className="flex-1 min-w-0 text-left space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 rounded-xl p-0.5"
+                  className="flex-1 min-w-0 text-left space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 rounded-xl p-0.5"
                 >
                   <div className="flex flex-wrap items-end gap-2">
                     {hasTractor && (
@@ -233,6 +329,37 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
                   </div>
+
+                  {/* Badge con accent color si está en otra zona o conserva última intervención */}
+                  {hasPriorOrOtherBoxInfo ? (
+                    <CardInterventionBadge
+                      theme="auto"
+                      accent={interventionAccent}
+                      density="comfortable"
+                      locationLabel={locMeta.shortLabel}
+                      locationKind={
+                        locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
+                      }
+                      zoneName={originZone || hold.zone_name || 'Sin Zona'}
+                      boxName={originBox}
+                      timestampMeta={tzMeta}
+                    />
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
+                      <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300">
+                        {locMeta.shortLabel}
+                      </span>
+                      <CardTimestamp
+                        iso={tzMeta.iso}
+                        theme="auto"
+                        size="xs"
+                        label={tzMeta.label}
+                        labelTone={tzMeta.tone}
+                        icon={tzMeta.icon}
+                        title={tzMeta.tooltip}
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-2">
                     {isEnCamino ? (

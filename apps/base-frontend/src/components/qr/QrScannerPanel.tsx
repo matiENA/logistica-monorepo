@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
-  Image as ImageIcon,
   Keyboard,
   Loader2,
   RefreshCw,
@@ -9,7 +8,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  decodeQrFromImageFile,
   extractDominioTractorFromQr,
   normalizeDominio,
   startQrCameraScanner,
@@ -32,12 +30,10 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [manualInput, setManualInput] = useState('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scannerRef = useRef<QrCameraScannerController | null>(null);
 
   const stopCamera = useCallback(() => {
@@ -85,7 +81,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       setCameraError(
         err instanceof Error
           ? err.message
-          : 'No se pudo iniciar la cámara. Usá "Foto" o ingreso manual.'
+          : 'No se pudo iniciar la cámara. Usá el ingreso manual.'
       );
     }
   }, [handleRawDecoded, stopCamera]);
@@ -119,32 +115,6 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
     };
   }, [active, mode, bootCamera, stopCamera]);
 
-  const handlePhotoCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    stopCamera();
-    setPhotoBusy(true);
-    setScanError(null);
-    try {
-      const raw = await decodeQrFromImageFile(file);
-      if (!raw) {
-        const msg = 'No se detectó ningún código QR en la foto. Intentá acercarte y enfocar.';
-        setScanError(msg);
-        toast.error(msg);
-        return;
-      }
-      handleRawDecoded(raw);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error leyendo la foto.';
-      setScanError(msg);
-      toast.error(msg);
-    } finally {
-      setPhotoBusy(false);
-    }
-  };
-
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const norm = normalizeDominio(manualInput);
@@ -161,15 +131,6 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handlePhotoCapture}
-        className="hidden"
-      />
-
       {/* Toggle superior Cámara / Manual (wireframe top bar · 48px táctil · 16px) */}
       <div
         role="tablist"
@@ -243,7 +204,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               </div>
             )}
 
-            {!cameraActive && !cameraError && !photoBusy && (
+            {!cameraActive && !cameraError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-100 dark:bg-[#11161F]">
                 <Loader2
                   className="w-7 h-7 animate-spin text-emerald-700 dark:text-emerald-400 mb-2.5"
@@ -256,18 +217,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               </div>
             )}
 
-            {photoBusy && (
-              <div className="absolute inset-0 bg-slate-900/85 flex flex-col items-center justify-center p-6 text-center">
-                <Loader2
-                  className="w-7 h-7 animate-spin text-emerald-400 mb-2.5"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <p className="text-sm text-white">Leyendo QR de la foto...</p>
-              </div>
-            )}
-
-            {cameraError && !photoBusy && (
+            {cameraError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center gap-3 bg-slate-50 dark:bg-[#11161F]">
                 <Camera className="w-8 h-8 text-amber-600 dark:text-amber-400" strokeWidth={2} aria-hidden="true" />
                 <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
@@ -286,21 +236,6 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
           </div>
 
           <p className="text-center text-sm text-slate-600 dark:text-slate-300">{helperText}</p>
-
-          {/* Fallback nativo Foto (48px · 16px · box-model border) */}
-          <button
-            type="button"
-            disabled={photoBusy}
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full h-12 px-4 rounded-xl bg-white dark:bg-[#11161F] hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
-          >
-            <ImageIcon
-              className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0"
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            <span>Foto con cámara nativa</span>
-          </button>
         </>
       ) : (
         <form

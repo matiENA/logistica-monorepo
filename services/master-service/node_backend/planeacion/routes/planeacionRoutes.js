@@ -7,24 +7,13 @@ const hotRamBaseService_js_1 = require("../services/hotRamBaseService.js");
 const sessionTokenService_js_1 = require("../services/sessionTokenService.js");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function extractActorContext(req) {
-    const tallerId = req.headers['x-taller-user-id']
-        ? String(req.headers['x-taller-user-id']).trim()
-        : '';
-    const coordId = req.headers['x-coordinacion-user-id']
-        ? String(req.headers['x-coordinacion-user-id']).trim()
-        : '';
-    const genericId = req.headers['x-user-id'] ? String(req.headers['x-user-id']).trim() : '';
-    const rawOrigen = req.headers['x-origen'] ? String(req.headers['x-origen']).trim().toLowerCase() : '';
-    if (coordId || tallerId || genericId) {
-        const origen = rawOrigen === 'coordinacion' || (Boolean(coordId) && !tallerId) ? 'coordinacion' : 'taller';
-        const candidateId = origen === 'coordinacion' ? coordId || genericId : tallerId || genericId;
-        const actorUsuarioId = UUID_REGEX.test(candidateId) ? candidateId : null;
-        return { actorUsuarioId, origen };
-    }
+    // Identidad estrictamente derivada del token HMAC firmado (Bearer o Cookie HttpOnly).
+    // Jamás confiar en headers planos sin firma (x-taller-user-id / x-coordinacion-user-id).
     const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req);
     if (tokenSession) {
         return { actorUsuarioId: tokenSession.sub, origen: tokenSession.rol };
     }
+    const rawOrigen = req.headers['x-origen'] ? String(req.headers['x-origen']).trim().toLowerCase() : '';
     return {
         actorUsuarioId: null,
         origen: rawOrigen === 'coordinacion' ? 'coordinacion' : 'taller',
@@ -32,41 +21,28 @@ function extractActorContext(req) {
 }
 /**
  * Jerarquía de permisos estricta (/db-render-arch):
- * Únicamente usuarios autenticados en base.user_coordinacion pueden ver/editar /coordinacion,
+ * Únicamente usuarios con sesión HMAC firmada válida de base.user_coordinacion pueden ver/editar /coordinacion,
  * gestionar circuitos (Alta/Baja/Desunión) o eliminar registros (PREASIGNADO / notas).
- * Los usuarios de taller (base.usuarios_taller) tienen acceso denegado.
+ * Los usuarios de taller (base.usuarios_taller) tienen acceso denegado (403).
  */
 async function requireCoordinacionAuth(req, res, actionLabel = 'ejecutar esta operación') {
-    const headerCoordId = req.headers['x-coordinacion-user-id']
-        ? String(req.headers['x-coordinacion-user-id']).trim()
-        : '';
-    const tallerId = req.headers['x-taller-user-id']
-        ? String(req.headers['x-taller-user-id']).trim()
-        : '';
-    const rawOrigen = req.headers['x-origen'] ? String(req.headers['x-origen']).trim().toLowerCase() : '';
-    if (rawOrigen === 'taller' || (tallerId && !headerCoordId)) {
-        res.status(403).json({
-            success: false,
-            error: `Permiso denegado: usuarios_taller no tienen permiso para ${actionLabel}.`,
-        });
-        return null;
-    }
     const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'coordinacion');
-    const coordId = headerCoordId || tokenSession?.sub || '';
-    if (!coordId) {
+    if (!tokenSession) {
+        const tallerSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'taller');
+        if (tallerSession) {
+            res.status(403).json({
+                success: false,
+                error: `Permiso denegado: usuarios_taller no tienen permiso para ${actionLabel}.`,
+            });
+            return null;
+        }
         res.status(401).json({
             success: false,
-            error: `Autenticación requerida: se requiere sesión activa de Coordinación (base.user_coordinacion) para ${actionLabel}.`,
+            error: `Autenticación requerida: se requiere sesión activa firmada de Coordinación (base.user_coordinacion) para ${actionLabel}.`,
         });
         return null;
     }
-    if (!UUID_REGEX.test(coordId)) {
-        res.status(403).json({
-            success: false,
-            error: `Permiso denegado: identificador de Coordinación inválido para ${actionLabel}.`,
-        });
-        return null;
-    }
+    const coordId = tokenSession.sub;
     const authorized = await hotRamBaseService_js_1.hotRamBaseService.isCoordinacionUserAuthorized(coordId);
     if (!authorized) {
         res.status(403).json({
@@ -78,72 +54,45 @@ async function requireCoordinacionAuth(req, res, actionLabel = 'ejecutar esta op
     return coordId;
 }
 async function requireTallerOrCoordinacionAuth(req, res, actionLabel = 'acceder a este recurso') {
-    const headerCoordId = req.headers['x-coordinacion-user-id']
-        ? String(req.headers['x-coordinacion-user-id']).trim()
-        : '';
-    const headerTallerId = req.headers['x-taller-user-id']
-        ? String(req.headers['x-taller-user-id']).trim()
-        : '';
-    const rawOrigen = req.headers['x-origen'] ? String(req.headers['x-origen']).trim().toLowerCase() : '';
     const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req);
-    const coordId = headerCoordId || (tokenSession?.rol === 'coordinacion' ? tokenSession.sub : '');
-    const tallerId = headerTallerId || (tokenSession?.rol === 'taller' ? tokenSession.sub : '');
-    if (rawOrigen === 'coordinacion' || (coordId && !tallerId)) {
+    if (!tokenSession) {
+        res.status(401).json({
+            success: false,
+            error: `Autenticación requerida para ${actionLabel}.`,
+        });
+        return null;
+    }
+    if (tokenSession.rol === 'coordinacion') {
         const verifiedCoordId = await requireCoordinacionAuth(req, res, actionLabel);
         if (!verifiedCoordId)
             return null;
         return { role: 'coordinacion', userId: verifiedCoordId };
     }
-    if (tallerId) {
-        if (!UUID_REGEX.test(tallerId)) {
-            res.status(403).json({
-                success: false,
-                error: `Permiso denegado: identificador de taller inválido para ${actionLabel}.`,
-            });
-            return null;
-        }
-        const authorized = await hotRamBaseService_js_1.hotRamBaseService.isTallerUserAuthorized(tallerId);
-        if (!authorized) {
-            res.status(403).json({
-                success: false,
-                error: 'Permiso denegado: el usuario no pertenece a la tabla autorizada base.usuarios_taller.',
-            });
-            return null;
-        }
-        return { role: 'taller', userId: tallerId };
+    const authorized = await hotRamBaseService_js_1.hotRamBaseService.isTallerUserAuthorized(tokenSession.sub);
+    if (!authorized) {
+        res.status(403).json({
+            success: false,
+            error: 'Permiso denegado: el usuario no pertenece a la tabla autorizada base.usuarios_taller.',
+        });
+        return null;
     }
-    res.status(401).json({
-        success: false,
-        error: `Autenticación requerida para ${actionLabel}.`,
-    });
-    return null;
+    return { role: 'taller', userId: tokenSession.sub };
 }
 /**
  * Jerarquía estricta para ingreso QR (/qr):
- * Únicamente usuarios autenticados en base.usuarios_taller con rol='encargado_zona'.
+ * Únicamente usuarios con sesión HMAC válida en base.usuarios_taller con rol='encargado_zona'.
  * Operarios y usuarios no autenticados tienen acceso denegado (403 / 401).
  */
 async function requireEncargadoZonaAuth(req, res, actionLabel = 'ejecutar esta operación QR') {
-    const headerTallerId = req.headers['x-taller-user-id']
-        ? String(req.headers['x-taller-user-id']).trim()
-        : '';
     const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'taller');
-    const tallerId = headerTallerId || tokenSession?.sub || '';
-    if (!tallerId) {
+    if (!tokenSession) {
         res.status(401).json({
             success: false,
             error: `Autenticación requerida: iniciá sesión como Encargado de Zona para ${actionLabel}.`,
         });
         return null;
     }
-    if (!UUID_REGEX.test(tallerId)) {
-        res.status(403).json({
-            success: false,
-            error: `Permiso denegado: identificador de sesión inválido para ${actionLabel}.`,
-        });
-        return null;
-    }
-    const check = await hotRamBaseService_js_1.hotRamBaseService.isEncargadoZonaAuthorized(tallerId);
+    const check = await hotRamBaseService_js_1.hotRamBaseService.isEncargadoZonaAuthorized(tokenSession.sub);
     if (!check.authorized) {
         res.status(403).json({
             success: false,
@@ -154,7 +103,7 @@ async function requireEncargadoZonaAuth(req, res, actionLabel = 'ejecutar esta o
         return null;
     }
     return {
-        userId: tallerId,
+        userId: tokenSession.sub,
         nombre_usuario: check.nombre_usuario,
         zone_id: check.zone_id,
         zone_name: check.zone_name,
@@ -166,33 +115,24 @@ async function requireEncargadoZonaAuth(req, res, actionLabel = 'ejecutar esta o
  * Operarios y anónimos son rechazados (403 / 401).
  */
 async function requireCoordinacionOrEncargadoZonaAuth(req, res, actionLabel = 'dar de alta un circuito') {
-    const headerCoordId = req.headers['x-coordinacion-user-id']
-        ? String(req.headers['x-coordinacion-user-id']).trim()
-        : '';
-    const headerTallerId = req.headers['x-taller-user-id']
-        ? String(req.headers['x-taller-user-id']).trim()
-        : '';
-    const rawOrigen = req.headers['x-origen'] ? String(req.headers['x-origen']).trim().toLowerCase() : '';
     const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req);
-    const coordId = headerCoordId || (tokenSession?.rol === 'coordinacion' ? tokenSession.sub : '');
-    const tallerId = headerTallerId || (tokenSession?.rol === 'taller' ? tokenSession.sub : '');
-    if (rawOrigen === 'coordinacion' || (coordId && !tallerId)) {
+    if (!tokenSession) {
+        res.status(401).json({
+            success: false,
+            error: `Autenticación requerida: se requiere sesión de Coordinación o Encargado de Zona para ${actionLabel}.`,
+        });
+        return null;
+    }
+    if (tokenSession.rol === 'coordinacion') {
         const verifiedCoordId = await requireCoordinacionAuth(req, res, actionLabel);
         if (!verifiedCoordId)
             return null;
         return { role: 'coordinacion', userId: verifiedCoordId };
     }
-    if (tallerId) {
-        const verifiedEnc = await requireEncargadoZonaAuth(req, res, actionLabel);
-        if (!verifiedEnc)
-            return null;
-        return { role: 'encargado_zona', userId: verifiedEnc.userId };
-    }
-    res.status(401).json({
-        success: false,
-        error: `Autenticación requerida: se requiere sesión de Coordinación o Encargado de Zona para ${actionLabel}.`,
-    });
-    return null;
+    const verifiedEnc = await requireEncargadoZonaAuth(req, res, actionLabel);
+    if (!verifiedEnc)
+        return null;
+    return { role: 'encargado_zona', userId: verifiedEnc.userId };
 }
 function formatZodError(err, fallback = 'Datos de entrada inválidos.') {
     const flat = err.flatten();
@@ -417,10 +357,10 @@ function createPlaneacionRouter(io) {
         (0, sessionTokenService_js_1.clearPersistentSessionCookie)(res, req, 'taller');
         res.json({ success: true });
     });
-    // Verificación de acceso a /taller delimitada estrictamente por base.usuarios_taller (C1 Hot RAM + Token/Cookie)
+    // Verificación de acceso a /taller delimitada estrictamente por base.usuarios_taller (Token HMAC / Cookie)
     router.get('/auth/verify', async (req, res) => {
         const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'taller');
-        const userId = String(tokenSession?.sub || req.headers['x-taller-user-id'] || req.query.user_id || '').trim();
+        const userId = tokenSession?.sub || '';
         if (!userId) {
             res.status(401).json({
                 success: false,
@@ -505,10 +445,10 @@ function createPlaneacionRouter(io) {
         (0, sessionTokenService_js_1.clearPersistentSessionCookie)(res, req, 'coordinacion');
         res.json({ success: true });
     });
-    // Verificación de acceso a Coordinación delimitada por base.user_coordinacion (C1 Hot RAM + Token/Cookie)
+    // Verificación de acceso a Coordinación delimitada por base.user_coordinacion (Token HMAC / Cookie)
     router.get('/auth/coordinacion/verify', async (req, res) => {
         const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'coordinacion');
-        const userId = String(tokenSession?.sub || req.headers['x-coordinacion-user-id'] || req.query.user_id || '').trim();
+        const userId = tokenSession?.sub || '';
         if (!userId) {
             res.status(401).json({
                 success: false,
@@ -552,6 +492,7 @@ function createPlaneacionRouter(io) {
     router.get('/board', async (req, res) => {
         try {
             const includeCatalog = req.query.includeCatalog !== '0';
+            const includeTimelines = req.query.includeTimelines !== '0';
             if (includeCatalog) {
                 if (!(await requireCoordinacionAuth(req, res, 'ver el tablero de coordinación')))
                     return;
@@ -566,11 +507,13 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v6-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v6"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v7-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v7"`
                 : sectorZoneId
-                    ? `${snapshot.etag.slice(0, -1)}-taller-v7-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v7"`;
+                    ? includeTimelines
+                        ? `${snapshot.etag.slice(0, -1)}-taller-v8-${sectorZoneId}"`
+                        : `${snapshot.etag.slice(0, -1)}-qr-v8-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v8"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -579,12 +522,12 @@ function createPlaneacionRouter(io) {
             res.setHeader('ETag', effectiveEtag);
             res.setHeader('Cache-Control', 'no-cache');
             if (!includeCatalog && sectorZoneId) {
-                const lite = hotRamBaseService_js_1.hotRamBaseService.buildLiteTallerBoardPayload(snapshot, sectorZoneId);
+                const lite = hotRamBaseService_js_1.hotRamBaseService.buildLiteTallerBoardPayload(snapshot, sectorZoneId, includeTimelines);
                 res.json({
                     success: true,
                     activos: lite.activos,
                     holds: lite.holds,
-                    circuitos_timelines: lite.circuitos_timelines,
+                    ...(includeTimelines ? { circuitos_timelines: lite.circuitos_timelines } : {}),
                     taller_zone_map: lite.taller_zone_map,
                     zonas_destino: lite.zonas_destino,
                     updatedAt: snapshot.updatedAt,
@@ -1136,10 +1079,19 @@ function createPlaneacionRouter(io) {
                 actorUsuarioId,
                 origen,
             });
-            const updatedProcesoId = updated?.proceso_id || procesoId;
+            const updatedRecord = (updated || {});
+            const updatedProcesoId = updatedRecord.proceso_id || procesoId;
             io.emit('planeacion_board_updated', {
                 action: parsed.data.action || 'UPDATED',
                 procesoId: updatedProcesoId,
+                ...(parsed.data.action === 'DESHACER'
+                    ? {
+                        circuitoId: updatedRecord.circuito_id || null,
+                        anuladoOrigen: updatedRecord.anulado_origen || null,
+                        cerradoPorCoordinacion: Boolean(updatedRecord.cerrado_por_coordinacion),
+                        hadPhysicalPresence: Boolean(updatedRecord.had_physical_presence),
+                    }
+                    : {}),
                 updatedAt: Date.now(),
             });
             if (parsed.data.action === 'FINALIZAR') {
@@ -1237,24 +1189,9 @@ function createPlaneacionRouter(io) {
             return;
         }
         try {
-            const isCoordinacion = auth.role === 'coordinacion' ||
-                req.headers['x-origen'] === 'coordinacion' ||
-                parsed.data.location === 'Coordinación' ||
-                (!parsed.data.usuarioId && !parsed.data.usuario_id && !req.headers['x-taller-user-id']);
-            let usuarioId = null;
-            let location = isCoordinacion ? 'Coordinación' : (parsed.data.location || null);
-            if (!isCoordinacion) {
-                usuarioId =
-                    parsed.data.usuarioId ||
-                        parsed.data.usuario_id ||
-                        (req.headers['x-taller-user-id'] ? String(req.headers['x-taller-user-id']).trim() : null) ||
-                        (req.headers['x-user-id'] ? String(req.headers['x-user-id']).trim() : null);
-                const usuarioNombre = parsed.data.usuario ||
-                    (req.headers['x-usuario-nombre'] ? String(req.headers['x-usuario-nombre']).trim() : null);
-                if (!usuarioId && usuarioNombre) {
-                    usuarioId = hotRamBaseService_js_1.hotRamBaseService.resolveUserIdByName(usuarioNombre);
-                }
-            }
+            const isCoordinacion = auth.role === 'coordinacion';
+            const usuarioId = isCoordinacion ? null : auth.userId;
+            const location = isCoordinacion ? 'Coordinación' : (parsed.data.location || null);
             const result = await hotRamBaseService_js_1.hotRamBaseService.agregarNota(procesoId, usuarioId, parsed.data.texto, location);
             io.emit('planeacion_board_updated', {
                 action: 'NOTA_AGREGADA',
@@ -1270,7 +1207,8 @@ function createPlaneacionRouter(io) {
     });
     // Chat de Notas: Editar mensaje por noteId
     router.patch('/procesos/:id/notas/:noteId', async (req, res) => {
-        if (!(await requireTallerOrCoordinacionAuth(req, res, 'editar nota')))
+        const auth = await requireTallerOrCoordinacionAuth(req, res, 'editar nota');
+        if (!auth)
             return;
         const procesoId = String(req.params.id || '').trim();
         const noteId = String(req.params.noteId || '').trim();
@@ -1288,16 +1226,7 @@ function createPlaneacionRouter(io) {
             return;
         }
         try {
-            let usuarioId = parsed.data.usuarioId ||
-                parsed.data.usuario_id ||
-                (req.headers['x-coordinacion-user-id'] ? String(req.headers['x-coordinacion-user-id']).trim() : null) ||
-                (req.headers['x-taller-user-id'] ? String(req.headers['x-taller-user-id']).trim() : null) ||
-                (req.headers['x-user-id'] ? String(req.headers['x-user-id']).trim() : null);
-            const usuarioNombre = parsed.data.usuario ||
-                (req.headers['x-usuario-nombre'] ? String(req.headers['x-usuario-nombre']).trim() : null);
-            if (!usuarioId && usuarioNombre) {
-                usuarioId = hotRamBaseService_js_1.hotRamBaseService.resolveUserIdByName(usuarioNombre);
-            }
+            const usuarioId = auth.userId;
             const result = await hotRamBaseService_js_1.hotRamBaseService.editarNota(procesoId, noteId, usuarioId, parsed.data.texto);
             io.emit('planeacion_board_updated', {
                 action: 'NOTA_EDITADA',

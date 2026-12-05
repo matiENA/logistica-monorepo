@@ -35,6 +35,9 @@ import {
 } from '../../hooks/useQrZoneBoard';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
+import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
+import { CardInterventionBadge } from '../common/CardInterventionBadge';
+import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 export type QrBottomSheetState =
   | { kind: 'unit_card'; card: PlaneacionCard; estadoActual?: EstadoBox | null }
@@ -76,17 +79,8 @@ type ConfirmUnitAction =
   | null;
 
 function formatNoteTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleString('es-AR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
+  const parts = splitHourAndDate(iso);
+  return parts ? `${parts.date} ${parts.hour}` : '';
 }
 
 export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
@@ -645,6 +639,20 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
           </div>
 
+          {card.salida_at && (
+            <div className="flex items-center justify-center">
+              <CardTimestamp
+                iso={card.salida_at}
+                theme="auto"
+                size="sm"
+                label="TERMINADO"
+                labelTone="neutral"
+                icon="check"
+                title="Horario en que finalizó la intervención en esta zona"
+              />
+            </div>
+          )}
+
           {/* QR Embebido para traspaso Mobile x Mobile */}
           {!confirmAction && !showChangeBoxPicker && !showDeliveryZonePicker && (
             <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-4 flex flex-col items-center text-center gap-2.5">
@@ -979,21 +987,33 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="flex flex-wrap items-end gap-1.5">
-                          {card.tractor_plate && (
-                            <UnitLicensePlate
-                              plate={card.tractor_plate}
-                              label="Tractor"
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <div className="flex flex-wrap items-end gap-1.5">
+                            {card.tractor_plate && (
+                              <UnitLicensePlate
+                                plate={card.tractor_plate}
+                                label="Tractor"
+                                size="xs"
+                                numberValue={card.tractor_n}
+                              />
+                            )}
+                            {card.semi_plate && (
+                              <UnitLicensePlate
+                                plate={card.semi_plate}
+                                label="Semi"
+                                size="xs"
+                                numberValue={card.semi_n}
+                              />
+                            )}
+                          </div>
+                          {card.llegada_at && (
+                            <CardTimestamp
+                              iso={card.llegada_at}
+                              theme="auto"
                               size="xs"
-                              numberValue={card.tractor_n}
-                            />
-                          )}
-                          {card.semi_plate && (
-                            <UnitLicensePlate
-                              plate={card.semi_plate}
-                              label="Semi"
-                              size="xs"
-                              numberValue={card.semi_n}
+                              label="EN ZONA"
+                              labelTone="primary"
+                              icon="clock"
                             />
                           )}
                         </div>
@@ -1007,6 +1027,19 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   {pendientes.map((hold) => {
                     const key = `hold:${hold.hold_id}`;
                     const active = selectedUnitKey === key;
+                    const holdTz = resolveCardTimestampMeta({
+                      isHold: true,
+                      isReservado: false,
+                      isTrabajando: false,
+                      isFinalizado: false,
+                      isInterrumpido: Boolean(hold.ubicacion_interrumpida),
+                      enProcesoActivo: Boolean(hold.en_proceso_activo),
+                      liberadoCircuito: !hold.en_proceso_activo && Boolean(hold.liberado_circuito),
+                      salidaPreviaAt: hold.salida_previa_at,
+                      ubicacionActualAt: hold.ubicacion_actual_at,
+                      ubicacionActualEstado: hold.ubicacion_actual_estado,
+                      createdAt: hold.created_at,
+                    });
                     return (
                       <button
                         key={key}
@@ -1018,21 +1051,33 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="flex flex-wrap items-end gap-1.5">
-                          {hold.tractor_plate && (
-                            <UnitLicensePlate
-                              plate={hold.tractor_plate}
-                              label="Tractor"
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <div className="flex flex-wrap items-end gap-1.5">
+                            {hold.tractor_plate && (
+                              <UnitLicensePlate
+                                plate={hold.tractor_plate}
+                                label="Tractor"
+                                size="xs"
+                                numberValue={hold.tractor_n}
+                              />
+                            )}
+                            {hold.semi_plate && (
+                              <UnitLicensePlate
+                                plate={hold.semi_plate}
+                                label="Semi"
+                                size="xs"
+                                numberValue={hold.semi_n}
+                              />
+                            )}
+                          </div>
+                          {holdTz.iso && (
+                            <CardTimestamp
+                              iso={holdTz.iso}
+                              theme="auto"
                               size="xs"
-                              numberValue={hold.tractor_n}
-                            />
-                          )}
-                          {hold.semi_plate && (
-                            <UnitLicensePlate
-                              plate={hold.semi_plate}
-                              label="Semi"
-                              size="xs"
-                              numberValue={hold.semi_n}
+                              label={holdTz.label}
+                              labelTone={holdTz.tone}
+                              icon={holdTz.icon}
                             />
                           )}
                         </div>
@@ -1244,6 +1289,74 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
           </div>
 
+          {(() => {
+            const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
+            const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
+            const isEnOtraZona = Boolean(hold.en_proceso_activo);
+            const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
+            const locMeta = resolveLocationMeta({
+              isHold: true,
+              isFinalizado: false,
+              isReservado: false,
+              isTrabajando: false,
+              enProcesoActivo: isEnOtraZona,
+              originZone,
+              currentZone: hold.zone_name,
+            });
+            const tzMeta = resolveCardTimestampMeta({
+              isHold: true,
+              isReservado: false,
+              isTrabajando: false,
+              isFinalizado: false,
+              isInterrumpido: Boolean(hold.ubicacion_interrumpida),
+              enProcesoActivo: isEnOtraZona,
+              liberadoCircuito: isFreed,
+              salidaPreviaAt: hold.salida_previa_at,
+              ubicacionActualAt: hold.ubicacion_actual_at,
+              ubicacionActualEstado: hold.ubicacion_actual_estado,
+              createdAt: hold.created_at,
+            });
+            const hasPriorOrOtherBox = isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
+            if (hasPriorOrOtherBox) {
+              const accent = isEnOtraZona
+                ? 'amber'
+                : hold.entrega_en_camino
+                ? 'sky'
+                : hold.ubicacion_interrumpida
+                ? 'danger'
+                : isFreed
+                ? 'emerald'
+                : 'neutral';
+              return (
+                <CardInterventionBadge
+                  theme="auto"
+                  accent={accent}
+                  density="comfortable"
+                  locationLabel={locMeta.shortLabel}
+                  locationKind={
+                    locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
+                  }
+                  zoneName={originZone || hold.zone_name || 'Sin Zona'}
+                  boxName={originBox}
+                  timestampMeta={tzMeta}
+                />
+              );
+            }
+            return tzMeta.iso ? (
+              <div className="flex items-center justify-center">
+                <CardTimestamp
+                  iso={tzMeta.iso}
+                  theme="auto"
+                  size="sm"
+                  label={tzMeta.label}
+                  labelTone={tzMeta.tone}
+                  icon={tzMeta.icon}
+                  title={tzMeta.tooltip}
+                />
+              </div>
+            ) : null;
+          })()}
+
           {hold.entrega_en_camino && (
             <div className="rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-300 dark:border-sky-700/70 p-3 text-center space-y-0.5">
               <p className="text-xs font-semibold text-sky-950 dark:text-sky-100">
@@ -1454,6 +1567,59 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             />
           )}
         </div>
+
+        {(() => {
+          const cardTz = resolveCardTimestampMeta({
+            isHold: false,
+            isReservado: !isTrabajando,
+            isTrabajando,
+            isFinalizado: false,
+            llegadaAt: card.llegada_at,
+            inicioAt: card.inicio_at,
+          });
+          const hasPriorIntervention =
+            !isTrabajando &&
+            Boolean(
+              card.salida_origen_zone &&
+                card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
+                card.salida_previa_at
+            );
+          return (
+            <div className="space-y-2">
+              {cardTz.iso && (
+                <div className="flex items-center justify-center">
+                  <CardTimestamp
+                    iso={cardTz.iso}
+                    theme="auto"
+                    size="sm"
+                    label={cardTz.label}
+                    labelTone={cardTz.tone}
+                    icon={cardTz.icon}
+                    title={cardTz.tooltip}
+                  />
+                </div>
+              )}
+              {hasPriorIntervention && card.salida_origen_zone && card.salida_previa_at && (
+                <CardInterventionBadge
+                  theme="auto"
+                  accent="emerald"
+                  density="compact"
+                  locationLabel="ÚLT. INTERVENCIÓN"
+                  locationKind="last_intervention"
+                  zoneName={card.salida_origen_zone}
+                  boxName={card.salida_origen_box}
+                  timestampMeta={{
+                    iso: card.salida_previa_at,
+                    label: 'FINALIZÓ',
+                    tone: 'success',
+                    icon: 'check',
+                    tooltip: `Finalizó intervención previa en ${card.salida_origen_zone}`,
+                  }}
+                />
+              )}
+            </div>
+          );
+        })()}
 
         {confirmAction ? (
           <div

@@ -12,6 +12,10 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
 import {
+  CardInterventionBadge,
+  type InterventionBadgeAccent,
+} from '../common/CardInterventionBadge';
+import {
   IDLE_CARD_STATE_SPEC,
   IDLE_SMOOTH_EASE,
   resolveIdleCardState,
@@ -19,6 +23,7 @@ import {
 } from './idleDockStates';
 import {
   resolveCardGeneralStatus,
+  resolveCardTimestampMeta,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -111,6 +116,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     : 'standard';
 
   const locationMeta = resolveLocationMeta({
+    isSinAsignacion: item.tier === 'SIN_ASIGNACION',
     isHold: item.tier === 'PREASIGNADO',
     isFinalizado: item.tier === 'TERMINADO',
     isReservado,
@@ -122,6 +128,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
   const generalStatus = resolveCardGeneralStatus({
     isSinAsignacion: item.tier === 'SIN_ASIGNACION',
+    isInterrumpido: Boolean(item.ultimo_proceso_interrumpido),
     isHold: item.tier === 'PREASIGNADO',
     isReservado,
     isTrabajando: false,
@@ -131,8 +138,53 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     originZone: item.ubicacion_actual_zone || item.salida_origen_zone,
   });
 
+  const timestampMeta = resolveCardTimestampMeta({
+    isSinAsignacion: item.tier === 'SIN_ASIGNACION',
+    isInterrumpido: Boolean(item.ultimo_proceso_interrumpido),
+    isHold: item.tier === 'PREASIGNADO',
+    isReservado,
+    isTrabajando: false,
+    isFinalizado: item.tier === 'TERMINADO',
+    enProcesoActivo: item.en_proceso_activo,
+    liberadoCircuito: isFreedPreasignado,
+    llegadaAt: item.tier === 'ESPERANDO_BOX' ? item.timestamp : null,
+    salidaAt: item.tier === 'TERMINADO' ? item.timestamp : null,
+    salidaPreviaAt: item.salida_previa_at,
+    ubicacionActualAt: item.ubicacion_actual_at,
+    ubicacionActualEstado: item.ubicacion_actual_estado,
+    createdAt: item.created_at,
+    fallbackTimestamp: item.timestamp,
+  });
+
+  const locationHeaderColorClass =
+    locationMeta.mode === 'ACTIVA_OTRA_ZONA'
+      ? 'text-[#78350F]'
+      : locationMeta.mode === 'ACTUAL_LOCAL'
+      ? isReservado
+        ? 'text-[#1E40AF]'
+        : 'text-[#166534]'
+      : isFreedPreasignado
+      ? 'text-[#166534]'
+      : 'text-[#475569]';
+
+  const hasPriorOrOtherIntervention =
+    (item.tier === 'PREASIGNADO' &&
+      (Boolean(item.en_proceso_activo) ||
+        Boolean(item.ubicacion_actual_zone || item.salida_origen_zone || item.salida_previa_at))) ||
+    (item.tier === 'SIN_ASIGNACION' && Boolean(item.ubicacion_actual_zone));
+
+  const interventionAccent: InterventionBadgeAccent = isUnfinalizedPreasignado
+    ? 'amber'
+    : item.ultimo_proceso_interrumpido
+    ? 'danger'
+    : isFreedPreasignado
+    ? 'emerald'
+    : 'neutral';
+
   const statusDotClass =
-    generalStatus.status === 'RESERVADO_EN_ZONA'
+    generalStatus.status === 'INTERRUMPIDO'
+      ? 'bg-[#DC2626]'
+      : generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-700'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'bg-amber-700'
@@ -141,7 +193,9 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       : 'bg-zinc-500';
 
   const statusTextClass =
-    generalStatus.status === 'RESERVADO_EN_ZONA'
+    generalStatus.status === 'INTERRUMPIDO'
+      ? 'text-[#B91C1C]'
+      : generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-blue-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'text-[#78350F]'
@@ -396,7 +450,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
   const displayZone =
     item.tier === 'SIN_ASIGNACION'
-      ? 'Sin asignar'
+      ? item.ubicacion_actual_zone || 'Sin asignar'
       : item.tier === 'PREASIGNADO' && (item.ubicacion_actual_zone || item.salida_origen_zone)
       ? item.ubicacion_actual_zone || item.salida_origen_zone || 'Sin Zona'
       : item.tier === 'PREASIGNADO' && item.preasignado_zones && item.preasignado_zones.length > 1
@@ -405,7 +459,9 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
   const displayBox =
     item.tier === 'SIN_ASIGNACION'
-      ? 'En circuito'
+      ? item.ubicacion_actual_zone
+        ? item.ubicacion_actual_box || 'Sin Box'
+        : 'En circuito'
       : isReservado
       ? 'Sin Box'
       : item.tier === 'PREASIGNADO'
@@ -623,24 +679,45 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
             <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-              <div className="flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider leading-none text-zinc-600 min-w-0">
-                {renderLocationIcon(10)}
-                <span className="truncate">{locationMeta.shortLabel}</span>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0">
+              {hasPriorOrOtherIntervention ? (
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[116px] truncate ${
-                    isFreedPreasignado
-                      ? 'text-[#065F46]'
+                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${
+                    generalStatus.status === 'INTERRUMPIDO'
+                      ? 'text-[#B91C1C] border-[#DC2626]/40 bg-[#FEE2E2]/80'
+                      : isFreedPreasignado
+                      ? 'text-[#166534]'
                       : isReservado
-                      ? 'text-blue-900'
+                      ? 'text-[#1E40AF]'
                       : tierMeta.badgeTextClass
                   }`}
                 >
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                   <span className="truncate">{generalStatus.expandedLabel}</span>
                 </span>
+              ) : (
+                <div className={`flex items-center gap-1 text-[9.5px] font-mono font-extrabold uppercase tracking-wider leading-none min-w-0 ${locationHeaderColorClass}`}>
+                  {renderLocationIcon(10)}
+                  <span className="truncate">{locationMeta.shortLabel}</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 shrink-0">
+                {!hasPriorOrOtherIntervention && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[116px] truncate ${
+                      generalStatus.status === 'INTERRUMPIDO'
+                        ? 'text-[#B91C1C] border-[#DC2626]/40 bg-[#FEE2E2]/80'
+                        : isFreedPreasignado
+                        ? 'text-[#166534]'
+                        : isReservado
+                        ? 'text-[#1E40AF]'
+                        : tierMeta.badgeTextClass
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                    <span className="truncate">{generalStatus.expandedLabel}</span>
+                  </span>
+                )}
 
                 {slots.showPinnedHeaderMeta && (
                   <span
@@ -653,26 +730,60 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
               </div>
             </div>
 
-            {/* Fila 2: ZONA + BOX en dos bloques flex */}
-            <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
-              <span className="inline-flex items-baseline gap-1 min-w-0">
-                <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">ZONA</span>
-                <span className="font-extrabold text-zinc-950 truncate" title={displayZone}>
-                  {displayZone}
-                </span>
-              </span>
-              <span className="inline-flex items-baseline gap-1 shrink-0">
-                <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">BOX</span>
-                <span className="font-bold font-mono text-zinc-800 truncate" title={displayBox}>
-                  {displayBox}
-                </span>
-              </span>
-            </div>
+            {hasPriorOrOtherIntervention ? (
+              <CardInterventionBadge
+                theme="light"
+                accent={interventionAccent}
+                locationLabel={locationMeta.shortLabel}
+                locationKind={isUnfinalizedPreasignado ? 'other_zone' : 'last_intervention'}
+                zoneName={displayZone}
+                boxName={displayBox}
+                timestampMeta={timestampMeta}
+                title={
+                  item.ubicacion_responsable
+                    ? `${displayZone} · ${displayBox} · Resp.: ${item.ubicacion_responsable}`
+                    : `${displayZone} · ${displayBox}`
+                }
+              />
+            ) : (
+              <>
+                {/* Fila 2: ZONA + BOX en dos bloques flex */}
+                <div
+                  className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0"
+                  title={
+                    item.ubicacion_responsable
+                      ? `${displayZone} · ${displayBox} · Resp.: ${item.ubicacion_responsable}`
+                      : `${displayZone} · ${displayBox}`
+                  }
+                >
+                  <span className="inline-flex items-baseline gap-1 min-w-0">
+                    <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">ZONA</span>
+                    <span className="font-extrabold text-zinc-950 truncate" title={displayZone}>
+                      {displayZone}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-baseline gap-1 shrink-0">
+                    <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">BOX</span>
+                    <span className="font-bold font-mono text-zinc-800 truncate" title={displayBox}>
+                      {displayBox}
+                    </span>
+                  </span>
+                </div>
 
-            {/* Fila 3: Solo hora y fecha sin container */}
-            <div className="flex items-baseline min-w-0">
-              <CardTimestamp iso={item.timestamp} theme="light" size="sm" />
-            </div>
+                {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
+                <div className="flex items-baseline min-w-0">
+                  <CardTimestamp
+                    iso={timestampMeta.iso}
+                    theme="light"
+                    size="sm"
+                    label={timestampMeta.label}
+                    labelTone={timestampMeta.tone}
+                    icon={timestampMeta.icon}
+                    title={timestampMeta.tooltip}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -784,6 +895,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             <ProcesoTimelineBar
               steps={timelineSteps}
               theme="light"
+              mode={cardState === 'pinned' ? 'expanded' : 'compact'}
               canReorder={Boolean(onReorderTimeline && (item.circuito_id || item.targetId))}
               onReorder={(orderedIds) => {
                 const circId = item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);

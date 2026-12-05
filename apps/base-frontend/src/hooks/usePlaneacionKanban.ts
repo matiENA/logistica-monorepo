@@ -177,6 +177,22 @@ export function usePlaneacionKanban(enabled = true) {
       const ubicacionZone =
         h.ubicacion_actual_zone || activeUnfinalized?.zone_name || h.salida_origen_zone || null;
       const enProcesoActivo = Boolean(h.en_proceso_activo ?? activeUnfinalized);
+      const ubicacionAt =
+        h.ubicacion_actual_at ??
+        (activeUnfinalized
+          ? activeUnfinalized.inicio_at || activeUnfinalized.llegada_at || null
+          : h.salida_previa_at ?? null);
+      const ubicacionEstado =
+        h.ubicacion_actual_estado ??
+        (activeUnfinalized
+          ? activeUnfinalized.inicio_at
+            ? 'TRABAJANDO'
+            : 'RESERVADO'
+          : h.salida_previa_at
+          ? h.ubicacion_interrumpida
+            ? 'INTERRUMPIDO'
+            : 'FINALIZADO'
+          : null);
       const liberadoCircuito =
         !enProcesoActivo && Boolean(h.liberado_circuito ?? h.salida_previa_at);
 
@@ -203,6 +219,7 @@ export function usePlaneacionKanban(enabled = true) {
         llegada_at: '',
         inicio_at: null,
         salida_at: null,
+        created_at: h.created_at,
         usuarios_ids: h.usuarios_ids || [],
         usuarios_nombres: h.usuarios_nombres || [],
         encargado_id: h.encargado_id ?? null,
@@ -234,6 +251,9 @@ export function usePlaneacionKanban(enabled = true) {
         liberado_circuito: liberadoCircuito,
         ubicacion_actual_box: ubicacionBox,
         ubicacion_actual_zone: ubicacionZone,
+        ubicacion_actual_at: ubicacionAt,
+        ubicacion_actual_estado: ubicacionEstado,
+        ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         entrega_en_camino: Boolean(h.entrega_en_camino),
         entregado_at: h.entregado_at ?? null,
         entregado_por_nombre: h.entregado_por_nombre ?? null,
@@ -362,11 +382,23 @@ export function usePlaneacionKanban(enabled = true) {
         tractor_n: circ.tractor_n ?? null,
         semi_n: circ.semi_n ?? null,
         modalidad_tracking: circ.modalidad_tracking,
-        zone_id: null,
-        zone_name: 'Sin asignar',
+        zone_id: circ.ultima_ubicacion_zone_id ?? null,
+        zone_name: circ.ultima_ubicacion_zone || 'Sin asignar',
         box_id: null,
-        box_name: '',
-        timestamp: circ.ingreso_at,
+        box_name: circ.ultima_ubicacion_box || '',
+        ubicacion_actual_zone: circ.ultima_ubicacion_zone ?? null,
+        ubicacion_actual_box: circ.ultima_ubicacion_box ?? null,
+        ubicacion_actual_at: circ.ultima_ubicacion_at ?? null,
+        ubicacion_actual_estado: circ.ultima_ubicacion_at
+          ? circ.ultimo_proceso_interrumpido
+            ? 'INTERRUMPIDO'
+            : 'FINALIZADO'
+          : null,
+        ubicacion_responsable: circ.ultima_ubicacion_responsable ?? null,
+        ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
+        cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
+        created_at: circ.ingreso_at,
+        timestamp: circ.ultima_ubicacion_at || circ.ingreso_at,
         notes: circ.notes || [],
         notes_count: circ.notes_count ?? circ.notes?.length ?? 0,
         ultima_tarea: lastNote?.texto || null,
@@ -519,9 +551,16 @@ export function usePlaneacionKanban(enabled = true) {
             !h.en_proceso_activo && Boolean(h.liberado_circuito ?? h.salida_previa_at),
           ubicacion_actual_box: h.ubicacion_actual_box || h.salida_origen_box || null,
           ubicacion_actual_zone: h.ubicacion_actual_zone || h.salida_origen_zone || null,
+          ubicacion_actual_at: h.ubicacion_actual_at ?? h.salida_previa_at ?? null,
+          ubicacion_actual_estado: h.ubicacion_actual_estado ?? null,
+          ubicacion_responsable: h.ubicacion_responsable || null,
+          ultimo_proceso_interrumpido: Boolean(h.ubicacion_interrumpida),
+          cerrado_por_coordinacion: Boolean(h.cerrado_por_coordinacion),
+          salida_previa_at: h.salida_previa_at ?? null,
           salida_origen_box: h.salida_origen_box || null,
           salida_origen_zone: h.salida_origen_zone || null,
-          timestamp: h.created_at,
+          created_at: h.created_at,
+          timestamp: h.salida_previa_at || h.created_at,
           notes: h.notes || [],
           notes_count: h.notes_count ?? h.notes?.length ?? 0,
           ultima_tarea: h.ultima_tarea || lastNote?.texto || h.nota_planificacion || null,
@@ -692,6 +731,8 @@ export function usePlaneacionKanban(enabled = true) {
         liberado_circuito: true,
         ubicacion_actual_box: sourceCard.box_name || null,
         ubicacion_actual_zone: sourceCard.zone_name || null,
+        ubicacion_actual_at: sourceCard.salida_at || nowIso,
+        ubicacion_actual_estado: 'FINALIZADO',
       };
 
       // Multi-PREASIGNADO: solo reemplaza si ya había un PREASIGNADO en la MISMA targetZoneId (evita blink de otras zonas)
@@ -781,6 +822,8 @@ export function usePlaneacionKanban(enabled = true) {
         liberado_circuito: false,
         ubicacion_actual_box: sourceCard.box_name || null,
         ubicacion_actual_zone: sourceCard.zone_name || null,
+        ubicacion_actual_at: sourceCard.inicio_at || sourceCard.llegada_at || nowIso,
+        ubicacion_actual_estado: sourceCard.inicio_at ? 'TRABAJANDO' : 'RESERVADO',
       };
 
       // Multi-PREASIGNADO: conserva las otras cards PREASIGNADO en otras zonas (0 blink)
@@ -1089,6 +1132,12 @@ export function usePlaneacionKanban(enabled = true) {
       const targetHold = isHold ? (prev.holds || []).find((h) => h.hold_id === cardId) : undefined;
       const targetActivo = !isHold ? (prev.activos || []).find((a) => a.proceso_id === cardId) : undefined;
       const affectedCircuitoId = targetHold?.circuito_id || targetActivo?.circuito_id || null;
+      const nowIso = new Date().toISOString();
+      const targetResponsable =
+        targetActivo?.encargado_nombre ||
+        (targetActivo?.usuarios_nombres && targetActivo.usuarios_nombres.length > 0
+          ? targetActivo.usuarios_nombres.join(', ')
+          : null);
 
       const nextHoldsBase = isHold
         ? (prev.holds || []).filter((h) => h.hold_id !== cardId)
@@ -1098,10 +1147,21 @@ export function usePlaneacionKanban(enabled = true) {
         : (prev.activos || []);
 
       const nextHolds =
-        !isHold && affectedCircuitoId
+        !isHold && affectedCircuitoId && targetActivo
           ? nextHoldsBase.map((h) =>
               h.circuito_id === affectedCircuitoId
-                ? { ...h, en_proceso_activo: false }
+                ? {
+                    ...h,
+                    en_proceso_activo: false,
+                    liberado_circuito: true,
+                    ubicacion_actual_zone: targetActivo.zone_name || h.ubicacion_actual_zone,
+                    ubicacion_actual_box: targetActivo.box_name || null,
+                    salida_origen_zone: targetActivo.zone_name || h.salida_origen_zone,
+                    salida_origen_box: targetActivo.box_name || null,
+                    ubicacion_responsable: targetResponsable,
+                    ubicacion_interrumpida: true,
+                    cerrado_por_coordinacion: true,
+                  }
                 : h
             )
           : nextHoldsBase;
@@ -1119,9 +1179,43 @@ export function usePlaneacionKanban(enabled = true) {
                 ...c,
                 pasos_count: remainingCount,
                 paso_activo_id: activeStep ? activeStep.proceso_id : null,
+                ...(!isHold && targetActivo
+                  ? {
+                      ultima_ubicacion_zone_id: targetActivo.zone_id || null,
+                      ultima_ubicacion_zone: targetActivo.zone_name || null,
+                      ultima_ubicacion_box: targetActivo.box_name || null,
+                      ultima_ubicacion_responsable: targetResponsable,
+                      ultima_ubicacion_at: nowIso,
+                      ultimo_proceso_interrumpido: true,
+                      cerrado_por_coordinacion: true,
+                    }
+                  : {}),
               }
             : c
         );
+      }
+
+      let nextTimelines = prev.circuitos_timelines;
+      if (affectedCircuitoId && prev.circuitos_timelines?.[affectedCircuitoId]) {
+        const currentSteps = prev.circuitos_timelines[affectedCircuitoId];
+        const updatedSteps = isHold
+          ? currentSteps.filter((s) => s.proceso_id !== cardId)
+          : currentSteps.map((s) =>
+              s.proceso_id === cardId
+                ? {
+                    ...s,
+                    status: 'INTERRUMPIDO' as const,
+                    box_name: targetActivo?.box_name || null,
+                    encargado_nombre: targetResponsable,
+                    cerrado_por_coordinacion: true,
+                    anulado_at: nowIso,
+                  }
+                : s
+            );
+        nextTimelines = {
+          ...prev.circuitos_timelines,
+          [affectedCircuitoId]: updatedSteps,
+        };
       }
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
@@ -1129,6 +1223,7 @@ export function usePlaneacionKanban(enabled = true) {
         holds: nextHolds,
         activos: nextActivos,
         circuitos_abiertos: nextCircuitos,
+        circuitos_timelines: nextTimelines,
       });
 
       return prev;
