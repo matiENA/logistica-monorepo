@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Moon, ShieldAlert, Sun } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { GerLogo } from '../components/common/GerLogo';
 import { toast } from 'sonner';
 import {
@@ -38,7 +38,7 @@ type ScanPhase = 'scan' | 'resolving' | 'post_scan';
 
 const TAB_TITLES: Record<FieldTab, string> = {
   scanner: 'Escáner QR',
-  pendientes: 'Pendientes y Reservados',
+  pendientes: 'Pendientes y En Zona',
   boxes: 'Boxes',
   terminados: 'Terminados',
 };
@@ -59,6 +59,7 @@ export const QrIngresoPage: React.FC = () => {
   // Login form
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -248,7 +249,7 @@ export const QrIngresoPage: React.FC = () => {
           ? `Ingreso a Base + Llegada a ${res.llegada_zona?.zone_name || zoneLabel}`
           : 'Ingreso a Base registrado',
         subtitle: options.registrarLlegadaZona
-          ? `Unidad reservada en ${res.llegada_zona?.zone_name || zoneLabel} · ${formatShortTime(res.ingreso_at)}`
+          ? `Unidad en zona en ${res.llegada_zona?.zone_name || zoneLabel} · ${formatShortTime(res.ingreso_at)}`
           : `Circuito abierto en planta · ${formatShortTime(res.ingreso_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
@@ -288,7 +289,7 @@ export const QrIngresoPage: React.FC = () => {
         subtitle:
           res.mode === 'PROMOTED_HOLD'
             ? `Preasignación recibida en ${res.zone_name || zoneLabel}`
-            : `Unidad reservada en ${res.zone_name || zoneLabel}`,
+            : `Unidad en zona en ${res.zone_name || zoneLabel}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
@@ -394,18 +395,12 @@ export const QrIngresoPage: React.FC = () => {
       <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#070A0F] text-slate-900 dark:text-[#F8FAFC] flex flex-col justify-center px-5 py-8">
         <div className="w-full max-w-sm mx-auto bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-5">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <GerLogo className="w-8 h-8" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                  Flowsite Campo
-                </h1>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Exclusivo Encargados de Zona
-                </p>
-              </div>
+            <div
+              className="w-11 h-11 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0"
+              role="img"
+              aria-label="Flowsite Campo"
+            >
+              <GerLogo className="w-8 h-8" />
             </div>
 
             <button
@@ -453,7 +448,7 @@ export const QrIngresoPage: React.FC = () => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loginBusy}
-                placeholder="encargado_..."
+                placeholder="nombreusuario"
                 className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
               />
             </div>
@@ -465,16 +460,31 @@ export const QrIngresoPage: React.FC = () => {
               >
                 Contraseña
               </label>
-              <input
-                id="qr-pass"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={loginBusy}
-                placeholder="••••••••"
-                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
-              />
+              <div className="relative">
+                <input
+                  id="qr-pass"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loginBusy}
+                  placeholder="••••••••"
+                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 pl-3.5 pr-12 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  disabled={loginBusy}
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  className="w-9 h-9 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  ) : (
+                    <Eye size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <button

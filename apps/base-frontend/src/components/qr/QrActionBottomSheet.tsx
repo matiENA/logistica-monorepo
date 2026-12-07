@@ -553,7 +553,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             action: 'REABRIR',
             targetEstado: 'LLEGADA',
           });
-          toast.success('Unidad reabierta en Reservados');
+          toast.success('Unidad reabierta en En Zona');
         } else if (confirmAction.type === 'reabrir_box') {
           await actualizarProcesoQr(card.proceso_id, {
             action: 'REABRIR',
@@ -695,7 +695,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 {confirmAction.type === 'confirmar_entrega'
                   ? `¿Confirmás la entrega de esta unidad hacia ${confirmAction.destinoZoneName}?`
                   : confirmAction.type === 'reabrir_reservado'
-                  ? '¿Confirmás reabrir esta unidad en Reservados?'
+                  ? '¿Confirmás reabrir esta unidad en En Zona?'
                   : confirmAction.type === 'reabrir_box'
                   ? `¿Confirmás reabrir en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
                   : ''}
@@ -859,7 +859,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base inline-flex items-center justify-center gap-2"
               >
                 <RotateCcw className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
-                <span>Reabrir en Reservados</span>
+                <span>Reabrir en En Zona</span>
               </button>
               <button
                 type="button"
@@ -957,7 +957,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {unitChoicesCount === 0 ? (
                 <div className="rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-4 text-center space-y-3">
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    No hay unidades Reservadas ni Pendientes en esta zona.
+                    No hay unidades En Zona ni Pendientes en esta zona.
                   </p>
                   <button
                     type="button"
@@ -1018,7 +1018,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                           )}
                         </div>
                         <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200 shrink-0">
-                          Reservado
+                          En zona
                         </span>
                       </button>
                     );
@@ -1454,7 +1454,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 onClick={() => setConfirmAction({ type: 'pasar_reservado' })}
                 className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 text-white font-semibold text-base"
               >
-                {hold.entrega_en_camino ? 'Confirmar recibido (Reservado)' : 'Pasar a Reservado'}
+                Confirmar recepción
               </button>
               <button
                 type="button"

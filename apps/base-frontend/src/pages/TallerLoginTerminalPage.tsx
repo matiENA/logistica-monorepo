@@ -121,11 +121,11 @@ const OPERATIONAL_COLUMNS: Array<{
 }> = [
   {
     id: 'LLEGADA',
-    title: 'RESERVADO',
+    title: 'EN ZONA',
     borderIdle: 'border-blue-500/30 bg-[#0A0E15]/80',
     borderOver: 'border-blue-400 bg-blue-500/10',
     countClass: 'text-blue-300',
-    dropHint: 'Soltar para pasar a reservado',
+    dropHint: 'Soltar para pasar a En Zona',
   },
   {
     id: 'INICIO',
@@ -1103,7 +1103,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           }
         } catch (err) {
           console.error('Error volviendo a reservado:', err);
-          toast.error(err instanceof Error ? err.message : 'No se pudo volver a Reservado');
+          toast.error(err instanceof Error ? err.message : 'No se pudo volver a En Zona');
           setBoard(prevBoard);
         }
         return;
@@ -1387,7 +1387,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         item,
         target,
         kind: 'VOLVER_RESERVADO',
-        title: 'Confirmar salida a Reservado',
+        title: 'Confirmar salida a En Zona',
         unitLabel: formatUnitLabel(item),
         tractorPlate,
         semiPlate,
@@ -1399,7 +1399,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         targetUsers: [],
         sourceEncargado,
         targetEncargado: null,
-        estadoAplicar: 'RESERVADO · MISMA ZONA',
+        estadoAplicar: 'EN ZONA · MISMA ZONA',
         rowEffectNote:
           'Aviso DB: se cierra el proceso actual y se abre un nuevo proceso en RESERVADO para la misma zona (sin box ni usuarios asignados).',
       };

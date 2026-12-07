@@ -1130,7 +1130,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           type="button"
                           onClick={() => toggleZoneSection(col.id, 'EN_ESPERA')}
                           aria-expanded={isEnEsperaOpen}
-                          title={`Reservadas y preasignadas para ${col.title}`}
+                          title={`En zona y preasignadas para ${col.title}`}
                           className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
@@ -1155,7 +1155,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             }`}
                           >
                             <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
-                              Reservadas y preasignadas para {col.title}
+                              En zona y preasignadas para {col.title}
                             </span>
                           </div>
                         </button>

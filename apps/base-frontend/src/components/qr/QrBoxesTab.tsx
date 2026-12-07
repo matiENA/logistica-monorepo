@@ -88,14 +88,6 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                   <span className="text-2xl leading-none font-numeric font-bold text-slate-900 dark:text-white">
                     {shortCode}
                   </span>
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">
-                    {box.box_name}
-                  </span>
-                  {isOccupied && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-numeric font-semibold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100">
-                      {items.length}
-                    </span>
-                  )}
                 </div>
 
                 {!isVirtualSinBox && (

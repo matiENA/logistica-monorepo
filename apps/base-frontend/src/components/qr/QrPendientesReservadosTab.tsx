@@ -30,15 +30,6 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   onOpenPendienteActions,
   onGoToScanner,
 }) => {
-  const [estadoDrafts, setEstadoDrafts] = useState<Record<string, EstadoBox>>({});
-
-  const getDraftEstado = (procesoId: string): EstadoBox =>
-    estadoDrafts[procesoId] ?? 'adentro';
-
-  const setDraftEstado = (procesoId: string, next: EstadoBox) => {
-    setEstadoDrafts((prev) => ({ ...prev, [procesoId]: next }));
-  };
-
   if (!loading && reservados.length === 0 && pendientes.length === 0) {
     return (
       <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-4 shadow-xs">
@@ -47,7 +38,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Sin unidades pendientes ni reservadas
+            Sin unidades pendientes ni en zona
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">
             Escaneá un QR al llegar una unidad o esperá una preasignación de Coordinación.
@@ -67,20 +58,16 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
   return (
     <div className="space-y-5">
-      {/* Grupo 1: Reservados (ya en zona, esperando ingreso a box) */}
+      {/* Grupo 1: En zona (esperando ingreso a box) */}
       {reservados.length > 0 && (
-        <section aria-label="Unidades reservadas en zona" className="space-y-2.5">
+        <section aria-label="Unidades en zona" className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-              Reservados ({reservados.length})
+              En zona ({reservados.length})
             </h2>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Tocá ___ para asignar Box
-            </span>
           </div>
 
           {reservados.map((card) => {
-            const draftEstado = getDraftEstado(card.proceso_id);
             const hasTractor = Boolean(card.tractor_plate);
             const hasSemi = Boolean(card.semi_plate);
             const locMeta = resolveLocationMeta({
@@ -101,20 +88,9 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             return (
               <article
                 key={card.proceso_id}
-                className="rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 p-3 shadow-xs flex items-center gap-3"
+                className="rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 p-3.5 shadow-xs space-y-3"
               >
-                {/* Casilla táctil de Box "___" */}
-                <button
-                  type="button"
-                  onClick={() => onAssignBoxFromReservado(card, draftEstado)}
-                  aria-label={`Asignar box a ${card.tractor_plate || card.semi_plate || 'unidad'}`}
-                  title="Asignar Box"
-                  className="w-[60px] h-14 shrink-0 rounded-xl border-2 border-dashed border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-[#070A0F] hover:border-slate-900 dark:hover:border-white hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.97] text-slate-700 dark:text-slate-200 font-numeric font-bold text-base flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-all"
-                >
-                  ___
-                </button>
-
-                <div className="flex-1 min-w-0 space-y-2">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-end gap-2">
                     {hasTractor && (
                       <UnitLicensePlate
@@ -184,46 +160,14 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
 
-                  {/* Toggle Pill inline Adentro | Afuera + botón de opciones */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div
-                      role="group"
-                      aria-label="Ubicación inicial al asignar box"
-                      className="inline-flex p-0.5 rounded-full bg-slate-200/90 dark:bg-slate-800 border border-slate-300 dark:border-slate-600"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setDraftEstado(card.proceso_id, 'adentro')}
-                        aria-pressed={draftEstado === 'adentro'}
-                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
-                          draftEstado === 'adentro'
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                            : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Adentro
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDraftEstado(card.proceso_id, 'afuera')}
-                        aria-pressed={draftEstado === 'afuera'}
-                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
-                          draftEstado === 'afuera'
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
-                            : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Afuera
-                      </button>
-                    </div>
-
+                  {/* Acción principal única: Asignar Box */}
+                  <div className="pt-0.5">
                     <button
                       type="button"
-                      onClick={() => onOpenReservadoActions(card)}
-                      aria-label="Más acciones para esta unidad"
-                      className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                      onClick={() => onAssignBoxFromReservado(card, 'adentro')}
+                      className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
                     >
-                      <MoreHorizontal className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                      Asignar Box
                     </button>
                   </div>
                 </div>
@@ -287,30 +231,13 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             return (
               <article
                 key={hold.hold_id}
-                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3 shadow-xs flex items-center gap-3 ${
+                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
                   isEnCamino
                     ? 'border-sky-400 dark:border-sky-600'
                     : 'border-amber-300/80 dark:border-amber-700/60'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenPendienteActions(hold)}
-                  aria-label={`Gestionar unidad pendiente ${hold.tractor_plate || hold.semi_plate || ''}`}
-                  className={`w-[60px] h-14 shrink-0 rounded-xl border-2 border-dashed active:scale-[0.97] font-numeric font-bold text-base flex items-center justify-center focus-visible:outline-none transition-all ${
-                    isEnCamino
-                      ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/35 hover:bg-sky-100 dark:hover:bg-sky-950/60 text-sky-900 dark:text-sky-200 focus-visible:ring-2 focus-visible:ring-sky-700 dark:focus-visible:ring-sky-400'
-                      : 'border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 text-amber-900 dark:text-amber-200 focus-visible:ring-2 focus-visible:ring-amber-700 dark:focus-visible:ring-amber-400'
-                  }`}
-                >
-                  ___
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenPendienteActions(hold)}
-                  className="flex-1 min-w-0 text-left space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 rounded-xl p-0.5"
-                >
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-end gap-2">
                     {hasTractor && (
                       <UnitLicensePlate
@@ -367,12 +294,12 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                         <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                         <span>
                           En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
-                          {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''} · Tocar para recibir
+                          {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
                         </span>
                       </span>
                     ) : (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
-                        Preasignado · Tocar para recibir
+                        Preasignado
                       </span>
                     )}
                   </div>
@@ -382,7 +309,15 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       {hold.nota_planificacion}
                     </p>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenPendienteActions(hold)}
+                    className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                  >
+                    Confirmar
+                  </button>
+                </div>
               </article>
             );
           })}

@@ -501,14 +501,14 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 {entregaEntrante.entregado_por_nombre
                   ? `Remitente: ${entregaEntrante.entregado_por_nombre}. `
                   : ''}
-                Confirmá recibido para pasarla a Reservado en {miZona?.zone_name || zoneLabel}.
+                Confirmá recibido para pasarla a En Zona en {miZona?.zone_name || zoneLabel}.
               </p>
             </>
           ) : (
             <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
               {miZona?.estado_en_zona === 'PREASIGNADO'
-                ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para pasar a Reservado.`
-                : `Se registrará Llegada (Reservado) en ${miZona?.zone_name || zoneLabel}.`}
+                ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para pasar a En Zona.`
+                : `Se registrará Llegada (En Zona) en ${miZona?.zone_name || zoneLabel}.`}
             </p>
           )}
           {miZona?.en_otra_zona && (

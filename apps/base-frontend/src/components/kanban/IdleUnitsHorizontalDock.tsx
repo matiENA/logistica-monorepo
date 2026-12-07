@@ -22,7 +22,6 @@ import { IdleHorizontalCard } from './IdleHorizontalCard';
 import {
   IDLE_DOCK_STATE_SPEC,
   IDLE_SMOOTH_EASE,
-  IDLE_TAB_AUTO_CYCLE_MS,
   resolveIdleDockState,
 } from './idleDockStates';
 import type { OriginRect } from './NewIngresoModal';
@@ -55,67 +54,8 @@ interface IdleUnitsHorizontalDockProps {
   ) => Promise<void> | void;
 }
 
-type IdleDockTabKey = 'SIN_ASIGNACION' | 'TERMINADO' | 'EN_ESPERA';
-
-function mapTierToDockTab(tier: IdleHierarchyTier): IdleDockTabKey {
-  if (tier === 'SIN_ASIGNACION') return 'SIN_ASIGNACION';
-  if (tier === 'TERMINADO') return 'TERMINADO';
-  return 'EN_ESPERA';
-}
-
-interface IdleTabSpec {
-  tabKey: IdleDockTabKey;
-  label: string;
-  emptyLabel: string;
-  dotClass: string;
-  activeSurfaceClass: string;
-  activeCountClass: string;
-  activeBarClass: string;
-}
-
-const IDLE_TAB_SPECS: readonly IdleTabSpec[] = [
-  {
-    tabKey: 'SIN_ASIGNACION',
-    label: 'Sin asignar',
-    emptyLabel: 'Sin unidades sin asignar · Ingresá patentes desde + Ingresar Unidad',
-    dotClass: 'bg-emerald-700',
-    activeSurfaceClass: 'bg-emerald-50 border-emerald-700/90 text-emerald-950 shadow-2xs',
-    activeCountClass: 'text-emerald-900',
-    activeBarClass: 'bg-emerald-700',
-  },
-  {
-    tabKey: 'TERMINADO',
-    label: 'Finalizó',
-    emptyLabel: 'Sin unidades finalizadas en el circuito',
-    dotClass: 'bg-zinc-700',
-    activeSurfaceClass: 'bg-white border-zinc-800 text-zinc-950 shadow-2xs',
-    activeCountClass: 'text-zinc-950',
-    activeBarClass: 'bg-zinc-800',
-  },
-  {
-    tabKey: 'EN_ESPERA',
-    label: 'En espera',
-    emptyLabel: 'Sin unidades reservadas ni preasignadas en espera',
-    dotClass: 'bg-blue-700',
-    activeSurfaceClass: 'bg-blue-50 border-blue-700/90 text-blue-950 shadow-2xs',
-    activeCountClass: 'text-blue-900',
-    activeBarClass: 'bg-blue-700',
-  },
-];
-
-const TAB_ORDER: readonly IdleDockTabKey[] = IDLE_TAB_SPECS.map((t) => t.tabKey);
-
-const TAB_SPEC_BY_KEY: Record<IdleDockTabKey, IdleTabSpec> = {
-  SIN_ASIGNACION: IDLE_TAB_SPECS[0],
-  TERMINADO: IDLE_TAB_SPECS[1],
-  EN_ESPERA: IDLE_TAB_SPECS[2],
-};
-
-interface IdleTabState {
-  tabKey: IdleDockTabKey;
-  direction: 'next' | 'prev';
-  seq: number;
-}
+const EMPTY_SIN_ASIGNAR_LABEL =
+  'Sin unidades sin asignar · Ingresá patentes desde + Ingresar Unidad';
 
 export function buildUnitFlightSignature(unit: {
   unidad_id?: string | null;
@@ -146,7 +86,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
   (
     {
       items,
-      counts,
+      counts: _counts,
       circuitosTimelines,
       onReorderTimeline,
       flyingUnit,
@@ -160,27 +100,6 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
     const [isDraggingCard, setIsDraggingCard] = useState(false);
     const [pinnedKeys, setPinnedKeys] = useState<Record<string, boolean>>({});
     const [editingBadgeKeys, setEditingBadgeKeys] = useState<Record<string, boolean>>({});
-    const tabCounts = useMemo<Record<IdleDockTabKey, number>>(
-      () => ({
-        SIN_ASIGNACION: counts.SIN_ASIGNACION,
-        TERMINADO: counts.TERMINADO,
-        EN_ESPERA: counts.ESPERANDO_BOX + counts.PREASIGNADO,
-      }),
-      [counts.SIN_ASIGNACION, counts.TERMINADO, counts.ESPERANDO_BOX, counts.PREASIGNADO]
-    );
-
-    const [tabState, setTabState] = useState<IdleTabState>(() => ({
-      tabKey:
-        TAB_ORDER.find((t) =>
-          t === 'EN_ESPERA'
-            ? counts.ESPERANDO_BOX + counts.PREASIGNADO > 0
-            : counts[t] > 0
-        ) ?? 'SIN_ASIGNACION',
-      direction: 'next',
-      seq: 0,
-    }));
-
-    const activeTab = tabState.tabKey;
 
     const { setRef: setScrollContainerRef, nodeRef: scrollContainerRef } =
       useDragAutoScroll<HTMLDivElement>({
@@ -195,57 +114,11 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
     const isGlobalCardDragging = useIsCardDragging();
     const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-    const tabRefs = useRef<Partial<Record<IdleDockTabKey, HTMLButtonElement | null>>>({});
-    const activeTabRef = useRef<IdleDockTabKey>(activeTab);
-    activeTabRef.current = activeTab;
 
-    // C0 in-memory grouping por tab (EN_ESPERA ordena primero ESPERANDO_BOX y luego PREASIGNADO)
-    const itemsByTab = useMemo<Record<IdleDockTabKey, IdleDockItem[]>>(() => {
-      const grouped: Record<IdleDockTabKey, IdleDockItem[]> = {
-        SIN_ASIGNACION: [],
-        TERMINADO: [],
-        EN_ESPERA: [],
-      };
-      const reservadoItems: IdleDockItem[] = [];
-      const preasignadoItems: IdleDockItem[] = [];
-      for (const item of items) {
-        if (item.tier === 'SIN_ASIGNACION') {
-          grouped.SIN_ASIGNACION.push(item);
-        } else if (item.tier === 'TERMINADO') {
-          grouped.TERMINADO.push(item);
-        } else if (item.tier === 'ESPERANDO_BOX') {
-          reservadoItems.push(item);
-        } else {
-          preasignadoItems.push(item);
-        }
-      }
-      grouped.EN_ESPERA = [...reservadoItems, ...preasignadoItems];
-      return grouped;
-    }, [items]);
-
-    const nonEmptyTabs = useMemo<IdleDockTabKey[]>(
-      () => TAB_ORDER.filter((t) => itemsByTab[t].length > 0),
-      [itemsByTab]
-    );
-
-    const selectTab = useCallback(
-      (nextTab: IdleDockTabKey, explicitDirection?: 'next' | 'prev') => {
-        if (activeTabRef.current !== nextTab) {
-          setPinnedKeys((prev) => (Object.keys(prev).length > 0 ? {} : prev));
-        }
-        setTabState((prev) => {
-          if (prev.tabKey === nextTab) return prev;
-          const direction =
-            explicitDirection ??
-            (TAB_ORDER.indexOf(nextTab) >= TAB_ORDER.indexOf(prev.tabKey) ? 'next' : 'prev');
-          return {
-            tabKey: nextTab,
-            direction,
-            seq: prev.seq + 1,
-          };
-        });
-      },
-      []
+    // Solo cards sin preasignados (tier === 'SIN_ASIGNACION')
+    const sinAsignarItems = useMemo(
+      () => items.filter((item) => item.tier === 'SIN_ASIGNACION'),
+      [items]
     );
 
     useEffect(() => {
@@ -260,20 +133,6 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       };
     }, []);
 
-    // Al iniciar un vuelo de alta, enfocar inmediatamente Sin asignar para aterrizar la card
-    useEffect(() => {
-      if (flyingUnit) {
-        selectTab('SIN_ASIGNACION');
-      }
-    }, [flyingUnit, selectTab]);
-
-    // Reiniciar scroll horizontal al cambiar de tab
-    useEffect(() => {
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollLeft = 0;
-      }
-    }, [activeTab, scrollContainerRef]);
-
     const hasPinned = Object.keys(pinnedKeys).length > 0;
     const hasEditingBadge = Object.keys(editingBadgeKeys).length > 0;
     const dockState = resolveIdleDockState({
@@ -282,47 +141,6 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       isDraggingCard,
     });
     const dockSpec = IDLE_DOCK_STATE_SPEC[dockState];
-
-    // Recuperación automática en reposo si la tab activa queda vacía y existen otras con unidades
-    useEffect(() => {
-      if (
-        dockState === 'zoom-out' &&
-        !flyingUnit &&
-        itemsByTab[activeTab].length === 0 &&
-        nonEmptyTabs.length > 0
-      ) {
-        selectTab(nonEmptyTabs[0]);
-      }
-    }, [dockState, flyingUnit, itemsByTab, activeTab, nonEmptyTabs, selectTab]);
-
-    // Rotación automática solo en reposo (zoom-out), con >1 sección con unidades y sin reduced-motion
-    useEffect(() => {
-      if (dockState !== 'zoom-out' || flyingUnit || nonEmptyTabs.length <= 1) {
-        return;
-      }
-      if (
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ) {
-        return;
-      }
-
-      const timer = setInterval(() => {
-        setTabState((prev) => {
-          const currentIdx = nonEmptyTabs.indexOf(prev.tabKey);
-          const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % nonEmptyTabs.length;
-          const nextTab = nonEmptyTabs[nextIdx];
-          if (nextTab === prev.tabKey) return prev;
-          return {
-            tabKey: nextTab,
-            direction: 'next',
-            seq: prev.seq + 1,
-          };
-        });
-      }, IDLE_TAB_AUTO_CYCLE_MS);
-
-      return () => clearInterval(timer);
-    }, [dockState, flyingUnit, nonEmptyTabs]);
 
     const handleMouseEnter = useCallback(() => {
       if (leaveTimerRef.current) {
@@ -382,8 +200,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
             scrollContainerRef.current.scrollLeft = 0;
           }
         },
-        focusTier: (tier: IdleHierarchyTier) => {
-          selectTab(mapTierToDockTab(tier));
+        focusTier: (_tier: IdleHierarchyTier) => {
           if (scrollContainerRef.current) {
             scrollContainerRef.current.scrollLeft = 0;
           }
@@ -392,7 +209,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           const sig = buildUnitFlightSignature(unit);
           let el = cardElsRef.current.get(sig) || null;
           if (!el) {
-            const matchedItem = items.find((it) => itemMatchesUnit(it, unit));
+            const matchedItem = sinAsignarItems.find((it) => itemMatchesUnit(it, unit));
             if (matchedItem) {
               el = cardElsRef.current.get(matchedItem.key) || null;
             }
@@ -408,7 +225,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           };
         },
       }),
-      [items, scrollContainerRef, selectTab]
+      [sinAsignarItems, scrollContainerRef]
     );
 
     const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -420,68 +237,33 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       }
     };
 
-    const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
-      let targetIdx: number | null = null;
-      let explicitDir: 'next' | 'prev' | undefined;
-
-      if (e.key === 'ArrowRight') {
-        targetIdx = (currentIdx + 1) % TAB_ORDER.length;
-        explicitDir = 'next';
-      } else if (e.key === 'ArrowLeft') {
-        targetIdx = (currentIdx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
-        explicitDir = 'prev';
-      } else if (e.key === 'Home') {
-        targetIdx = 0;
-      } else if (e.key === 'End') {
-        targetIdx = TAB_ORDER.length - 1;
-      }
-
-      if (targetIdx === null) return;
-      e.preventDefault();
-      const targetTab = TAB_ORDER[targetIdx];
-      selectTab(targetTab, explicitDir);
-      tabRefs.current[targetTab]?.focus();
-    };
-
-    const activeItems = itemsByTab[activeTab];
-    const activeSpec = TAB_SPEC_BY_KEY[activeTab];
-    const panelAnimClass =
-      !flyingUnit && tabState.seq > 0
-        ? tabState.direction === 'next'
-          ? 'animate-idle-tab-next'
-          : 'animate-idle-tab-prev'
-        : '';
-
     return (
       <section
-        aria-label="Contenedor horizontal de unidades idle"
+        aria-label="Contenedor horizontal de unidades sin asignar"
         data-dock-state={dockState}
-        data-active-tier={activeTab}
+        data-active-tier="SIN_ASIGNACION"
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
       >
-        {/* Panel de Patentes de la sección activa */}
+        {/* Panel de Patentes sin asignar */}
         <div
           ref={setScrollContainerRef}
-          role="tabpanel"
-          id={`idle-tabpanel-${activeTab}`}
-          aria-labelledby={`idle-tab-${activeTab}`}
+          aria-label="Unidades sin asignar"
           onWheel={handleWheel}
           className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
           <div
-            key={`${activeTab}-${tabState.seq}`}
             className={`min-w-full w-max px-3 py-2 flex flex-row gap-2.5 ${
-              activeItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
-            } ${panelAnimClass}`}
+              sinAsignarItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+            }`}
           >
-            {activeItems.length === 0 ? (
+            {sinAsignarItems.length === 0 ? (
               <div className="flex items-center justify-center text-xs font-mono text-zinc-600 select-none">
-                <span>{activeSpec.emptyLabel}</span>
+                <span>{EMPTY_SIN_ASIGNAR_LABEL}</span>
               </div>
             ) : (
-              activeItems.map((item) => {
+              sinAsignarItems.map((item) => {
                 const isHiddenForFlight = Boolean(flyingUnit && itemMatchesUnit(item, flyingUnit));
                 const isJustLanded =
                   Boolean(justLandedUnitKey) &&
@@ -513,77 +295,33 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           </div>
         </div>
 
-        {/* Footer del dock: 3 tabs unificadas ubicadas en el bottom (Sin asignar · Finalizó · En espera) */}
+        {/* Footer del dock: subtítulo Sin asignar */}
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setIsHovered((prev) => !prev);
             }
           }}
-          className="h-11 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-t border-zinc-400/70 shrink-0 select-none"
+          className="h-10 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-t border-zinc-400/70 shrink-0 select-none"
         >
-          <div
-            role="tablist"
-            aria-label="Estados de unidades idle"
-            className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar py-1"
-          >
-            {IDLE_TAB_SPECS.map((tab, idx) => {
-              const isActive = tab.tabKey === activeTab;
-              const tierCount = tabCounts[tab.tabKey];
-              const inactiveTextClass = tierCount > 0 ? 'text-zinc-800' : 'text-zinc-600';
-
-              return (
-                <button
-                  key={tab.tabKey}
-                  ref={(el) => {
-                    tabRefs.current[tab.tabKey] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`idle-tab-${tab.tabKey}`}
-                  aria-selected={isActive}
-                  aria-controls={`idle-tabpanel-${tab.tabKey}`}
-                  tabIndex={isActive ? 0 : -1}
-                  onClick={() => selectTab(tab.tabKey)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`relative h-[32px] px-3 border rounded-md inline-flex items-center gap-1.5 text-[11px] font-mono whitespace-nowrap shrink-0 cursor-pointer transition-[background-color,border-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${
-                    isActive
-                      ? tab.activeSurfaceClass
-                      : `bg-transparent border-transparent hover:bg-white/60 hover:text-zinc-950 ${inactiveTextClass}`
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${tab.dotClass}`}
-                    aria-hidden="true"
-                  />
-                  <span className={isActive ? 'font-bold' : 'font-semibold'}>{tab.label}</span>
-                  <span
-                    className={`font-numeric font-bold tabular-nums ${
-                      isActive
-                        ? tab.activeCountClass
-                        : tierCount > 0
-                        ? 'text-zinc-700'
-                        : 'text-zinc-600'
-                    }`}
-                  >
-                    ({tierCount})
-                  </span>
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute bottom-0 left-2 right-2 h-[2px] rounded-full ${tab.activeBarClass}`}
-                    />
-                  )}
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0 bg-emerald-700"
+              aria-hidden="true"
+            />
+            <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
+              Sin asignar
+            </span>
+            <span className="font-numeric text-[11px] font-bold tabular-nums text-emerald-900">
+              ({sinAsignarItems.length})
+            </span>
           </div>
 
           <span
             className="font-numeric tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/80 border border-zinc-400/80 text-zinc-900 shrink-0"
-            title="Total de unidades idle"
+            title="Total de unidades sin asignar"
           >
-            {counts.total}
+            {sinAsignarItems.length}
           </span>
         </div>
       </section>

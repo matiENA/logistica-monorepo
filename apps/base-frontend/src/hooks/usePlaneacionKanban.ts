@@ -572,8 +572,6 @@ export function usePlaneacionKanban(enabled = true) {
     const combined = [
       ...tierSinAsignacion,
       ...tierTerminado,
-      ...tierEsperandoBox,
-      ...tierPreasignado,
     ];
 
     const q = searchQuery.trim().toLowerCase();
