@@ -1,9 +1,15 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, History, MessageSquare, QrCode, Send, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, MessageSquare, QrCode, Send } from 'lucide-react';
 import type { PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
-import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
-import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
+import { splitHourAndDate } from '../common/CardTimestamp';
+import { CardInterventionBadge } from '../common/CardInterventionBadge';
+import {
+  resolveCardResponsable,
+  resolveCardTimestampMeta,
+  resolveFinalizadoBadgeAccent,
+  resolveLocationMeta,
+} from '../../utils/cardStatusMeta';
 
 interface QrTerminadosTabProps {
   terminados: PlaneacionCard[];
@@ -62,6 +68,12 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
           isFinalizado: true,
           salidaAt: card.salida_at,
         });
+        const responsableLabel = resolveCardResponsable({
+          encargadoNombre: card.encargado_nombre,
+          usuariosNombres: card.usuarios_nombres,
+          ubicacionResponsable: card.ubicacion_responsable,
+        });
+        const badgeAccent = resolveFinalizadoBadgeAccent({ isEntregado });
 
         return (
           <button
@@ -102,34 +114,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                   </span>
                 )}
               </div>
-
-              <CardTimestamp
-                iso={tzMeta.iso}
-                theme="auto"
-                size="xs"
-                label={tzMeta.label}
-                labelTone={tzMeta.tone}
-                icon={tzMeta.icon}
-                title={tzMeta.tooltip}
-              />
-            </div>
-
-            {/* Título de última ubicación (WCAG 2.2 AA) */}
-            <div className="flex items-center gap-1 text-[11px] leading-tight min-w-0">
-              <History
-                size={11}
-                strokeWidth={2}
-                aria-hidden="true"
-                focusable="false"
-                className="text-[#475569] dark:text-slate-300 shrink-0"
-              />
-              <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300 shrink-0">
-                {locMeta.shortLabel}
-              </span>
-              <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                {card.zone_name || 'Sin Zona'}
-                {card.box_name ? ` · ${card.box_name}` : ''}
-              </span>
             </div>
 
             <div className="flex items-center justify-between gap-3">
@@ -163,19 +147,27 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
               )}
             </div>
 
-            {(card.usuarios_nombres.length > 0 || notesCount > 0 || isEntregado) && (
+            {/* Badge unificado de última ubicación: ZONA + BOX + TZ TERMINADO + Usuario responsable */}
+            <CardInterventionBadge
+              theme="auto"
+              accent={badgeAccent}
+              density="comfortable"
+              locationLabel={locMeta.shortLabel}
+              locationKind="last_intervention"
+              zoneName={card.zone_name || 'Sin Zona'}
+              boxName={card.box_name}
+              timestampMeta={tzMeta}
+              userName={responsableLabel}
+            />
+
+            {(notesCount > 0 || isEntregado) && (
               <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {isEntregado ? (
+                  {isEntregado && (
                     <span className="truncate text-sky-800 dark:text-sky-300 font-medium">
                       Entregó {card.entregado_por_nombre || 'Encargado'} · Esperando recibido
                     </span>
-                  ) : card.usuarios_nombres.length > 0 ? (
-                    <>
-                      <Users className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                      <span className="truncate">{card.usuarios_nombres.join(', ')}</span>
-                    </>
-                  ) : null}
+                  )}
                 </div>
 
                 {notesCount > 0 && (

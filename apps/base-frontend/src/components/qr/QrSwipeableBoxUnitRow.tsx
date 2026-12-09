@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronsRight, MapPin, MessageSquare } from 'lucide-react
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
+import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 interface QrSwipeableBoxUnitRowProps {
@@ -217,6 +218,15 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               icon={timestampMeta.icon}
               title={timestampMeta.tooltip}
             />
+
+            {card.encargado_nombre && (
+              <CardEncargadoBadge
+                name={card.encargado_nombre}
+                confirmed
+                theme="auto"
+                size="xs"
+              />
+            )}
 
             {notesCount > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-numeric text-slate-600 dark:text-slate-300">

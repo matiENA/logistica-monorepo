@@ -6,13 +6,17 @@ import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacion
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
+import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import {
   CardInterventionBadge,
   type InterventionBadgeAccent,
 } from '../common/CardInterventionBadge';
 import {
+  isCardEncargadoConfirmed,
   resolveCardGeneralStatus,
+  resolveCardResponsable,
   resolveCardTimestampMeta,
+  resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -327,11 +331,15 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   });
 
   const isEntregaEnCamino = isPreasignadoHold && Boolean(card.entrega_en_camino);
+  const isFinalizadoEntregado = isFinalizado && Boolean(card.entregado_at);
 
   const hasPriorOrOtherIntervention =
     isPreasignadoHold &&
     (isUnfinalizedPreasignado || Boolean(lastZone || card.salida_previa_at));
-  const interventionAccent: InterventionBadgeAccent = isUnfinalizedPreasignado
+  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizado;
+  const interventionAccent: InterventionBadgeAccent = isFinalizado
+    ? resolveFinalizadoBadgeAccent({ isEntregado: isFinalizadoEntregado })
+    : isUnfinalizedPreasignado
     ? 'amber'
     : isEntregaEnCamino
     ? 'sky'
@@ -340,6 +348,17 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     : isFreedPreasignado
     ? 'emerald'
     : 'neutral';
+  const interventionResponsable = isFinalizado
+    ? resolveCardResponsable({
+        encargadoNombre: card.encargado_nombre,
+        usuariosNombres: card.usuarios_nombres,
+        ubicacionResponsable: card.ubicacion_responsable,
+      })
+    : card.ubicacion_responsable || null;
+  const encargadoConfirmed = isCardEncargadoConfirmed({
+    isHold: isPreasignadoHold,
+    encargadoConfirmadoAt: card.encargado_confirmado_at,
+  });
 
   const hasReservadoPriorIntervention =
     isReservado &&
@@ -363,7 +382,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const statusDotClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-700'
-      : isEntregaEnCamino
+      : isEntregaEnCamino || isFinalizadoEntregado
       ? 'bg-sky-700'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
         generalStatus.status === 'TRABAJANDO_AFUERA'
@@ -376,7 +395,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const statusCompactTextClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-[#1E40AF]'
-      : isEntregaEnCamino
+      : isEntregaEnCamino || isFinalizadoEntregado
       ? 'text-sky-800'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'text-[#78350F]'
@@ -390,7 +409,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const statusPillClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-100/90 border-blue-700/40 text-[#1E3A8A]'
-      : isEntregaEnCamino
+      : isEntregaEnCamino || isFinalizadoEntregado
       ? 'bg-sky-100/95 border-sky-700/45 text-sky-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'bg-amber-200/80 border-amber-700/40 text-[#78350F]'
@@ -856,9 +875,9 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         >
           {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-            {hasPriorOrOtherIntervention ? (
+            {useInterventionBadge ? (
               <span
-                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[140px] truncate ${statusPillClass}`}
+                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[168px] truncate ${statusPillClass}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                 <span className="truncate">{generalStatus.expandedLabel}</span>
@@ -875,7 +894,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             )}
 
             <div className="flex items-center gap-1 shrink-0">
-              {!hasPriorOrOtherIntervention && (
+              {!useInterventionBadge && (
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[118px] truncate ${statusPillClass}`}
                 >
@@ -924,15 +943,28 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             </div>
           </div>
 
-          {hasPriorOrOtherIntervention ? (
+          {/* Badge de encargado asignado (solo nombre + icono flat; en FINALIZÓ vive dentro de CardInterventionBadge junto al TZ) */}
+          {!isFinalizado && card.encargado_nombre && (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <CardEncargadoBadge
+                name={card.encargado_nombre}
+                confirmed={encargadoConfirmed}
+                theme="light"
+                size="xs"
+              />
+            </div>
+          )}
+
+          {useInterventionBadge ? (
             <CardInterventionBadge
               theme="light"
               accent={interventionAccent}
               locationLabel={locationMeta.shortLabel}
               locationKind={isUnfinalizedPreasignado ? 'other_zone' : 'last_intervention'}
-              zoneName={lastZone || 'Sin Zona'}
-              boxName={lastBox || 'Sin Box'}
+              zoneName={isFinalizado ? card.zone_name || 'Sin Zona' : lastZone || 'Sin Zona'}
+              boxName={isFinalizado ? card.box_name || '' : lastBox || 'Sin Box'}
               timestampMeta={timestampMeta}
+              userName={interventionResponsable}
             />
           ) : (
             <>
@@ -978,6 +1010,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                   zoneName={card.salida_origen_zone || 'Zona previa'}
                   boxName={card.salida_origen_box}
                   timestampMeta={reservadoPriorTimestampMeta}
+                  userName={card.salida_origen_responsable}
                   className="mt-0.5"
                 />
               )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { History, Navigation } from 'lucide-react';
+import { History, Navigation, User } from 'lucide-react';
 import { CardTimestamp } from './CardTimestamp';
 import type { CardTimestampMeta } from '../../utils/cardStatusMeta';
 
@@ -13,6 +13,8 @@ export interface CardInterventionBadgeProps {
   zoneName: string;
   boxName?: string | null;
   timestampMeta: CardTimestampMeta;
+  userName?: string | null;
+  userTitle?: string;
   density?: 'compact' | 'comfortable';
   title?: string;
   className?: string;
@@ -24,6 +26,7 @@ interface AccentThemeSpec {
   keyText: string;
   zoneText: string;
   boxText: string;
+  userText: string;
 }
 
 const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAccent, AccentThemeSpec>> = {
@@ -34,6 +37,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#78350F]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
+      userText: 'text-[#0F172A]',
     },
     emerald: {
       container: 'bg-emerald-100/80 border-emerald-700/45',
@@ -41,6 +45,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#166534]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
+      userText: 'text-[#0F172A]',
     },
     sky: {
       container: 'bg-sky-100/90 border-sky-700/45',
@@ -48,6 +53,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#075985]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
+      userText: 'text-[#0F172A]',
     },
     danger: {
       container: 'bg-red-50 border-red-600/45',
@@ -55,6 +61,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#B91C1C]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
+      userText: 'text-[#0F172A]',
     },
     neutral: {
       container: 'bg-slate-100/90 border-slate-400/70',
@@ -62,6 +69,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#475569]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
+      userText: 'text-[#0F172A]',
     },
   },
   dark: {
@@ -71,6 +79,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-amber-200/90',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-amber-300',
+      userText: 'text-amber-100',
     },
     emerald: {
       container: 'bg-emerald-500/15 border-emerald-400/45',
@@ -78,6 +87,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-emerald-200/90',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-emerald-300',
+      userText: 'text-emerald-100',
     },
     sky: {
       container: 'bg-sky-500/15 border-sky-400/45',
@@ -85,6 +95,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-sky-200/90',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-sky-300',
+      userText: 'text-sky-100',
     },
     danger: {
       container: 'bg-red-500/15 border-red-400/45',
@@ -92,6 +103,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-red-200/90',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-red-200',
+      userText: 'text-red-100',
     },
     neutral: {
       container: 'bg-white/[0.06] border-white/20',
@@ -99,6 +111,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-slate-300',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-emerald-300',
+      userText: 'text-[#F8FAFC]',
     },
   },
   auto: {
@@ -108,6 +121,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#78350F] dark:text-amber-200/90',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-amber-300',
+      userText: 'text-[#0F172A] dark:text-amber-100',
     },
     emerald: {
       container: 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-700/40 dark:border-emerald-400/45',
@@ -115,6 +129,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#166534] dark:text-emerald-200/90',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-emerald-300',
+      userText: 'text-[#0F172A] dark:text-emerald-100',
     },
     sky: {
       container: 'bg-sky-50 dark:bg-sky-500/15 border-sky-700/45 dark:border-sky-400/45',
@@ -122,6 +137,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#075985] dark:text-sky-200/90',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-sky-300',
+      userText: 'text-[#0F172A] dark:text-sky-100',
     },
     danger: {
       container: 'bg-red-50 dark:bg-red-500/15 border-red-600/45 dark:border-red-400/45',
@@ -129,6 +145,7 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#B91C1C] dark:text-red-200/90',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-red-200',
+      userText: 'text-[#0F172A] dark:text-red-100',
     },
     neutral: {
       container: 'bg-slate-100/90 dark:bg-white/[0.06] border-slate-400/70 dark:border-white/20',
@@ -136,14 +153,15 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       keyText: 'text-[#475569] dark:text-slate-300',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-emerald-300',
+      userText: 'text-[#0F172A] dark:text-[#F8FAFC]',
     },
   },
 };
 
 /**
  * Badge con accent color (/ui-design-system: WCAG 2.2 AA >= 4.5:1 texto, SC 1.4.11 >= 3:1 borde, flat icons).
- * Encierra ubicación (Zona · Box) + hora y fecha cuando la card está en espera o en otro box
- * y conserva la información de su última intervención.
+ * Encierra ubicación (Zona · Box) + TZ operativo + usuario responsable cuando la card está
+ * finalizada, en espera con última intervención o activa en otra zona.
  */
 export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
   theme,
@@ -153,6 +171,8 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
   zoneName,
   boxName,
   timestampMeta,
+  userName,
+  userTitle,
   density = 'compact',
   title,
   className = '',
@@ -161,6 +181,7 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
   const isComfortable = density === 'comfortable';
   const cleanZone = zoneName?.trim() || 'Sin Zona';
   const cleanBox = boxName?.trim() || '';
+  const cleanUser = userName?.trim() || '';
 
   return (
     <div
@@ -223,17 +244,36 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
         )}
       </div>
 
-      {timestampMeta.iso && (
-        <div className="flex items-baseline min-w-0 pt-0.5">
-          <CardTimestamp
-            iso={timestampMeta.iso}
-            theme={theme}
-            size={isComfortable ? 'sm' : 'xs'}
-            label={timestampMeta.label}
-            labelTone={timestampMeta.tone}
-            icon={timestampMeta.icon}
-            title={timestampMeta.tooltip}
-          />
+      {(timestampMeta.iso || cleanUser) && (
+        <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5 min-w-0 pt-0.5">
+          {timestampMeta.iso && (
+            <CardTimestamp
+              iso={timestampMeta.iso}
+              theme={theme}
+              size={isComfortable ? 'sm' : 'xs'}
+              label={timestampMeta.label}
+              labelTone={timestampMeta.tone}
+              icon={timestampMeta.icon}
+              title={timestampMeta.tooltip}
+            />
+          )}
+          {cleanUser && (
+            <span
+              title={userTitle || `Responsable: ${cleanUser}`}
+              className={`inline-flex items-center gap-1 min-w-0 max-w-full font-mono font-bold leading-none ${
+                isComfortable ? 'text-[10.5px]' : 'text-[9.5px]'
+              } ${spec.userText}`}
+            >
+              <User
+                size={isComfortable ? 11 : 10}
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+                className={`shrink-0 ${spec.headerText}`}
+              />
+              <span className="truncate">{cleanUser}</span>
+            </span>
+          )}
         </div>
       )}
     </div>

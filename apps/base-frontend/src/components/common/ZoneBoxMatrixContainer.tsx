@@ -28,6 +28,8 @@ interface OpenOperarioMenuState {
 export interface ZoneBoxSlotItem {
   boxId: string | null;
   boxName: string;
+  permiteAdentro?: boolean;
+  permiteAfuera?: boolean;
   operarios?: TallerBoxOperario[];
   adentro: TallerCardItem[];
   afuera: TallerCardItem[];
@@ -485,10 +487,13 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         {slots.map((slot) => {
           const targetAdentro = resolveTarget(slot.boxId, 'adentro');
           const targetAfuera = resolveTarget(slot.boxId, 'afuera');
+          const allowsAdentro = slot.permiteAdentro !== false;
+          const allowsAfuera = slot.permiteAfuera !== false;
           const isOperarioDragActive = canManageOperarios && draggingOperario !== null;
 
           const isOverAdentro =
             !readOnly &&
+            allowsAdentro &&
             !isOperarioDragActive &&
             isDragging &&
             dragOverTarget?.col === 'INICIO' &&
@@ -498,6 +503,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
 
           const isOverAfuera =
             !readOnly &&
+            allowsAfuera &&
             !isOperarioDragActive &&
             isDragging &&
             dragOverTarget?.col === 'INICIO' &&
@@ -580,6 +586,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
+                        if (!allowsAdentro) return;
                         onTargetDragOver?.(e, targetAdentro);
                       }
                 }
@@ -614,11 +621,17 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
+                        if (!allowsAdentro) {
+                          e.preventDefault();
+                          return;
+                        }
                         onTargetDrop?.(e, targetAdentro);
                       }
                 }
                 className={`flex-[65] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-t-lg ${
-                  isOverAdentro
+                  !allowsAdentro
+                    ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    : isOverAdentro
                     ? 'bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60'
                     : 'bg-transparent'
                 }`}
@@ -627,9 +640,15 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
                     ADENTRO
                   </span>
-                  <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
-                    {slot.adentro.length}
-                  </span>
+                  {!allowsAdentro ? (
+                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                      NO DISP.
+                    </span>
+                  ) : (
+                    <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
+                      {slot.adentro.length}
+                    </span>
+                  )}
                 </div>
 
                 {isOverAdentro && (
@@ -647,7 +666,13 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 no-scrollbar"
                 >
                   {slot.adentro.length === 0 ? (
-                    renderEmptyBoxOperarios(slot.operarios, 'min-h-[72px]')
+                    !allowsAdentro ? (
+                      <div className="h-full min-h-[72px] rounded-lg border border-dashed border-zinc-700/40 flex items-center justify-center text-[11px] font-mono text-zinc-500 select-none">
+                        No disponible
+                      </div>
+                    ) : (
+                      renderEmptyBoxOperarios(slot.operarios, 'min-h-[72px]')
+                    )
                   ) : (
                     slot.adentro.map((item) => (
                       <TallerUnitCard
@@ -688,6 +713,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
+                        if (!allowsAfuera) return;
                         onTargetDragOver?.(e, targetAfuera);
                       }
                 }
@@ -722,11 +748,17 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
+                        if (!allowsAfuera) {
+                          e.preventDefault();
+                          return;
+                        }
                         onTargetDrop?.(e, targetAfuera);
                       }
                 }
                 className={`flex-[35] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-b-lg ${
-                  isOverAfuera
+                  !allowsAfuera
+                    ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    : isOverAfuera
                     ? 'bg-amber-500/10 ring-1 ring-inset ring-amber-400/60'
                     : 'bg-transparent'
                 }`}
@@ -735,9 +767,15 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
                     AFUERA
                   </span>
-                  <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
-                    {slot.afuera.length}
-                  </span>
+                  {!allowsAfuera ? (
+                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                      NO DISP.
+                    </span>
+                  ) : (
+                    <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
+                      {slot.afuera.length}
+                    </span>
+                  )}
                 </div>
 
                 {isOverAfuera && (
@@ -755,7 +793,13 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 no-scrollbar"
                 >
                   {slot.afuera.length === 0 ? (
-                    renderEmptyBoxOperarios(slot.operarios, 'min-h-[56px]')
+                    !allowsAfuera ? (
+                      <div className="h-full min-h-[56px] rounded-lg border border-dashed border-zinc-700/40 flex items-center justify-center text-[11px] font-mono text-zinc-500 select-none">
+                        No disponible
+                      </div>
+                    ) : (
+                      renderEmptyBoxOperarios(slot.operarios, 'min-h-[56px]')
+                    )
                   ) : (
                     slot.afuera.map((item) => (
                       <TallerUnitCard

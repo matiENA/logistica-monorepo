@@ -583,6 +583,7 @@ export const QrIngresoPage: React.FC = () => {
             <QrPendientesReservadosTab
               reservados={reservados}
               pendientes={pendientes}
+              currentUserId={sessionUser.id}
               loading={boardLoading}
               onAssignBoxFromReservado={(card, preferredEstado) =>
                 setSheet({

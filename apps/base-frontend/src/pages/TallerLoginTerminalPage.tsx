@@ -311,6 +311,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           box_name: b.box_name,
           zone_id: board.taller_zone_map!.zone_id,
           zone_name: board.taller_zone_map!.zone_name,
+          permite_adentro: b.permite_adentro ?? true,
+          permite_afuera: b.permite_afuera ?? true,
           operarios: (b.operarios || []) as TallerBoxOperario[],
         }))
         .sort((a, b) =>
@@ -323,8 +325,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
     return [...filtered]
       .map((b) => ({
         ...b,
+        permite_adentro: b.permite_adentro ?? true,
+        permite_afuera: b.permite_afuera ?? true,
         operarios: catalogUsers
-          .filter((u) => u.rol === 'operario' && u.box_id === b.id)
+          .filter((u) => u.rol === 'operario' && (u.box_ids?.includes(b.id) || u.box_id === b.id))
           .map((u) => ({ id: u.id, nombre_usuario: u.nombre_usuario }))
           .sort((a, bOp) =>
             a.nombre_usuario.localeCompare(bOp.nombre_usuario, 'es', { sensitivity: 'base' })
@@ -573,6 +577,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         encargado_id: h.encargado_id ?? null,
         encargado_nombre: h.encargado_nombre ?? null,
         encargado_at: h.encargado_at ?? null,
+        encargado_confirmado_at: h.encargado_confirmado_at ?? null,
         salida_previa_at: h.salida_previa_at,
         salida_origen_box: h.salida_origen_box,
         salida_origen_zone: h.salida_origen_zone,
@@ -580,6 +585,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         ubicacion_actual_zone: h.ubicacion_actual_zone,
         ubicacion_actual_at: h.ubicacion_actual_at ?? null,
         ubicacion_actual_estado: h.ubicacion_actual_estado ?? null,
+        ubicacion_responsable: h.ubicacion_responsable ?? null,
         ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         ultima_tarea: h.ultima_tarea,
         ultima_tarea_usuario: h.ultima_tarea_usuario,
@@ -635,13 +641,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
         encargado_id: c.encargado_id ?? null,
         encargado_nombre: c.encargado_nombre ?? null,
         encargado_at: c.encargado_at ?? null,
+        encargado_confirmado_at: c.encargado_confirmado_at ?? null,
         notes: c.notes,
         notes_count: c.notes_count ?? c.notes.length,
         salida_previa_at: c.salida_previa_at ?? null,
         salida_origen_box: c.salida_origen_box ?? null,
         salida_origen_zone: c.salida_origen_zone ?? null,
+        salida_origen_responsable: c.salida_origen_responsable ?? null,
         ubicacion_actual_box: c.ubicacion_actual_box ?? null,
         ubicacion_actual_zone: c.ubicacion_actual_zone ?? null,
+        ubicacion_responsable: c.ubicacion_responsable ?? null,
         entregado_at: c.entregado_at ?? null,
         entregado_por_nombre: c.entregado_por_nombre ?? null,
         entregado_destino_zone_id: c.entregado_destino_zone_id ?? null,
@@ -677,6 +686,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const slots: Array<{
       boxId: string | null;
       boxName: string;
+      permiteAdentro: boolean;
+      permiteAfuera: boolean;
       operarios: TallerBoxOperario[];
       adentro: TallerCardItem[];
       afuera: TallerCardItem[];
@@ -685,6 +696,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
       return {
         boxId: b.id,
         boxName: b.box_name,
+        permiteAdentro: b.permite_adentro !== false,
+        permiteAfuera: b.permite_afuera !== false,
         operarios: b.operarios,
         adentro: boxItems.filter((item) => item.estado !== 'afuera'),
         afuera: boxItems.filter((item) => item.estado === 'afuera'),
@@ -698,6 +711,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
       slots.push({
         boxId: null,
         boxName: slots.length === 0 ? activeZoneLabel : 'SIN BOX',
+        permiteAdentro: true,
+        permiteAfuera: true,
         operarios: [],
         adentro: unmappedItems.filter((item) => item.estado !== 'afuera'),
         afuera: unmappedItems.filter((item) => item.estado === 'afuera'),
@@ -765,6 +780,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
       return;
     }
 
+    if (targetCol === 'INICIO' && targetBoxObj && targetEstado) {
+      if (targetEstado === 'adentro' && targetBoxObj.permite_adentro === false) {
+        toast.error(`El box ${targetBoxName} no admite posicionamiento ADENTRO.`);
+        return;
+      }
+      if (targetEstado === 'afuera' && targetBoxObj.permite_afuera === false) {
+        toast.error(`El box ${targetBoxName} no admite posicionamiento AFUERA.`);
+        return;
+      }
+    }
+
     setItemBusy(item.id, true);
     try {
       // 1. HOLD -> LLEGADA / INICIO (HOLD -> LLEGADA imprime solo zona; HOLD -> INICIO usa boxId + estado)
@@ -810,9 +836,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
               ? [user.nombre_usuario]
               : []
             : [],
-          encargado_id: iniciarInmediato && isEncargado ? user.id : null,
-          encargado_nombre: iniciarInmediato && isEncargado ? user.nombre_usuario : null,
-          encargado_at: iniciarInmediato && isEncargado ? nowIso : null,
+          encargado_id: item.encargado_id ?? (iniciarInmediato && isEncargado ? user.id : null),
+          encargado_nombre:
+            item.encargado_nombre ?? (iniciarInmediato && isEncargado ? user.nombre_usuario : null),
+          encargado_at:
+            item.encargado_at ?? (iniciarInmediato && isEncargado ? nowIso : null),
+          encargado_confirmado_at:
+            item.encargado_confirmado_at ??
+            (item.encargado_id || isEncargado ? nowIso : null),
           notes: item.notes && item.notes.length > 0 ? item.notes : [],
           notes_count: item.notes_count ?? item.notes?.length ?? 0,
           salida_previa_at: item.salida_previa_at,
@@ -923,7 +954,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
             action: 'INICIAR',
             ...(shouldPatchBox && targetBoxId ? { boxId: targetBoxId } : {}),
             estado: targetEstado ?? 'adentro',
-            usuariosIds: nextUsers,
+            ...(isEncargado ? { usuariosIds: nextUsers } : {}),
           });
         } catch (err) {
           console.error('Error iniciando tarea:', err);
@@ -1245,6 +1276,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           await actualizarProceso(item.id, { action: 'FINALIZAR' });
         } catch (err) {
           console.error('Error finalizando salida:', err);
+          toast.error(err instanceof Error ? err.message : 'Error finalizando proceso');
           setBoard(prevBoard);
         }
         return;
@@ -1382,6 +1414,29 @@ export const TallerLoginTerminalPage: React.FC = () => {
       };
     }
 
+    if (item.col === 'HOLD' && target.col === 'LLEGADA') {
+      return {
+        item,
+        target,
+        kind: 'CAMBIO_ZONA',
+        title: 'Confirmar ingreso a En Zona',
+        unitLabel: formatUnitLabel(item),
+        tractorPlate,
+        semiPlate,
+        tractorN,
+        semiN,
+        sourceBoxName: null,
+        targetBoxName: 'En Espera (Sin Box)',
+        sourceUsers,
+        targetUsers: [],
+        sourceEncargado,
+        targetEncargado: sourceEncargado || (isEncargado ? user.nombre_usuario : null),
+        estadoAplicar: 'EN ZONA (RESERVADO)',
+        rowEffectNote:
+          'Saca la unidad de Pendiente hacia En Zona y confirma el encargado asignado.',
+      };
+    }
+
     if (item.col === 'INICIO' && target.col === 'LLEGADA') {
       return {
         item,
@@ -1398,7 +1453,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         sourceUsers,
         targetUsers: [],
         sourceEncargado,
-        targetEncargado: null,
+        targetEncargado: sourceEncargado,
         estadoAplicar: 'EN ZONA · MISMA ZONA',
         rowEffectNote:
           'Aviso DB: se cierra el proceso actual y se abre un nuevo proceso en RESERVADO para la misma zona (sin box ni usuarios asignados).',
@@ -1565,8 +1620,27 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const item = sourceList.find((x) => x.id === payload.id);
     if (!item) return;
 
+    if (item.encargado_id && user) {
+      const isTallerZone = (user.zone_name || '').trim().toUpperCase() === 'TALLER';
+      if (isEncargado && item.encargado_id !== user.id) {
+        toast.error(
+          `Esta parada está preasignada a ${item.encargado_nombre || 'otro encargado'}; solo ese encargado puede confirmar este movimiento.`
+        );
+        return;
+      }
+      if (isTallerZone && !isEncargado) {
+        toast.error(
+          `En Taller, esta parada está preasignada a ${item.encargado_nombre || 'un encargado'}; requiere confirmación de ese encargado.`
+        );
+        return;
+      }
+    }
+
     const requiresConfirm =
-      target.col === 'SALIDA' || target.col === 'INICIO' || item.col === 'INICIO';
+      target.col === 'SALIDA' ||
+      target.col === 'INICIO' ||
+      item.col === 'INICIO' ||
+      (item.col === 'HOLD' && target.col === 'LLEGADA');
     if (requiresConfirm) {
       const confirmData = buildPendingMoveConfirm(item, target);
       if (confirmData) {
@@ -2024,9 +2098,21 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       busyIds={busyIds}
                       isDragging={dragging !== null}
                       dragOverTarget={dragOverTarget}
-                      canDropOnTarget={(target: ZoneDropTarget) =>
-                        dragging !== null && canDropTarget(dragging, target)
-                      }
+                      canDropOnTarget={(target: ZoneDropTarget) => {
+                        if (dragging === null || !canDropTarget(dragging, target)) return false;
+                        if (target.col === 'INICIO' && target.boxId && target.estado) {
+                          const targetBox = sectorBoxes.find((b) => b.id === target.boxId);
+                          if (targetBox) {
+                            if (target.estado === 'adentro' && targetBox.permite_adentro === false) {
+                              return false;
+                            }
+                            if (target.estado === 'afuera' && targetBox.permite_afuera === false) {
+                              return false;
+                            }
+                          }
+                        }
+                        return true;
+                      }}
                       resolveDropTarget={resolveZoneDropTarget}
                       onTargetDragOver={handleTargetDragOver}
                       onTargetDrop={handleTargetDrop}

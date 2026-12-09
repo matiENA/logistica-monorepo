@@ -406,3 +406,49 @@ export function resolveCardGeneralStatus(params: {
     expandedLabel: 'PREASIGNADO',
   };
 }
+
+/**
+ * Fuente única de verdad en los 3 links (/coordinacion, /taller, /qr) para resolver el usuario
+ * responsable de una card o ubicación: prioriza `encargadoNombre` y usa `usuariosNombres` como fallback.
+ */
+export function resolveCardResponsable(params: {
+  encargadoNombre?: string | null;
+  usuariosNombres?: readonly string[] | null;
+  ubicacionResponsable?: string | null;
+  preferUbicacion?: boolean;
+}): string | null {
+  const cleanUbic = params.ubicacionResponsable?.trim() || null;
+  const cleanEnc = params.encargadoNombre?.trim() || null;
+  const cleanUsers = (params.usuariosNombres || [])
+    .map((u) => u.trim())
+    .filter(Boolean);
+  const joinedUsers = cleanUsers.length > 0 ? cleanUsers.join(', ') : null;
+
+  if (params.preferUbicacion && cleanUbic) {
+    return cleanUbic;
+  }
+  return cleanEnc || joinedUsers || cleanUbic || null;
+}
+
+/**
+ * Determina si el encargado asignado a la card ya fue confirmado operativamente.
+ * Toda card fuera de PREASIGNADO (RESERVADO, TRABAJANDO, FINALIZÓ) ya superó la instancia pendiente.
+ */
+export function isCardEncargadoConfirmed(params: {
+  isHold: boolean;
+  encargadoConfirmadoAt?: string | null;
+}): boolean {
+  if (!params.isHold) return true;
+  return Boolean(params.encargadoConfirmadoAt);
+}
+
+/**
+ * Acento cromático unificado WCAG 2.2 (regla 60-30-10) para el badge de última ubicación en FINALIZÓ:
+ * - `sky` cuando ya se registró entrega hacia la siguiente zona.
+ * - `neutral` en el resto de estados finalizados para no competir con alertas activas (amber/emerald).
+ */
+export function resolveFinalizadoBadgeAccent(params: {
+  isEntregado?: boolean;
+}): 'sky' | 'neutral' {
+  return params.isEntregado ? 'sky' : 'neutral';
+}

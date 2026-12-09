@@ -469,6 +469,7 @@ export async function actualizarProceso(
     estado?: EstadoBox | null;
     usuariosIds?: string[];
     targetEstado?: 'LLEGADA' | 'INICIO';
+    encargadoId?: string | null;
     action?:
       | 'INICIAR'
       | 'FINALIZAR'
@@ -503,6 +504,7 @@ export async function crearHold(payload: {
   semiId?: string | null;
   orden?: number;
   usuariosIds?: string[];
+  encargadoId?: string | null;
   notaPlanificacion?: string | null;
   procesoOrigenId?: string | null;
 }) {

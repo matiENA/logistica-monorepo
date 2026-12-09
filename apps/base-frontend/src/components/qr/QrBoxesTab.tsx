@@ -71,6 +71,8 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
         ];
         const isOccupied = items.length > 0;
         const operarios = box.operarios || [];
+        const isBoxDisabled =
+          !isVirtualSinBox && box.permite_adentro === false && box.permite_afuera === false;
 
         return (
           <article
@@ -102,7 +104,7 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                       <span>Operarios</span>
                     </button>
 
-                    {isOccupied && (
+                    {isOccupied && !isBoxDisabled && (
                       <button
                         type="button"
                         onClick={() => onSelectBoxToAssignUnit(box)}
@@ -145,6 +147,12 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                     onSwipeToTerminados={() => onSwipeUnitToTerminados(card, box)}
                   />
                 ))}
+              </div>
+            ) : isBoxDisabled ? (
+              <div className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900/30 opacity-65">
+                <span className="text-sm text-slate-500 dark:text-slate-400">
+                  Box no disponible para ingreso de unidades
+                </span>
               </div>
             ) : (
               <button

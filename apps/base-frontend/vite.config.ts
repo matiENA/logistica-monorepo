@@ -42,11 +42,11 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: process.env.BACKEND_URL || 'http://localhost:3005',
+        target: 'http://localhost:4000',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: process.env.BACKEND_URL || 'http://localhost:3005',
+        target: 'http://localhost:4000',
         ws: true,
       },
     },

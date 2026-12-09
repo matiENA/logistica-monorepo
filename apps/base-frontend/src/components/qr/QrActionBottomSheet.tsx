@@ -36,8 +36,15 @@ import {
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
+import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
-import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
+import {
+  isCardEncargadoConfirmed,
+  resolveCardResponsable,
+  resolveCardTimestampMeta,
+  resolveFinalizadoBadgeAccent,
+  resolveLocationMeta,
+} from '../../utils/cardStatusMeta';
 
 export type QrBottomSheetState =
   | { kind: 'unit_card'; card: PlaneacionCard; estadoActual?: EstadoBox | null }
@@ -124,8 +131,18 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     setNoteText('');
 
     if (sheet?.kind === 'assign_box') {
+      const presetBox = sheet.presetBoxId
+        ? boxes.find((b) => b.box_id === sheet.presetBoxId) || null
+        : null;
+      const preferred = sheet.presetEstado || 'adentro';
+      const resolvedEstado =
+        presetBox && preferred === 'adentro' && presetBox.permite_adentro === false && presetBox.permite_afuera !== false
+          ? 'afuera'
+          : presetBox && preferred === 'afuera' && presetBox.permite_afuera === false && presetBox.permite_adentro !== false
+          ? 'adentro'
+          : preferred;
       setSelectedBoxId(sheet.presetBoxId || '');
-      setSelectedEstado(sheet.presetEstado || 'adentro');
+      setSelectedEstado(resolvedEstado);
       if (sheet.presetCard) {
         setSelectedUnitKey(`card:${sheet.presetCard.proceso_id}`);
       } else if (sheet.presetHold) {
@@ -157,6 +174,18 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       : null;
 
   const physicalBoxes = boxes.filter((b) => b.box_id !== '__SIN_BOX__');
+
+  const boxAllowsEstado = (box: TallerBoxSlot | null | undefined, est: EstadoBox): boolean => {
+    if (!box) return true;
+    return est === 'adentro' ? box.permite_adentro !== false : box.permite_afuera !== false;
+  };
+
+  const resolveEstadoForBox = (box: TallerBoxSlot | null | undefined, preferred: EstadoBox): EstadoBox => {
+    if (!box) return preferred;
+    if (boxAllowsEstado(box, preferred)) return preferred;
+    const fallback: EstadoBox = preferred === 'adentro' ? 'afuera' : 'adentro';
+    return boxAllowsEstado(box, fallback) ? fallback : preferred;
+  };
 
   const getBoxOperarioIds = (box: TallerBoxSlot): string[] =>
     (box.operarios || []).map((o) => o.id);
@@ -639,19 +668,40 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
           </div>
 
-          {card.salida_at && (
-            <div className="flex items-center justify-center">
-              <CardTimestamp
-                iso={card.salida_at}
+          {(() => {
+            const locMeta = resolveLocationMeta({
+              isHold: false,
+              isFinalizado: true,
+              isReservado: false,
+              isTrabajando: false,
+              currentZone: card.zone_name,
+            });
+            const tzMeta = resolveCardTimestampMeta({
+              isHold: false,
+              isReservado: false,
+              isTrabajando: false,
+              isFinalizado: true,
+              salidaAt: card.salida_at,
+            });
+            const responsable = resolveCardResponsable({
+              encargadoNombre: card.encargado_nombre,
+              usuariosNombres: card.usuarios_nombres,
+              ubicacionResponsable: card.ubicacion_responsable,
+            });
+            return (
+              <CardInterventionBadge
                 theme="auto"
-                size="sm"
-                label="TERMINADO"
-                labelTone="neutral"
-                icon="check"
-                title="Horario en que finalizó la intervención en esta zona"
+                accent={resolveFinalizadoBadgeAccent({ isEntregado })}
+                density="comfortable"
+                locationLabel={locMeta.shortLabel}
+                locationKind="last_intervention"
+                zoneName={card.zone_name || 'Sin Zona'}
+                boxName={card.box_name}
+                timestampMeta={tzMeta}
+                userName={responsable}
               />
-            </div>
-          )}
+            );
+          })()}
 
           {/* QR Embebido para traspaso Mobile x Mobile */}
           {!confirmAction && !showChangeBoxPicker && !showDeliveryZonePicker && (
@@ -780,22 +830,26 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 ))}
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {physicalBoxes.map((box) => (
-                  <button
-                    key={box.box_id}
-                    type="button"
-                    onClick={() =>
-                      setConfirmAction({
-                        type: 'reabrir_box',
-                        targetBox: box,
-                        nextEstado: selectedEstado,
-                      })
-                    }
-                    className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-numeric font-bold text-base text-slate-900 dark:text-white"
-                  >
-                    {formatBoxShortCode(box.box_name)}
-                  </button>
-                ))}
+                {physicalBoxes.map((box) => {
+                  const allowed = boxAllowsEstado(box, selectedEstado);
+                  return (
+                    <button
+                      key={box.box_id}
+                      type="button"
+                      disabled={!allowed}
+                      onClick={() =>
+                        setConfirmAction({
+                          type: 'reabrir_box',
+                          targetBox: box,
+                          nextEstado: selectedEstado,
+                        })
+                      }
+                      className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                    >
+                      {formatBoxShortCode(box.box_name)}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
@@ -889,7 +943,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       ? pendientes.find((h) => `hold:${h.hold_id}` === selectedUnitKey) || sheet.presetHold || null
       : null;
 
-    const canSubmitAssign = Boolean((targetCard || targetHold) && selectedBox);
+    const canSubmitAssign = Boolean(
+      (targetCard || targetHold) && selectedBox && boxAllowsEstado(selectedBox, selectedEstado)
+    );
 
     const handleConfirmAssign = async () => {
       if (!selectedBox) return;
@@ -1120,12 +1176,17 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 {physicalBoxes.map((box) => {
                   const count = box.adentro.length + box.afuera.length;
                   const active = selectedBoxId === box.box_id;
+                  const boxDisabled = box.permite_adentro === false && box.permite_afuera === false;
                   return (
                     <button
                       key={box.box_id}
                       type="button"
-                      onClick={() => setSelectedBoxId(box.box_id)}
-                      className={`min-h-[52px] rounded-xl border px-2 py-2 flex flex-col items-center justify-center transition-colors ${
+                      disabled={boxDisabled}
+                      onClick={() => {
+                        setSelectedBoxId(box.box_id);
+                        setSelectedEstado((prev) => resolveEstadoForBox(box, prev));
+                      }}
+                      className={`min-h-[52px] rounded-xl border px-2 py-2 flex flex-col items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
                         active
                           ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-400 dark:bg-emerald-600'
                           : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#070A0F] text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1136,14 +1197,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       </span>
                       <span
                         className={`text-[10px] mt-1 ${
-                          active
+                          boxDisabled
+                            ? 'text-slate-400'
+                            : active
                             ? 'text-white/85'
                             : count > 0
                             ? 'text-amber-700 dark:text-amber-300'
                             : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
-                        {count > 0 ? `${count} unid.` : 'Libre'}
+                        {boxDisabled ? 'No disp.' : count > 0 ? `${count} unid.` : 'Libre'}
                       </span>
                     </button>
                   );
@@ -1157,20 +1220,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               Posición en Box
             </p>
             <div className="grid grid-cols-2 gap-2">
-              {(['adentro', 'afuera'] as const).map((est) => (
-                <button
-                  key={est}
-                  type="button"
-                  onClick={() => setSelectedEstado(est)}
-                  className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors ${
-                    selectedEstado === est
-                      ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                      : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-800 dark:text-slate-200'
-                  }`}
-                >
-                  {est}
-                </button>
-              ))}
+              {(['adentro', 'afuera'] as const).map((est) => {
+                const estadoDisabled = selectedBox ? !boxAllowsEstado(selectedBox, est) : false;
+                return (
+                  <button
+                    key={est}
+                    type="button"
+                    disabled={estadoDisabled}
+                    onClick={() => setSelectedEstado(est)}
+                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                      selectedEstado === est && !estadoDisabled
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
+                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    {est}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1289,6 +1356,20 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
           </div>
 
+          {hold.encargado_nombre && (
+            <div className="flex items-center justify-center">
+              <CardEncargadoBadge
+                name={hold.encargado_nombre}
+                confirmed={isCardEncargadoConfirmed({
+                  isHold: true,
+                  encargadoConfirmadoAt: hold.encargado_confirmado_at,
+                })}
+                theme="auto"
+                size="sm"
+              />
+            </div>
+          )}
+
           {(() => {
             const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
             const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
@@ -1339,6 +1420,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   zoneName={originZone || hold.zone_name || 'Sin Zona'}
                   boxName={originBox}
                   timestampMeta={tzMeta}
+                  userName={hold.ubicacion_responsable}
                 />
               );
             }
@@ -1422,22 +1504,26 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 ))}
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {physicalBoxes.map((box) => (
-                  <button
-                    key={box.box_id}
-                    type="button"
-                    onClick={() =>
-                      setConfirmAction({
-                        type: 'change_box',
-                        targetBox: box,
-                        nextEstado: selectedEstado,
-                      })
-                    }
-                    className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-numeric font-bold text-base text-slate-900 dark:text-white"
-                  >
-                    {formatBoxShortCode(box.box_name)}
-                  </button>
-                ))}
+                {physicalBoxes.map((box) => {
+                  const allowed = boxAllowsEstado(box, selectedEstado);
+                  return (
+                    <button
+                      key={box.box_id}
+                      type="button"
+                      disabled={!allowed}
+                      onClick={() =>
+                        setConfirmAction({
+                          type: 'change_box',
+                          targetBox: box,
+                          nextEstado: selectedEstado,
+                        })
+                      }
+                      className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                    >
+                      {formatBoxShortCode(box.box_name)}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
@@ -1487,6 +1573,8 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const isTrabajando = Boolean(card.inicio_at);
   const currentEstado: EstadoBox = sheet.estadoActual || card.estado || 'adentro';
   const nextEstado: EstadoBox = currentEstado === 'adentro' ? 'afuera' : 'adentro';
+  const currentBoxSlot = card.box_id ? boxes.find((b) => b.box_id === card.box_id) || null : null;
+  const canToggleEstado = boxAllowsEstado(currentBoxSlot, nextEstado);
   const notesCount = card.notes_count ?? card.notes?.length ?? 0;
 
   const executeCardAction = async () => {
@@ -1586,6 +1674,19 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             );
           return (
             <div className="space-y-2">
+              {card.encargado_nombre && (
+                <div className="flex items-center justify-center">
+                  <CardEncargadoBadge
+                    name={card.encargado_nombre}
+                    confirmed={isCardEncargadoConfirmed({
+                      isHold: false,
+                      encargadoConfirmadoAt: card.encargado_confirmado_at,
+                    })}
+                    theme="auto"
+                    size="sm"
+                  />
+                </div>
+              )}
               {cardTz.iso && (
                 <div className="flex items-center justify-center">
                   <CardTimestamp
@@ -1608,6 +1709,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   locationKind="last_intervention"
                   zoneName={card.salida_origen_zone}
                   boxName={card.salida_origen_box}
+                  userName={card.salida_origen_responsable}
                   timestampMeta={{
                     iso: card.salida_previa_at,
                     label: 'FINALIZÓ',
@@ -1694,23 +1796,27 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               ))}
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {boxes.map((box) => (
-                <button
-                  key={box.box_id}
-                  type="button"
-                  disabled={isTrabajando && box.box_id === card.box_id}
-                  onClick={() =>
-                    setConfirmAction({
-                      type: 'change_box',
-                      targetBox: box,
-                      nextEstado: selectedEstado,
-                    })
-                  }
-                  className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 font-numeric font-bold text-base text-slate-900 dark:text-white"
-                >
-                  {formatBoxShortCode(box.box_name)}
-                </button>
-              ))}
+              {boxes.map((box) => {
+                const isSameCurrent = isTrabajando && box.box_id === card.box_id;
+                const allowed = boxAllowsEstado(box, selectedEstado);
+                return (
+                  <button
+                    key={box.box_id}
+                    type="button"
+                    disabled={isSameCurrent || !allowed}
+                    onClick={() =>
+                      setConfirmAction({
+                        type: 'change_box',
+                        targetBox: box,
+                        nextEstado: selectedEstado,
+                      })
+                    }
+                    className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                  >
+                    {formatBoxShortCode(box.box_name)}
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
@@ -1726,11 +1832,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <>
                 <button
                   type="button"
+                  disabled={!canToggleEstado}
                   onClick={() => setConfirmAction({ type: 'toggle_estado', nextEstado })}
-                  className="w-full h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-white font-semibold text-base inline-flex items-center justify-center gap-2"
+                  className="w-full h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-base inline-flex items-center justify-center gap-2"
                 >
                   <ArrowRightLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-                  <span>Cambiar a {nextEstado === 'afuera' ? 'Afuera' : 'Adentro'}</span>
+                  <span>
+                    {canToggleEstado
+                      ? `Cambiar a ${nextEstado === 'afuera' ? 'Afuera' : 'Adentro'}`
+                      : `${nextEstado === 'afuera' ? 'Afuera' : 'Adentro'} no disponible`}
+                  </span>
                 </button>
 
                 <button

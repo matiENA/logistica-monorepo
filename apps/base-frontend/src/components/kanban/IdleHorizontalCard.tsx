@@ -23,7 +23,9 @@ import {
 } from './idleDockStates';
 import {
   resolveCardGeneralStatus,
+  resolveCardResponsable,
   resolveCardTimestampMeta,
+  resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -167,19 +169,30 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       ? 'text-[#166534]'
       : 'text-[#475569]';
 
+  const isFinalizadoTier = item.tier === 'TERMINADO';
   const hasPriorOrOtherIntervention =
     (item.tier === 'PREASIGNADO' &&
       (Boolean(item.en_proceso_activo) ||
         Boolean(item.ubicacion_actual_zone || item.salida_origen_zone || item.salida_previa_at))) ||
     (item.tier === 'SIN_ASIGNACION' && Boolean(item.ubicacion_actual_zone));
+  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizadoTier;
 
-  const interventionAccent: InterventionBadgeAccent = isUnfinalizedPreasignado
+  const interventionAccent: InterventionBadgeAccent = isFinalizadoTier
+    ? resolveFinalizadoBadgeAccent({})
+    : isUnfinalizedPreasignado
     ? 'amber'
     : item.ultimo_proceso_interrumpido
     ? 'danger'
     : isFreedPreasignado
     ? 'emerald'
     : 'neutral';
+
+  const interventionUserName = resolveCardResponsable({
+    encargadoNombre: item.encargado_nombre,
+    usuariosNombres: item.usuarios_nombres,
+    ubicacionResponsable: item.ubicacion_responsable,
+    preferUbicacion: !isFinalizadoTier,
+  });
 
   const statusDotClass =
     generalStatus.status === 'INTERRUMPIDO'
@@ -679,7 +692,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
             <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-              {hasPriorOrOtherIntervention ? (
+              {useInterventionBadge ? (
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${
                     generalStatus.status === 'INTERRUMPIDO'
@@ -702,7 +715,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
               )}
 
               <div className="flex items-center gap-1 shrink-0">
-                {!hasPriorOrOtherIntervention && (
+                {!useInterventionBadge && (
                   <span
                     className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[116px] truncate ${
                       generalStatus.status === 'INTERRUMPIDO'
@@ -730,7 +743,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
               </div>
             </div>
 
-            {hasPriorOrOtherIntervention ? (
+            {useInterventionBadge ? (
               <CardInterventionBadge
                 theme="light"
                 accent={interventionAccent}
@@ -739,9 +752,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                 zoneName={displayZone}
                 boxName={displayBox}
                 timestampMeta={timestampMeta}
+                userName={interventionUserName}
                 title={
-                  item.ubicacion_responsable
-                    ? `${displayZone} · ${displayBox} · Resp.: ${item.ubicacion_responsable}`
+                  interventionUserName
+                    ? `${displayZone} · ${displayBox} · Resp.: ${interventionUserName}`
                     : `${displayZone} · ${displayBox}`
                 }
               />

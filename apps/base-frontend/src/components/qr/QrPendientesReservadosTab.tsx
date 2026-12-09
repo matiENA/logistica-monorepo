@@ -1,10 +1,15 @@
-import React, { useState } from 'react';
-import { Clock, MapPin, MoreHorizontal, QrCode, Send } from 'lucide-react';
+import React from 'react';
+import { Clock, MapPin, QrCode, Send } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
+import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
-import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
+import {
+  isCardEncargadoConfirmed,
+  resolveCardTimestampMeta,
+  resolveLocationMeta,
+} from '../../utils/cardStatusMeta';
 
 function formatHandoverTime(iso: string | null | undefined): string {
   const parts = splitHourAndDate(iso);
@@ -14,6 +19,7 @@ function formatHandoverTime(iso: string | null | undefined): string {
 interface QrPendientesReservadosTabProps {
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
+  currentUserId?: string | null;
   loading: boolean;
   onAssignBoxFromReservado: (card: PlaneacionCard, preferredEstado: EstadoBox) => void;
   onOpenReservadoActions: (card: PlaneacionCard) => void;
@@ -24,6 +30,7 @@ interface QrPendientesReservadosTabProps {
 export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps> = ({
   reservados,
   pendientes,
+  currentUserId,
   loading,
   onAssignBoxFromReservado,
   onOpenReservadoActions,
@@ -150,6 +157,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                         locationKind="last_intervention"
                         zoneName={card.salida_origen_zone}
                         boxName={card.salida_origen_box}
+                        userName={card.salida_origen_responsable}
                         timestampMeta={{
                           iso: card.salida_previa_at,
                           label: 'FINALIZÓ',
@@ -160,16 +168,41 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
 
+                  {/* Encargado asignado (solo nombre + icono flat) */}
+                  {card.encargado_nombre && (
+                    <div className="flex items-center gap-1.5">
+                      <CardEncargadoBadge
+                        name={card.encargado_nombre}
+                        confirmed={isCardEncargadoConfirmed({
+                          isHold: false,
+                          encargadoConfirmadoAt: card.encargado_confirmado_at,
+                        })}
+                        theme="auto"
+                        size="sm"
+                      />
+                    </div>
+                  )}
+
                   {/* Acción principal única: Asignar Box */}
-                  <div className="pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onAssignBoxFromReservado(card, 'adentro')}
-                      className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
-                    >
-                      Asignar Box
-                    </button>
-                  </div>
+                  {(() => {
+                    const isOtherEncargado = Boolean(
+                      currentUserId && card.encargado_id && card.encargado_id !== currentUserId
+                    );
+                    return (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          disabled={isOtherEncargado}
+                          onClick={() => onAssignBoxFromReservado(card, 'adentro')}
+                          className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                        >
+                          {isOtherEncargado
+                            ? `Asignada a ${card.encargado_nombre || 'otro encargado'}`
+                            : 'Asignar Box'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </article>
             );
@@ -270,6 +303,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       zoneName={originZone || hold.zone_name || 'Sin Zona'}
                       boxName={originBox}
                       timestampMeta={tzMeta}
+                      userName={hold.ubicacion_responsable}
                     />
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
@@ -288,7 +322,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     {isEnCamino ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
                         <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -302,21 +336,49 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                         Preasignado
                       </span>
                     )}
+                    {hold.encargado_nombre && (
+                      <CardEncargadoBadge
+                        name={hold.encargado_nombre}
+                        confirmed={isCardEncargadoConfirmed({
+                          isHold: true,
+                          encargadoConfirmadoAt: hold.encargado_confirmado_at,
+                        })}
+                        theme="auto"
+                        size="sm"
+                      />
+                    )}
                   </div>
 
-                  {hold.nota_planificacion && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                      {hold.nota_planificacion}
-                    </p>
-                  )}
+                  {(() => {
+                    const notePreview =
+                      (hold.notes && hold.notes.length > 0
+                        ? hold.notes[hold.notes.length - 1]?.texto
+                        : null) || hold.nota_planificacion;
+                    if (!notePreview) return null;
+                    return (
+                      <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                        {notePreview}
+                      </p>
+                    );
+                  })()}
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenPendienteActions(hold)}
-                    className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
-                  >
-                    Confirmar
-                  </button>
+                  {(() => {
+                    const isOtherEncargado = Boolean(
+                      currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
+                    );
+                    return (
+                      <button
+                        type="button"
+                        disabled={isOtherEncargado}
+                        onClick={() => onOpenPendienteActions(hold)}
+                        className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                      >
+                        {isOtherEncargado
+                          ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
+                          : 'Confirmar'}
+                      </button>
+                    );
+                  })()}
                 </div>
               </article>
             );

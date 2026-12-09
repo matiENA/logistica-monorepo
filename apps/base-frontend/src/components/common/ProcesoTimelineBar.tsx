@@ -53,7 +53,11 @@ function buildStepMeta(step: CircuitoTimelineStep, isStepDraggable: boolean) {
           .join(' · ')
       : '';
 
-  const zoneLabel = step.zone_name || 'Zona';
+  const baseZoneLabel = step.zone_name || 'Zona';
+  const zoneLabel =
+    step.encargado_nombre && baseZoneLabel.trim().toUpperCase() === 'TALLER'
+      ? `${baseZoneLabel} · ${step.encargado_nombre}`
+      : baseZoneLabel;
   const stepTitle = isStepDraggable
     ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (Arrastrar o ←/→ para reordenar)`
     : interruptedDetails

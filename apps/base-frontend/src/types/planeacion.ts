@@ -74,6 +74,7 @@ export interface PlaneacionHold {
   encargado_id?: string | null;
   encargado_nombre?: string | null;
   encargado_at?: string | null;
+  encargado_confirmado_at?: string | null;
   nota_planificacion: string | null;
   notes?: ProcesoNota[];
   notes_count?: number;
@@ -83,6 +84,7 @@ export interface PlaneacionHold {
   salida_previa_at?: string | null;
   salida_origen_box?: string | null;
   salida_origen_zone?: string | null;
+  salida_origen_responsable?: string | null;
   ultima_tarea?: string | null;
   ultima_tarea_usuario?: string | null;
   ultima_tarea_at?: string | null;
@@ -132,11 +134,13 @@ export interface PlaneacionCard {
   encargado_id?: string | null;
   encargado_nombre?: string | null;
   encargado_at?: string | null;
+  encargado_confirmado_at?: string | null;
   notes: ProcesoNota[];
   notes_count?: number;
   salida_previa_at?: string | null;
   salida_origen_box?: string | null;
   salida_origen_zone?: string | null;
+  salida_origen_responsable?: string | null;
   ultima_tarea?: string | null;
   ultima_tarea_usuario?: string | null;
   ultima_tarea_at?: string | null;
@@ -183,12 +187,20 @@ export interface PlaneacionUnidadDetalle {
 
 export interface PlaneacionCatalog {
   zones: Array<{ id: string; zone_name: string }>;
-  boxes: Array<{ id: string; box_name: string; zone_id: string; zone_name: string }>;
+  boxes: Array<{
+    id: string;
+    box_name: string;
+    zone_id: string;
+    zone_name: string;
+    permite_adentro?: boolean;
+    permite_afuera?: boolean;
+  }>;
   usuarios: Array<{
     id: string;
     nombre_usuario: string;
     rol?: 'operario' | 'encargado_zona' | 'coordinacion';
     box_id: string | null;
+    box_ids?: string[];
     box_name: string | null;
     zone_id?: string | null;
   }>;
@@ -210,6 +222,8 @@ export interface TallerBoxOperario {
 export interface TallerBoxSlot {
   box_id: string;
   box_name: string;
+  permite_adentro?: boolean;
+  permite_afuera?: boolean;
   operarios?: TallerBoxOperario[];
   adentro: PlaneacionCard[];
   afuera: PlaneacionCard[];
@@ -310,11 +324,15 @@ export interface IdleDockItem {
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
   ubicacion_responsable?: string | null;
+  encargado_nombre?: string | null;
+  encargado_confirmado_at?: string | null;
+  usuarios_nombres?: string[];
   ultimo_proceso_interrumpido?: boolean;
   cerrado_por_coordinacion?: boolean;
   salida_previa_at?: string | null;
   salida_origen_box?: string | null;
   salida_origen_zone?: string | null;
+  salida_origen_responsable?: string | null;
   created_at?: string | null;
   timestamp: string | null;
   notes: ProcesoNota[];

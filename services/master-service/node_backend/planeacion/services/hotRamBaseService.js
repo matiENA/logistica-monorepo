@@ -234,6 +234,17 @@ class HotRamBaseService {
         return null;
     }
     /**
+     * Fuente única en BFF (Hot RAM C1 + On-Demand C2) para el usuario responsable de una ubicación/etapa:
+     * prioriza `encargado_nombre` y usa `usuarios_nombres` como fallback cuando no hubo encargado explícito.
+     */
+    resolveResponsableLabel(encargadoNombre, usuariosNombres) {
+        const cleanEncargado = encargadoNombre?.trim();
+        if (cleanEncargado)
+            return cleanEncargado;
+        const cleanUsers = usuariosNombres.map((u) => u.trim()).filter(Boolean);
+        return cleanUsers.length > 0 ? cleanUsers.join(', ') : null;
+    }
+    /**
      * Construye el mapeo relacional O(1) en Hot RAM C1 para renderizado de /taller (TALLER YC.md):
      * - "RESERVADO EN BOX" -> "RESERVADO"
      * - "TRABAJANDO" -> denominación de la zona (zone_name)
@@ -248,12 +259,18 @@ class HotRamBaseService {
             if (u.rol !== 'operario')
                 continue;
             const entry = { id: u.id, nombre_usuario: u.nombre_usuario };
-            if (u.box_id) {
-                const list = operariosByBox.get(u.box_id);
-                if (list)
-                    list.push(entry);
-                else
-                    operariosByBox.set(u.box_id, [entry]);
+            const assignedBoxes = u.box_ids && u.box_ids.length > 0 ? u.box_ids : u.box_id ? [u.box_id] : [];
+            if (assignedBoxes.length > 0) {
+                for (const bid of assignedBoxes) {
+                    const list = operariosByBox.get(bid);
+                    if (list) {
+                        if (!list.some((item) => item.id === entry.id))
+                            list.push(entry);
+                    }
+                    else {
+                        operariosByBox.set(bid, [entry]);
+                    }
+                }
             }
             else if (u.zone_id) {
                 const list = unassignedOperariosByZone.get(u.zone_id);
@@ -270,11 +287,17 @@ class HotRamBaseService {
             list.sort((a, b) => a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' }));
         }
         for (const b of catalog.boxes) {
+            const boxItem = {
+                id: b.id,
+                box_name: b.box_name,
+                permite_adentro: b.permite_adentro,
+                permite_afuera: b.permite_afuera,
+            };
             const list = boxesByZone.get(b.zone_id);
             if (list)
-                list.push({ id: b.id, box_name: b.box_name });
+                list.push(boxItem);
             else
-                boxesByZone.set(b.zone_id, [{ id: b.id, box_name: b.box_name }]);
+                boxesByZone.set(b.zone_id, [boxItem]);
         }
         for (const list of boxesByZone.values()) {
             list.sort((a, b) => a.box_name.localeCompare(b.box_name, 'es', { numeric: true, sensitivity: 'base' }));
@@ -286,6 +309,8 @@ class HotRamBaseService {
                 const slot = {
                     box_id: b.id,
                     box_name: b.box_name,
+                    permite_adentro: b.permite_adentro,
+                    permite_afuera: b.permite_afuera,
                     operarios: operariosByBox.get(b.id) || [],
                     adentro: [],
                     afuera: [],
@@ -345,6 +370,7 @@ class HotRamBaseService {
          ut.auth_user_id,
          ut.rol,
          ut.box_id,
+         ut.box_ids,
          COALESCE(ut.zone_id, b.zone_id) AS zone_id
        FROM base.usuarios_taller ut
        LEFT JOIN base.boxes b ON b.id = ut.box_id
@@ -353,11 +379,17 @@ class HotRamBaseService {
         if (res.rows.length === 0)
             return null;
         const row = res.rows[0];
+        const normalizedBoxIds = Array.isArray(row.box_ids) && row.box_ids.length > 0
+            ? row.box_ids.map(String)
+            : row.box_id
+                ? [String(row.box_id)]
+                : [];
         const meta = {
             id: String(row.id),
             rol: row.rol === 'encargado_zona' ? 'encargado_zona' : 'operario',
             zone_id: row.zone_id ? String(row.zone_id) : null,
-            box_id: row.box_id ? String(row.box_id) : null,
+            box_id: row.box_id ? String(row.box_id) : normalizedBoxIds[0] ?? null,
+            box_ids: normalizedBoxIds,
         };
         index.tallerUsersMetaMap.set(meta.id, meta);
         if (row.auth_user_id) {
@@ -380,13 +412,33 @@ class HotRamBaseService {
         }
         return Array.from(resolved);
     }
+    assertBoxAllowsEstado(index, boxId, estado) {
+        if (!boxId || !estado)
+            return;
+        const boxInfo = index.boxesMap.get(boxId);
+        if (!boxInfo) {
+            throw new NotFoundError(`El Box indicado (${boxId}) no existe en base.boxes.`);
+        }
+        if (estado === 'adentro' && !boxInfo.permite_adentro) {
+            throw new ConflictError(`El Box ${boxInfo.box_name} no admite posicionamiento ADENTRO.`);
+        }
+        if (estado === 'afuera' && !boxInfo.permite_afuera) {
+            throw new ConflictError(`El Box ${boxInfo.box_name} no admite posicionamiento AFUERA.`);
+        }
+    }
     buildRuntimeIndex(catalog, tractoresRows, semisRows, coordUsersRows, tallerUsersMetaRows) {
         const zonesMap = new Map();
         for (const z of catalog.zones)
             zonesMap.set(z.id, z.zone_name);
         const boxesMap = new Map();
         for (const b of catalog.boxes) {
-            boxesMap.set(b.id, { box_name: b.box_name, zone_id: b.zone_id, zone_name: b.zone_name });
+            boxesMap.set(b.id, {
+                box_name: b.box_name,
+                zone_id: b.zone_id,
+                zone_name: b.zone_name,
+                permite_adentro: b.permite_adentro,
+                permite_afuera: b.permite_afuera,
+            });
         }
         const usersMap = new Map();
         for (const u of catalog.usuarios)
@@ -395,11 +447,13 @@ class HotRamBaseService {
             usersMap.set(c.id, c.nombre_usuario);
         const tallerUsersMetaMap = new Map();
         for (const ut of tallerUsersMetaRows) {
+            const normalizedBoxIds = ut.box_ids && ut.box_ids.length > 0 ? ut.box_ids : ut.box_id ? [ut.box_id] : [];
             const meta = {
                 id: ut.id,
                 rol: ut.rol === 'encargado_zona' ? 'encargado_zona' : 'operario',
                 zone_id: ut.zone_id,
-                box_id: ut.box_id,
+                box_id: ut.box_id ?? normalizedBoxIds[0] ?? null,
+                box_ids: normalizedBoxIds,
             };
             tallerUsersMetaMap.set(ut.id, meta);
             if (ut.auth_user_id) {
@@ -408,14 +462,20 @@ class HotRamBaseService {
         }
         const operariosByBoxMap = new Map();
         for (const u of catalog.usuarios) {
-            if (u.rol !== 'operario' || !u.box_id)
+            if (u.rol !== 'operario')
                 continue;
-            const list = operariosByBoxMap.get(u.box_id);
+            const assigned = u.box_ids && u.box_ids.length > 0 ? u.box_ids : u.box_id ? [u.box_id] : [];
             const entry = { id: u.id, nombre_usuario: u.nombre_usuario };
-            if (list)
-                list.push(entry);
-            else
-                operariosByBoxMap.set(u.box_id, [entry]);
+            for (const bid of assigned) {
+                const list = operariosByBoxMap.get(bid);
+                if (list) {
+                    if (!list.some((item) => item.id === entry.id))
+                        list.push(entry);
+                }
+                else {
+                    operariosByBoxMap.set(bid, [entry]);
+                }
+            }
         }
         for (const list of operariosByBoxMap.values()) {
             list.sort((a, b) => a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' }));
@@ -562,6 +622,8 @@ class HotRamBaseService {
                 box_name: schema_js_1.boxes.boxName,
                 zone_id: schema_js_1.boxes.zoneId,
                 zone_name: schema_js_1.zones.zoneName,
+                permite_adentro: schema_js_1.boxes.permiteAdentro,
+                permite_afuera: schema_js_1.boxes.permiteAfuera,
             })
                 .from(schema_js_1.boxes)
                 .innerJoin(schema_js_1.zones, (0, drizzle_orm_1.eq)(schema_js_1.boxes.zoneId, schema_js_1.zones.id))
@@ -573,6 +635,7 @@ class HotRamBaseService {
                 nombre_usuario: schema_js_1.usuariosTaller.nombreUsuario,
                 rol: schema_js_1.usuariosTaller.rol,
                 box_id: schema_js_1.usuariosTaller.boxId,
+                box_ids: schema_js_1.usuariosTaller.boxIds,
                 box_name: schema_js_1.boxes.boxName,
                 zone_id: (0, drizzle_orm_1.sql) `COALESCE(${schema_js_1.usuariosTaller.zoneId}, ${schema_js_1.boxes.zoneId})`,
             })
@@ -614,6 +677,7 @@ class HotRamBaseService {
                     nombre_usuario: u.nombre_usuario,
                     rol: (u.rol === 'encargado_zona' ? 'encargado_zona' : 'operario'),
                     box_id: u.box_id,
+                    box_ids: Array.isArray(u.box_ids) && u.box_ids.length > 0 ? u.box_ids : u.box_id ? [u.box_id] : [],
                     box_name: u.box_name,
                     zone_id: u.zone_id,
                 })),
@@ -641,6 +705,7 @@ class HotRamBaseService {
             rol: u.rol,
             zone_id: u.zone_id,
             box_id: u.box_id,
+            box_ids: Array.isArray(u.box_ids) && u.box_ids.length > 0 ? u.box_ids : u.box_id ? [u.box_id] : [],
         })));
         return { catalog, index };
     }
@@ -757,6 +822,7 @@ class HotRamBaseService {
                         usuariosIds: schema_js_1.procesos.usuariosIds,
                         encargadoId: schema_js_1.procesos.encargadoId,
                         encargadoAt: schema_js_1.procesos.encargadoAt,
+                        encargadoConfirmadoAt: schema_js_1.procesos.encargadoConfirmadoAt,
                         salidaAt: schema_js_1.procesos.salidaAt,
                         entregadoAt: schema_js_1.procesos.entregadoAt,
                         entregadoPorId: schema_js_1.procesos.entregadoPorId,
@@ -817,8 +883,8 @@ class HotRamBaseService {
                     const circ = circuitoById.get(r.circuitoId);
                     if (!circ)
                         continue;
-                    const isPhysicalInterrupted = Boolean(r.anuladoAt && (r.llegadaZonaAt || r.ingresoBoxAt));
-                    // Un PREASIGNADO anulado nunca tuvo presencia física en zona: no ensucia timeline ni ubicación
+                    const isPhysicalInterrupted = Boolean(r.anuladoAt && (r.llegadaZonaAt || r.ingresoBoxAt || r.encargadoId));
+                    // Un PREASIGNADO sin encargado asignado anulado nunca tuvo presencia física ni pedido asignado
                     if (r.anuladoAt && !isPhysicalInterrupted)
                         continue;
                     if (!r.anuladoAt) {
@@ -831,7 +897,7 @@ class HotRamBaseService {
                     const usuariosNombresList = Array.isArray(r.usuariosIds)
                         ? r.usuariosIds.map((uid) => index.usersMap.get(uid)).filter((n) => Boolean(n))
                         : [];
-                    const responsableNombre = encargadoNombre || (usuariosNombresList.length > 0 ? usuariosNombresList.join(', ') : null);
+                    const responsableNombre = this.resolveResponsableLabel(encargadoNombre, usuariosNombresList);
                     const timelineStatus = r.salidaAt
                         ? 'TERMINADO'
                         : isPhysicalInterrupted
@@ -855,6 +921,10 @@ class HotRamBaseService {
                         orden: r.orden ?? null,
                         pendiente_at: r.pendienteAt.toISOString(),
                         sortTimeMs: timelineSortTimeMs,
+                        ...(encargadoNombre ? { encargado_nombre: encargadoNombre } : {}),
+                        ...(r.encargadoConfirmadoAt
+                            ? { encargado_confirmado_at: r.encargadoConfirmadoAt.toISOString() }
+                            : {}),
                         ...(isPhysicalInterrupted
                             ? {
                                 box_name: boxName || null,
@@ -882,6 +952,7 @@ class HotRamBaseService {
                                 llegada_at: (r.llegadaZonaAt || r.pendienteAt).toISOString(),
                                 inicio_at: r.ingresoBoxAt ? r.ingresoBoxAt.toISOString() : null,
                                 circuito_id: r.circuitoId,
+                                responsable: responsableNombre,
                             };
                             if (circ.tractorId)
                                 activeUnfinalizedByAsset.set(`t_${circ.tractorId}`, activeData);
@@ -986,6 +1057,7 @@ class HotRamBaseService {
                     const encargadoId = r.encargadoId || null;
                     const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
                     const encargadoAt = r.encargadoAt ? r.encargadoAt.toISOString() : null;
+                    const responsableNombre = this.resolveResponsableLabel(encargadoNombre, usuariosNombres);
                     const circuitNotes = this.mergeCircuitoNotes(r.circuitoId, circ.parentCircuitoId, notesByCircuito);
                     const lastNote = circuitNotes.length > 0 ? circuitNotes[circuitNotes.length - 1] : null;
                     const prevClosed = latestClosedByCircuito.get(r.circuitoId) || null;
@@ -1047,6 +1119,9 @@ class HotRamBaseService {
                             encargado_id: encargadoId,
                             encargado_nombre: encargadoNombre,
                             encargado_at: encargadoAt,
+                            encargado_confirmado_at: r.encargadoConfirmadoAt
+                                ? r.encargadoConfirmadoAt.toISOString()
+                                : null,
                             nota_planificacion: lastNote?.texto || null,
                             notes: circuitNotes,
                             notes_count: circuitNotes.length,
@@ -1065,7 +1140,11 @@ class HotRamBaseService {
                             ubicacion_actual_zone: ubicacionZone,
                             ubicacion_actual_at: ubicacionAt,
                             ubicacion_actual_estado: ubicacionEstado,
-                            ubicacion_responsable: !hasActiveProceso ? prevClosed?.responsable || null : null,
+                            ubicacion_responsable: activeUnfinalized
+                                ? activeUnfinalized.responsable || null
+                                : !hasActiveProceso
+                                    ? prevClosed?.responsable || null
+                                    : null,
                             ubicacion_interrumpida: !hasActiveProceso && Boolean(prevClosed?.interrumpido),
                             cerrado_por_coordinacion: !hasActiveProceso && Boolean(prevClosed?.cerrado_por_coordinacion),
                             entrega_en_camino: entregaEnCamino,
@@ -1170,11 +1249,16 @@ class HotRamBaseService {
                         encargado_id: encargadoId,
                         encargado_nombre: encargadoNombre,
                         encargado_at: encargadoAt,
+                        encargado_confirmado_at: r.encargadoConfirmadoAt
+                            ? r.encargadoConfirmadoAt.toISOString()
+                            : null,
                         notes: circuitNotes,
                         notes_count: circuitNotes.length,
                         salida_previa_at: prevClosed && prevClosed.row_id !== r.id ? prevClosed.salida_at : null,
                         salida_origen_box: prevClosed && prevClosed.row_id !== r.id ? prevClosed.box_name : null,
                         salida_origen_zone: prevClosed && prevClosed.row_id !== r.id ? prevClosed.zone_name : null,
+                        salida_origen_responsable: prevClosed && prevClosed.row_id !== r.id ? prevClosed.responsable : null,
+                        ubicacion_responsable: responsableNombre,
                         ultima_tarea: lastNote?.texto || null,
                         ultima_tarea_usuario: lastNote?.usuario || null,
                         ultima_tarea_at: lastNote?.timestamp || null,
@@ -1345,6 +1429,9 @@ class HotRamBaseService {
                 notes_count: h.notes_count ?? trimmed.notes_count,
             };
             delete lite.encargado_at;
+            delete lite.ultima_tarea;
+            delete lite.ultima_tarea_usuario;
+            delete lite.ultima_tarea_at;
             return lite;
         });
         const rawZoneMap = snapshot.tallerZoneMaps.get(zoneId) ?? null;
@@ -1356,6 +1443,8 @@ class HotRamBaseService {
                 boxes: rawZoneMap.boxes.map((b) => ({
                     box_id: b.box_id,
                     box_name: b.box_name,
+                    permite_adentro: b.permite_adentro,
+                    permite_afuera: b.permite_afuera,
                     operarios: b.operarios,
                     adentro: [],
                     afuera: [],
@@ -1398,19 +1487,29 @@ class HotRamBaseService {
     buildCoordinacionBoardPayload(snapshot) {
         const activos = snapshot.activos.map((c) => {
             const trimmed = this.trimNotesPreview(c.notes);
-            return {
+            const slim = {
                 ...c,
                 notes: trimmed.notes,
                 notes_count: c.notes_count ?? trimmed.notes_count,
             };
+            delete slim.encargado_at;
+            delete slim.ultima_tarea;
+            delete slim.ultima_tarea_usuario;
+            delete slim.ultima_tarea_at;
+            return slim;
         });
         const holds = snapshot.holds.map((h) => {
             const trimmed = this.trimNotesPreview(h.notes);
-            return {
+            const slim = {
                 ...h,
                 notes: trimmed.notes,
                 notes_count: h.notes_count ?? trimmed.notes_count,
             };
+            delete slim.encargado_at;
+            delete slim.ultima_tarea;
+            delete slim.ultima_tarea_usuario;
+            delete slim.ultima_tarea_at;
+            return slim;
         });
         const circuitos_abiertos = snapshot.circuitos_abiertos.map((circ) => {
             const trimmed = this.trimNotesPreview(circ.notes);
@@ -1423,7 +1522,7 @@ class HotRamBaseService {
         const catalog = {
             zones: snapshot.catalog.zones,
             boxes: snapshot.catalog.boxes,
-            usuarios: [],
+            usuarios: snapshot.catalog.usuarios.filter((u) => u.rol === 'encargado_zona'),
             unidades: snapshot.catalog.unidades,
         };
         return {
@@ -1692,7 +1791,7 @@ class HotRamBaseService {
         p.id, p.circuito_id, c.parent_circuito_id, c.tractor_id, c.semi_id, c.tractor_n, c.semi_n,
         c.ingreso_at, c.desunion_at, c.egreso_at,
         p.zone_id, p.pendiente_at, p.llegada_zona_at, p.box_id, p.estado, p.ingreso_box_at,
-        p.usuarios_ids, p.encargado_id, p.encargado_at, p.salida_at,
+        p.usuarios_ids, p.encargado_id, p.encargado_at, p.encargado_confirmado_at, p.salida_at,
         'ACTIVO_HOT'::text AS etapa_origen
       FROM base.procesos p
       INNER JOIN base.circuitos c ON c.id = p.circuito_id
@@ -1702,7 +1801,7 @@ class HotRamBaseService {
         p.id, p.circuito_id, c.parent_circuito_id, c.tractor_id, c.semi_id, c.tractor_n, c.semi_n,
         c.ingreso_at, c.desunion_at, c.egreso_at,
         p.zone_id, p.pendiente_at, p.llegada_zona_at, p.box_id, p.estado, p.ingreso_box_at,
-        p.usuarios_ids, p.encargado_id, p.encargado_at, p.salida_at,
+        p.usuarios_ids, p.encargado_id, p.encargado_at, p.encargado_confirmado_at, p.salida_at,
         'HISTORICO_COLD'::text AS etapa_origen
       FROM base.procesos_cold p
       INNER JOIN base.circuitos c ON c.id = p.circuito_id
@@ -1743,9 +1842,13 @@ class HotRamBaseService {
             const circId = String(r.circuito_id);
             const renderMeta = this.resolveCircuitoRenderMeta(index, { id: circId, parentCircuitoId: parentId, tractorId, semiId }, parentCirc);
             const usuariosIds = Array.isArray(r.usuarios_ids) ? r.usuarios_ids : [];
+            const usuariosNombres = usuariosIds.map((uid) => index.usersMap.get(uid) || 'Operario');
             const encargadoId = r.encargado_id ? String(r.encargado_id) : null;
             const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
             const encargadoAt = r.encargado_at ? new Date(String(r.encargado_at)).toISOString() : null;
+            const encargadoConfirmadoAt = r.encargado_confirmado_at
+                ? new Date(String(r.encargado_confirmado_at)).toISOString()
+                : null;
             const notes = this.mergeCircuitoNotes(circId, parentId, notesMap);
             return {
                 proceso_id: String(r.id),
@@ -1780,10 +1883,12 @@ class HotRamBaseService {
                 salida_at: r.salida_at ? new Date(String(r.salida_at)).toISOString() : null,
                 circuito_cerrado_at: r.egreso_at ? new Date(String(r.egreso_at)).toISOString() : null,
                 usuarios_ids: usuariosIds,
-                usuarios_nombres: usuariosIds.map((uid) => index.usersMap.get(uid) || 'Operario'),
+                usuarios_nombres: usuariosNombres,
                 encargado_id: encargadoId,
                 encargado_nombre: encargadoNombre,
                 encargado_at: encargadoAt,
+                encargado_confirmado_at: encargadoConfirmadoAt,
+                ubicacion_responsable: this.resolveResponsableLabel(encargadoNombre, usuariosNombres),
                 notes,
             };
         });
@@ -1888,6 +1993,7 @@ class HotRamBaseService {
                 usuariosIds: schema_js_1.procesosCold.usuariosIds,
                 encargadoId: schema_js_1.procesosCold.encargadoId,
                 encargadoAt: schema_js_1.procesosCold.encargadoAt,
+                encargadoConfirmadoAt: schema_js_1.procesosCold.encargadoConfirmadoAt,
                 salidaAt: schema_js_1.procesosCold.salidaAt,
                 anuladoAt: schema_js_1.procesosCold.anuladoAt,
                 anuladoOrigen: schema_js_1.procesosCold.anuladoOrigen,
@@ -1908,6 +2014,7 @@ class HotRamBaseService {
                 usuariosIds: schema_js_1.procesos.usuariosIds,
                 encargadoId: schema_js_1.procesos.encargadoId,
                 encargadoAt: schema_js_1.procesos.encargadoAt,
+                encargadoConfirmadoAt: schema_js_1.procesos.encargadoConfirmadoAt,
                 salidaAt: schema_js_1.procesos.salidaAt,
                 anuladoAt: schema_js_1.procesos.anuladoAt,
                 anuladoOrigen: schema_js_1.procesos.anuladoOrigen,
@@ -1926,9 +2033,13 @@ class HotRamBaseService {
             const zoneId = r.zoneId || boxInfo?.zone_id || '';
             const zoneName = boxInfo?.zone_name || (zoneId ? index.zonesMap.get(zoneId) || '' : '');
             const uIds = Array.isArray(r.usuariosIds) ? r.usuariosIds : [];
+            const uNames = uIds.map((uid) => index.usersMap.get(uid) || 'Operario');
             const encargadoId = r.encargadoId || null;
             const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
             const encargadoAt = r.encargadoAt ? r.encargadoAt.toISOString() : null;
+            const encargadoConfirmadoAt = r.encargadoConfirmadoAt
+                ? r.encargadoConfirmadoAt.toISOString()
+                : null;
             const notes = this.mergeCircuitoNotes(r.circuitoId, circ.parentCircuitoId, notesMap);
             const incompleto = Boolean(r.anuladoAt || ((circ.egresoAt || circ.desunionAt) && !r.salidaAt));
             return {
@@ -1967,10 +2078,12 @@ class HotRamBaseService {
                 cerrado_por_coordinacion: Boolean(r.anuladoAt && r.anuladoOrigen === 'coordinacion'),
                 circuito_cerrado_at: circ.egresoAt ? circ.egresoAt.toISOString() : null,
                 usuarios_ids: uIds,
-                usuarios_nombres: uIds.map((uid) => index.usersMap.get(uid) || 'Operario'),
+                usuarios_nombres: uNames,
                 encargado_id: encargadoId,
                 encargado_nombre: encargadoNombre,
                 encargado_at: encargadoAt,
+                encargado_confirmado_at: encargadoConfirmadoAt,
+                ubicacion_responsable: this.resolveResponsableLabel(encargadoNombre, uNames),
                 notes,
             };
         };
@@ -2446,7 +2559,7 @@ class HotRamBaseService {
      * Compara dominioTractor contra base.tractores, deriva semi_id desde base.unidades
      * y proyecta el estado contextual del circuito dentro de la zona del encargado (`mi_zona`).
      */
-    async resolveDominioTractorForQr(dominioRaw, actorZoneId) {
+    async resolveDominioTractorForQr(dominioRaw, actorZoneId, actorUserId) {
         const normalized = normalizeDominioKey(dominioRaw);
         if (!normalized) {
             return {
@@ -2512,7 +2625,14 @@ class HotRamBaseService {
                 : null;
             if (circId) {
                 const activeInMyZone = snapshot.activos.find((a) => a.circuito_id === circId && a.zone_id === actorZoneId && !a.salida_at) || null;
-                const holdInMyZone = snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId) || null;
+                const holdInMyZone = (actorUserId
+                    ? snapshot.holds.find((h) => h.circuito_id === circId &&
+                        h.zone_id === actorZoneId &&
+                        h.encargado_id === actorUserId)
+                    : null) ||
+                    snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId && !h.encargado_id) ||
+                    snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId) ||
+                    null;
                 const finishedInMyZone = snapshot.activos.find((a) => a.circuito_id === circId && a.zone_id === actorZoneId && Boolean(a.salida_at)) || null;
                 const finishedInOtherZoneDelivered = !activeInOtherZone
                     ? snapshot.activos.find((a) => a.circuito_id === circId &&
@@ -2647,26 +2767,36 @@ class HotRamBaseService {
             throw new NotFoundError('La unidad aún no está ingresada en Base. Realizá primero el Ingreso a Base.');
         }
         const circuitoId = openCircs[0].id;
-        // Verificar si ya está activa (RESERVADO o TRABAJANDO) en esta zona
+        // 1. Buscar primero PREASIGNADO asignado a este encargado (o sin encargado) en esta zona
+        const pendingForActor = await index_js_1.db
+            .select({ id: schema_js_1.procesos.id })
+            .from(schema_js_1.procesos)
+            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.or)((0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, encargadoUserId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+            .orderBy((0, drizzle_orm_1.sql) `CASE WHEN ${schema_js_1.procesos.encargadoId} = ${encargadoUserId}::uuid THEN 0 ELSE 1 END ASC`, (0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt))
+            .limit(1);
+        // 2. Verificar si ya está activa (RESERVADO o TRABAJANDO) en esta zona
         const activeSameZone = await index_js_1.db
-            .select({ id: schema_js_1.procesos.id, ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt })
+            .select({
+            id: schema_js_1.procesos.id,
+            ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt,
+            encargadoId: schema_js_1.procesos.encargadoId,
+        })
             .from(schema_js_1.procesos)
             .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
             .limit(1);
+        // Si hay paso activo en la zona: solo permitir traspaso si es otro encargado y el actor tiene su propio PREASIGNADO
         if (activeSameZone.length > 0) {
-            throw new ConflictError(activeSameZone[0].ingresoBoxAt
-                ? 'La unidad ya se encuentra trabajando en box dentro de esta zona.'
-                : 'La unidad ya se encuentra reservada (esperando box) en esta zona.');
+            const canHandoffToOwnHold = pendingForActor.length > 0 &&
+                activeSameZone[0].encargadoId &&
+                activeSameZone[0].encargadoId !== encargadoUserId;
+            if (!canHandoffToOwnHold) {
+                throw new ConflictError(activeSameZone[0].ingresoBoxAt
+                    ? 'La unidad ya se encuentra trabajando en box dentro de esta zona.'
+                    : 'La unidad ya se encuentra reservada (esperando box) en esta zona.');
+            }
         }
-        // Si tiene PREASIGNADO pendiente en esta zona -> promover con activarHold ACID (boxId=null, iniciarInmediato=false)
-        const pendingSameZone = await index_js_1.db
-            .select({ id: schema_js_1.procesos.id })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-            .orderBy((0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt))
-            .limit(1);
-        if (pendingSameZone.length > 0) {
-            const activated = await this.activarHold(pendingSameZone[0].id, null, false, encargadoUserId, null);
+        if (pendingForActor.length > 0) {
+            const activated = await this.activarHold(pendingForActor[0].id, null, false, encargadoUserId, null);
             return {
                 mode: 'PROMOTED_HOLD',
                 circuito_id: circuitoId,
@@ -2699,6 +2829,7 @@ class HotRamBaseService {
                 usuariosIds: [],
                 encargadoId: encargadoUserId,
                 encargadoAt: now,
+                encargadoConfirmadoAt: now,
                 updatedAt: now,
             })
                 .returning({ id: schema_js_1.procesos.id });
@@ -3144,7 +3275,7 @@ class HotRamBaseService {
             const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT
               id, circuito_id, zone_id, box_id, estado,
               pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, anulado_at,
-              usuarios_ids, encargado_id, encargado_at
+              usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
             FROM base.procesos
             WHERE id = ${procesoId}::uuid
             FOR UPDATE`);
@@ -3199,6 +3330,7 @@ class HotRamBaseService {
                             }
                             if (!targetZoneId)
                                 throw new NotFoundError('No se pudo determinar la zona destino.');
+                            const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, targetZoneId, index);
                             const [ins] = await tx
                                 .insert(schema_js_1.procesos)
                                 .values({
@@ -3207,6 +3339,12 @@ class HotRamBaseService {
                                 boxId: null,
                                 pendienteAt: (0, drizzle_orm_1.sql) `now()`,
                                 usuariosIds: [],
+                                ...(resolvedEncargadoId
+                                    ? {
+                                        encargadoId: resolvedEncargadoId,
+                                        encargadoAt: (0, drizzle_orm_1.sql) `now()`,
+                                    }
+                                    : {}),
                             })
                                 .returning();
                             return {
@@ -3361,14 +3499,22 @@ class HotRamBaseService {
                 if (patch.origen === 'taller' && current.ingreso_box_at) {
                     throw new ConflictError('No se puede pasar a Pendiente una unidad que ya ingresó al contenedor zona.');
                 }
+                const actorMeta = patch.origen === 'taller'
+                    ? await this.resolveTallerActorMeta(patch.actorUsuarioId, index)
+                    : null;
+                if (patch.origen === 'taller') {
+                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
+                }
                 const targetZoneId = patch.zoneId || current.zone_id;
                 const otherPendingSameZone = await tx
                     .select({ id: schema_js_1.procesos.id })
                     .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.ne)(schema_js_1.procesos.id, current.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.ne)(schema_js_1.procesos.id, current.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(current.encargado_id
+                    ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, current.encargado_id)]
+                    : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
                     .limit(1);
                 if (otherPendingSameZone.length > 0) {
-                    throw new ConflictError('El circuito ya posee una tarjeta PREASIGNADO en esta misma zona.');
+                    throw new ConflictError('El circuito ya posee una tarjeta PREASIGNADO equivalente en esta zona.');
                 }
                 const [reverted] = await tx
                     .update(schema_js_1.procesos)
@@ -3378,6 +3524,7 @@ class HotRamBaseService {
                     salidaAt: null,
                     boxId: null,
                     estado: null,
+                    encargadoConfirmadoAt: null,
                     zoneId: targetZoneId,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
@@ -3401,6 +3548,7 @@ class HotRamBaseService {
                     if (!actorMeta || !actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden devolver la unidad a Reservado.');
                     }
+                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
                 }
                 // 1. Cerrar la fila actual en base.procesos antes del INSERT para liberar uq_procesos_activo
                 const [closedRow] = await tx
@@ -3411,7 +3559,7 @@ class HotRamBaseService {
                 })
                     .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, current.id))
                     .returning({ salidaAt: schema_js_1.procesos.salidaAt });
-                // 2. Abrir nuevo proceso en RESERVADO (impresión solo de zona, sin box/operarios/encargado)
+                // 2. Abrir nuevo proceso en RESERVADO (preserva encargado asignado, sin box ni operarios)
                 const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
                 const [newRow] = await tx
                     .insert(schema_js_1.procesos)
@@ -3425,11 +3573,15 @@ class HotRamBaseService {
                     ingresoBoxAt: null,
                     salidaAt: null,
                     usuariosIds: [],
-                    encargadoId: null,
-                    encargadoAt: null,
+                    encargadoId: current.encargado_id,
+                    encargadoAt: this.toDateOrNull(current.encargado_at),
+                    encargadoConfirmadoAt: this.toDateOrNull(current.encargado_confirmado_at),
                 })
                     .returning();
                 const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
+                const preservedEncargadoNombre = current.encargado_id
+                    ? index.usersMap.get(current.encargado_id) || null
+                    : null;
                 return {
                     ...newRow,
                     proceso_id: newRow.id,
@@ -3441,9 +3593,12 @@ class HotRamBaseService {
                     box_id: null,
                     box_name: '',
                     estado: null,
-                    encargado_id: null,
-                    encargado_nombre: null,
-                    encargado_at: null,
+                    encargado_id: current.encargado_id,
+                    encargado_nombre: preservedEncargadoNombre,
+                    encargado_at: current.encargado_at ? new Date(current.encargado_at).toISOString() : null,
+                    encargado_confirmado_at: current.encargado_confirmado_at
+                        ? new Date(current.encargado_confirmado_at).toISOString()
+                        : null,
                     llegada_at: (newRow.llegadaZonaAt || newRow.pendienteAt).toISOString(),
                     inicio_at: null,
                     salida_at: null,
@@ -3478,10 +3633,13 @@ class HotRamBaseService {
                 }
                 if (!targetZoneId)
                     targetZoneId = current.zone_id;
+                const resolvedEncargadoId = await this.resolveEffectiveEncargadoIdForHold(patch.encargadoId, targetZoneId, index);
                 const existingPendingSameZone = await tx
                     .select({ id: schema_js_1.procesos.id })
                     .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(resolvedEncargadoId
+                    ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId)]
+                    : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
                     .limit(1);
                 let holdRow;
                 if (existingPendingSameZone.length > 0) {
@@ -3490,6 +3648,12 @@ class HotRamBaseService {
                         .set({
                         zoneId: targetZoneId,
                         boxId: null,
+                        ...(resolvedEncargadoId !== undefined
+                            ? {
+                                encargadoId: resolvedEncargadoId,
+                                encargadoAt: resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null,
+                            }
+                            : {}),
                         updatedAt: (0, drizzle_orm_1.sql) `now()`,
                     })
                         .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, existingPendingSameZone[0].id))
@@ -3505,6 +3669,12 @@ class HotRamBaseService {
                         boxId: null,
                         pendienteAt: (0, drizzle_orm_1.sql) `now()`,
                         usuariosIds: [],
+                        ...(resolvedEncargadoId
+                            ? {
+                                encargadoId: resolvedEncargadoId,
+                                encargadoAt: (0, drizzle_orm_1.sql) `now()`,
+                            }
+                            : {}),
                     })
                         .returning();
                     holdRow = ins;
@@ -3523,6 +3693,7 @@ class HotRamBaseService {
             };
             if (patch.origen === 'taller') {
                 const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index);
+                this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
                 if (patch.zoneId !== undefined && patch.zoneId !== current.zone_id) {
                     throw new ForbiddenError('Permiso denegado: usuarios de taller no pueden reasignar zone_id entre zonas.');
                 }
@@ -3601,6 +3772,7 @@ class HotRamBaseService {
                     const nextEstado = (patch.estado !== undefined
                         ? patch.estado
                         : this.normalizeBoxEstado(current.estado)) ?? 'adentro';
+                    this.assertBoxAllowsEstado(index, patch.boxId, nextEstado);
                     const [newRow] = await tx
                         .insert(schema_js_1.procesos)
                         .values({
@@ -3680,8 +3852,11 @@ class HotRamBaseService {
                         const boxOps = index.operariosByBoxMap.get(resolvedBoxId) || [];
                         updates.usuariosIds = boxOps.map((o) => o.id);
                     }
-                    updates.encargadoId = actorMeta.id;
-                    updates.encargadoAt = (0, drizzle_orm_1.sql) `now()`;
+                    updates.encargadoId = current.encargado_id || actorMeta.id;
+                    updates.encargadoAt =
+                        this.toDateOrNull(current.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`;
+                    updates.encargadoConfirmadoAt =
+                        this.toDateOrNull(current.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`;
                 }
                 // Jerarquía 1 (encargado_zona): edición in-place en contenedor zona.
                 // Opción A (0 DDL): preserva ingreso_box_at cuando solo cambia estado (adentro <-> afuera),
@@ -3698,8 +3873,11 @@ class HotRamBaseService {
                     if (isEditingBox) {
                         updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
                     }
-                    updates.encargadoId = actorMeta.id;
-                    updates.encargadoAt = (0, drizzle_orm_1.sql) `now()`;
+                    updates.encargadoId = current.encargado_id || actorMeta.id;
+                    updates.encargadoAt =
+                        this.toDateOrNull(current.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`;
+                    updates.encargadoConfirmadoAt =
+                        this.toDateOrNull(current.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`;
                 }
             }
             if (patch.boxId && !updates.boxId) {
@@ -3714,6 +3892,14 @@ class HotRamBaseService {
             if (patch.usuariosIds !== undefined) {
                 const effectiveZoneId = updates.zoneId || current.zone_id;
                 updates.usuariosIds = await this.sanitizeAndValidateUsuariosIds(patch.usuariosIds, effectiveZoneId, patch.origen === 'taller', index);
+            }
+            if (patch.encargadoId !== undefined && patch.origen !== 'taller') {
+                const effectiveZoneId = updates.zoneId || current.zone_id;
+                const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, effectiveZoneId, index);
+                if (resolvedEncargadoId !== undefined) {
+                    updates.encargadoId = resolvedEncargadoId;
+                    updates.encargadoAt = resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null;
+                }
             }
             if (patch.estado !== undefined) {
                 updates.estado = patch.estado;
@@ -3798,6 +3984,9 @@ class HotRamBaseService {
                 if (!current.salida_at) {
                     updates.salidaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
                 }
+                if (current.encargado_id && !current.encargado_confirmado_at) {
+                    updates.encargadoConfirmadoAt = (0, drizzle_orm_1.sql) `now()`;
+                }
                 const [holdRows, noteRows] = await Promise.all([
                     tx
                         .select({
@@ -3832,6 +4021,16 @@ class HotRamBaseService {
                         usuarios_ids: Array.isArray(hr.usuariosIds) ? hr.usuariosIds : [],
                     };
                 }
+            }
+            const effectiveBoxId = updates.boxId !== undefined ? updates.boxId : current.box_id;
+            const effectiveEstado = updates.estado !== undefined
+                ? updates.estado
+                : this.normalizeBoxEstado(current.estado);
+            const effectiveClosed = updates.salidaAt !== undefined
+                ? Boolean(updates.salidaAt)
+                : Boolean(current.salida_at);
+            if (effectiveBoxId && effectiveEstado && !effectiveClosed && !current.anulado_at) {
+                this.assertBoxAllowsEstado(index, effectiveBoxId, effectiveEstado);
             }
             const [row] = await tx
                 .update(schema_js_1.procesos)
@@ -4038,6 +4237,70 @@ class HotRamBaseService {
         return res;
     }
     /**
+     * Normaliza un valor timestamp recibido desde SQL crudo (Date | string | null) a Date | null
+     * para evitar TypeError: value.toISOString is not a function en Drizzle PgTimestamp.
+     */
+    toDateOrNull(val) {
+        if (!val)
+            return null;
+        return val instanceof Date ? val : new Date(String(val));
+    }
+    /**
+     * Valida que encargadoId (si se envía) corresponda a un usuario con rol 'encargado_zona' de la zona destino.
+     */
+    async resolveValidEncargadoId(encargadoId, zoneId, index) {
+        if (encargadoId === undefined)
+            return undefined;
+        if (encargadoId === null)
+            return null;
+        const meta = await this.resolveTallerActorMeta(encargadoId, index);
+        if (!meta || meta.rol !== 'encargado_zona') {
+            throw new ForbiddenError('El usuario seleccionado no posee rol encargado_zona.');
+        }
+        if (meta.zone_id && meta.zone_id !== zoneId) {
+            throw new ConflictError('El encargado seleccionado no pertenece a la zona destino.');
+        }
+        return meta.id;
+    }
+    /**
+     * Resuelve el encargado efectivo para una nueva preasignación:
+     * - Si viene explícito (ej. TALLER), lo valida.
+     * - Si no viene y la zona tiene exactamente 1 encargado_zona, autocompleta ese encargado.
+     */
+    async resolveEffectiveEncargadoIdForHold(encargadoId, zoneId, index) {
+        if (encargadoId !== undefined && encargadoId !== null) {
+            return this.resolveValidEncargadoId(encargadoId, zoneId, index);
+        }
+        const zoneEncargados = new Set();
+        for (const meta of index.tallerUsersMetaMap.values()) {
+            if (meta.rol === 'encargado_zona' && meta.zone_id === zoneId) {
+                zoneEncargados.add(meta.id);
+            }
+        }
+        if (zoneEncargados.size === 1) {
+            return Array.from(zoneEncargados)[0];
+        }
+        return encargadoId;
+    }
+    /**
+     * Opción A: valida que los movimientos en /taller sobre una parada con encargado preasignado
+     * sean confirmados por ese encargado (en TALLER bloquea también a operarios; en zonas únicas
+     * permite al operario operar su propio box).
+     */
+    assertEncargadoPreasignado(preassignedEncargadoId, zoneId, actorMeta, origen, index) {
+        if (origen !== 'taller' || !preassignedEncargadoId)
+            return;
+        const zoneName = (index.zonesMap.get(zoneId) || '').trim().toUpperCase();
+        const isTallerZone = zoneName === 'TALLER';
+        const encName = index.usersMap.get(preassignedEncargadoId) || 'el encargado asignado';
+        if (actorMeta?.rol === 'encargado_zona' && actorMeta.id !== preassignedEncargadoId) {
+            throw new ForbiddenError(`Esta parada está preasignada a ${encName}; solo ese encargado puede confirmar este movimiento.`);
+        }
+        if (isTallerZone && actorMeta?.rol !== 'encargado_zona') {
+            throw new ForbiddenError(`En Taller, esta parada está preasignada a ${encName}; requiere confirmación de ese encargado.`);
+        }
+    }
+    /**
      * Gestión de PREASIGNADO (en base.procesos vinculado por FK a base.circuitos).
      */
     async crearHold(input) {
@@ -4056,20 +4319,27 @@ class HotRamBaseService {
                 tractorId,
                 semiId,
             });
-            // Anti-duplicación en misma zona: impedir crear un PREASIGNADO si el circuito ya está activo en esa misma targetZoneId
-            const activeSameZone = await tx
-                .select({ id: schema_js_1.procesos.id })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt)), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                .limit(1);
-            if (activeSameZone.length > 0) {
-                throw new ConflictError('La unidad ya se encuentra activa en esta zona; preasignala en otra zona.');
+            const resolvedEncargadoId = await this.resolveEffectiveEncargadoIdForHold(input.encargadoId, targetZoneId, index);
+            const isTallerZone = (index.zonesMap.get(targetZoneId) || '').trim().toUpperCase() === 'TALLER';
+            // Anti-duplicación en TALLER: impide duplicar un proceso activo con el mismo encargado;
+            // en el resto de zonas permite generar una nueva instancia PREASIGNADO desde TRABAJANDO.
+            if (isTallerZone && resolvedEncargadoId) {
+                const activeSameZone = await tx
+                    .select({ id: schema_js_1.procesos.id })
+                    .from(schema_js_1.procesos)
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt)), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+                    .limit(1);
+                if (activeSameZone.length > 0) {
+                    throw new ConflictError('La unidad ya se encuentra activa con este encargado en Taller.');
+                }
             }
-            // Multi-PREASIGNADO: permite múltiples cards PREASIGNADO en distintas zonas del circuito
+            // Multi-PREASIGNADO: permite múltiples cards PREASIGNADO en distintas zonas (o distintos encargados en TALLER)
             const existingPendingSameZone = await tx
                 .select({ id: schema_js_1.procesos.id })
                 .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(resolvedEncargadoId
+                ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId)]
+                : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
                 .limit(1);
             let holdRow;
             if (existingPendingSameZone.length > 0) {
@@ -4079,6 +4349,12 @@ class HotRamBaseService {
                     zoneId: targetZoneId,
                     boxId: input.boxId ?? null,
                     ...(input.usuariosIds ? { usuariosIds: input.usuariosIds } : {}),
+                    ...(resolvedEncargadoId !== undefined
+                        ? {
+                            encargadoId: resolvedEncargadoId,
+                            encargadoAt: resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null,
+                        }
+                        : {}),
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
                     .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, existingPendingSameZone[0].id))
@@ -4094,6 +4370,12 @@ class HotRamBaseService {
                     boxId: input.boxId || null,
                     pendienteAt: (0, drizzle_orm_1.sql) `now()`,
                     usuariosIds: input.usuariosIds || [],
+                    ...(resolvedEncargadoId
+                        ? {
+                            encargadoId: resolvedEncargadoId,
+                            encargadoAt: (0, drizzle_orm_1.sql) `now()`,
+                        }
+                        : {}),
                 })
                     .returning();
                 holdRow = created;
@@ -4116,7 +4398,7 @@ class HotRamBaseService {
     async actualizarHold(holdId, patch) {
         const { index } = await this.ensureRuntimeIndex();
         const updated = await this.runWriteTx(async (tx) => {
-            const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, usuarios_ids, anulado_at
+            const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, usuarios_ids, encargado_id, anulado_at
             FROM base.procesos
             WHERE id = ${holdId}::uuid
             FOR UPDATE`);
@@ -4132,6 +4414,7 @@ class HotRamBaseService {
             };
             if (patch.origen === 'taller') {
                 const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index);
+                this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
                 if (patch.zoneId !== undefined && patch.zoneId !== current.zone_id) {
                     throw new ForbiddenError('Permiso denegado: usuarios de taller no pueden reasignar zone_id entre zonas.');
                 }
@@ -4167,6 +4450,14 @@ class HotRamBaseService {
             if (patch.usuariosIds !== undefined) {
                 const effectiveZoneId = updates.zoneId || current.zone_id;
                 updates.usuariosIds = await this.sanitizeAndValidateUsuariosIds(patch.usuariosIds, effectiveZoneId, patch.origen === 'taller', index);
+            }
+            if (patch.encargadoId !== undefined && patch.origen !== 'taller') {
+                const effectiveZoneId = updates.zoneId || current.zone_id;
+                const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, effectiveZoneId, index);
+                if (resolvedEncargadoId !== undefined) {
+                    updates.encargadoId = resolvedEncargadoId;
+                    updates.encargadoAt = resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null;
+                }
             }
             const [row] = await tx
                 .update(schema_js_1.procesos)
@@ -4238,7 +4529,7 @@ class HotRamBaseService {
             ? await this.resolveTallerActorMeta(actorUsuarioId, index)
             : null;
         const res = await this.runWriteTx(async (tx) => {
-            const locked = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, estado, usuarios_ids, pendiente_at, anulado_at
+            const locked = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, estado, usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at, pendiente_at, anulado_at
             FROM base.procesos
             WHERE id = ${holdId}::uuid
             FOR UPDATE`);
@@ -4267,6 +4558,9 @@ class HotRamBaseService {
             if (actorMeta && (!actorMeta.zone_id || actorMeta.zone_id !== hold.zone_id)) {
                 throw new ForbiddenError('Permiso denegado: solo usuarios de esta zona pueden mover unidades desde Pendiente.');
             }
+            if (actorMeta) {
+                this.assertEncargadoPreasignado(hold.encargado_id, hold.zone_id, actorMeta, 'taller', index);
+            }
             // Cerrar cualquier estadía activa previa no finalizada del mismo circuito (Doble Carta)
             await tx
                 .update(schema_js_1.procesos)
@@ -4276,8 +4570,10 @@ class HotRamBaseService {
             })
                 .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, hold.circuito_id), (0, drizzle_orm_1.ne)(schema_js_1.procesos.id, hold.id), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt))));
             let activated;
-            // PENDIENTE -> RESERVADO (todos los usuarios): imprime únicamente la zona (box_id = NULL)
+            // PENDIENTE -> RESERVADO (Taller y Web App QR): preserva encargado preasignado y confirma al sacar de pendiente
             if (!iniciarInmediato) {
+                const isEncargadoActor = actorMeta?.rol === 'encargado_zona';
+                const preservedEncargadoId = hold.encargado_id || (isEncargadoActor ? actorMeta.id : null);
                 const [reserved] = await tx
                     .update(schema_js_1.procesos)
                     .set({
@@ -4285,8 +4581,11 @@ class HotRamBaseService {
                     boxId: null,
                     estado: null,
                     usuariosIds: [],
-                    encargadoId: null,
-                    encargadoAt: null,
+                    encargadoId: preservedEncargadoId,
+                    encargadoAt: this.toDateOrNull(hold.encargado_at) ??
+                        (preservedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null),
+                    encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
+                        (preservedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null),
                     llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`,
                     ingresoBoxAt: null,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
@@ -4328,6 +4627,8 @@ class HotRamBaseService {
                 if (actorMeta && boxInfo.zone_id !== hold.zone_id) {
                     throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona asignada.');
                 }
+                const resolvedEstado = estado ?? 'adentro';
+                this.assertBoxAllowsEstado(index, targetBoxId, resolvedEstado);
                 const existingUsers = Array.isArray(hold.usuarios_ids) ? hold.usuarios_ids : [];
                 const boxOperariosIds = (index.operariosByBoxMap.get(targetBoxId) || []).map((o) => o.id);
                 const nextUsuariosIds = actorMeta?.rol === 'encargado_zona'
@@ -4340,14 +4641,21 @@ class HotRamBaseService {
                     .set({
                     zoneId: boxInfo.zone_id,
                     boxId: targetBoxId,
-                    estado: estado ?? 'adentro',
+                    estado: resolvedEstado,
                     usuariosIds: nextUsuariosIds,
                     ...(actorMeta?.rol === 'encargado_zona'
                         ? {
-                            encargadoId: actorMeta.id,
-                            encargadoAt: (0, drizzle_orm_1.sql) `now()`,
+                            encargadoId: hold.encargado_id || actorMeta.id,
+                            encargadoAt: this.toDateOrNull(hold.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`,
+                            encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
+                                (0, drizzle_orm_1.sql) `now()`,
                         }
-                        : {}),
+                        : hold.encargado_id
+                            ? {
+                                encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
+                                    (0, drizzle_orm_1.sql) `now()`,
+                            }
+                            : {}),
                     llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`,
                     ingresoBoxAt: (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.procesos.pendienteAt})`,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
@@ -4387,14 +4695,24 @@ class HotRamBaseService {
      * lo asigna directamente a todas las unidades activas en proceso en ese box (ADENTRO y AFUERA).
      * Actualización quirúrgica O(1) en Hot RAM C1 sin re-hidratar DB ni remover procesos previos.
      */
-    async reasignarBoxOperario(operarioId, targetBoxId, actorUsuarioId) {
+    async reasignarBoxOperario(operarioId, targetBoxId, actorUsuarioId, options) {
         const { index } = await this.ensureRuntimeIndex();
-        const actorMeta = await this.resolveTallerActorMeta(actorUsuarioId, index);
-        if (!actorMeta || actorMeta.rol !== 'encargado_zona') {
-            throw new ForbiddenError('Permiso denegado: solo el rol encargado_zona (j1) puede cambiar operarios de box.');
+        const isCoord = options?.actorRole === 'coordinacion';
+        let actorMeta = null;
+        if (isCoord) {
+            const coordAuthorized = await this.isCoordinacionUserAuthorized(actorUsuarioId);
+            if (!coordAuthorized) {
+                throw new ForbiddenError('Permiso denegado: el usuario no pertenece a la jerarquía autorizada de Coordinación.');
+            }
         }
-        if (!actorMeta.zone_id) {
-            throw new ForbiddenError('Permiso denegado: el encargado_zona no tiene una zona asignada.');
+        else {
+            actorMeta = await this.resolveTallerActorMeta(actorUsuarioId, index);
+            if (!actorMeta || actorMeta.rol !== 'encargado_zona') {
+                throw new ForbiddenError('Permiso denegado: solo el rol encargado_zona (j1) o Coordinación pueden cambiar usuarios de box.');
+            }
+            if (!actorMeta.zone_id) {
+                throw new ForbiddenError('Permiso denegado: el encargado_zona no tiene una zona asignada.');
+            }
         }
         const opRes = await index_js_1.pool.query(`SELECT
          ut.id,
@@ -4402,54 +4720,94 @@ class HotRamBaseService {
          ut.nombre_usuario,
          ut.rol,
          ut.box_id,
+         ut.box_ids,
          COALESCE(ut.zone_id, b.zone_id) AS effective_zone_id
        FROM base.usuarios_taller ut
        LEFT JOIN base.boxes b ON b.id = ut.box_id
        WHERE ut.id = $1::uuid
        LIMIT 1;`, [operarioId]);
         if (opRes.rows.length === 0) {
-            throw new NotFoundError('Operario no encontrado en base.usuarios_taller.');
+            throw new NotFoundError('Usuario no encontrado en base.usuarios_taller.');
         }
         const opRow = opRes.rows[0];
         const opRol = opRow.rol === 'encargado_zona' ? 'encargado_zona' : 'operario';
-        if (opRol !== 'operario') {
-            throw new ForbiddenError('Solo se puede reasignar de box a usuarios con rol operario.');
+        if (!isCoord && opRol !== 'operario') {
+            throw new ForbiddenError('Solo Coordinación puede reasignar de zona/box a usuarios con rol encargado_zona.');
         }
         const opZoneId = opRow.effective_zone_id ? String(opRow.effective_zone_id) : null;
-        if (!opZoneId || opZoneId !== actorMeta.zone_id) {
+        if (!isCoord && (!opZoneId || opZoneId !== actorMeta.zone_id)) {
             throw new ForbiddenError('Permiso denegado: solo podés mover operarios pertenecientes a tu zona.');
         }
+        const normalizedBoxIds = Array.isArray(options?.targetBoxIds)
+            ? Array.from(new Set(options.targetBoxIds.map((b) => String(b).trim()).filter(Boolean)))
+            : undefined;
+        let effectiveBoxId = targetBoxId !== undefined
+            ? targetBoxId
+            : normalizedBoxIds && normalizedBoxIds.length > 0
+                ? normalizedBoxIds[0]
+                : null;
+        if (isCoord && normalizedBoxIds !== undefined && normalizedBoxIds.length === 0 && targetBoxId === undefined) {
+            effectiveBoxId = null;
+        }
+        let effectiveZoneId = isCoord
+            ? options?.targetZoneId ?? opZoneId
+            : actorMeta.zone_id;
         let targetBoxName = null;
-        if (targetBoxId !== null) {
-            let targetBox = index.boxesMap.get(targetBoxId) || null;
+        const resolvedBoxIds = normalizedBoxIds ?? (effectiveBoxId ? [effectiveBoxId] : []);
+        for (const bid of resolvedBoxIds) {
+            let targetBox = index.boxesMap.get(bid) || null;
             if (!targetBox) {
-                const boxRes = await index_js_1.pool.query(`SELECT b.id, b.box_name, b.zone_id, z.zone_name
+                const boxRes = await index_js_1.pool.query(`SELECT b.id, b.box_name, b.zone_id, z.zone_name, b.permite_adentro, b.permite_afuera
            FROM base.boxes b
            INNER JOIN base.zones z ON z.id = b.zone_id
            WHERE b.id = $1::uuid
-           LIMIT 1;`, [targetBoxId]);
+           LIMIT 1;`, [bid]);
                 if (boxRes.rows.length > 0) {
                     const bRow = boxRes.rows[0];
                     targetBox = {
                         box_name: String(bRow.box_name),
                         zone_id: String(bRow.zone_id),
                         zone_name: String(bRow.zone_name),
+                        permite_adentro: bRow.permite_adentro !== false,
+                        permite_afuera: bRow.permite_afuera !== false,
                     };
-                    index.boxesMap.set(targetBoxId, targetBox);
+                    index.boxesMap.set(bid, targetBox);
                 }
             }
             if (!targetBox) {
                 throw new NotFoundError('El box destino no existe en base.boxes.');
             }
-            if (targetBox.zone_id !== actorMeta.zone_id) {
+            if (!isCoord && targetBox.zone_id !== actorMeta.zone_id) {
                 throw new ForbiddenError('Permiso denegado: el box destino no pertenece a tu zona.');
             }
-            targetBoxName = targetBox.box_name;
+            if (isCoord && !options?.targetZoneId) {
+                effectiveZoneId = targetBox.zone_id;
+            }
+            else if (effectiveZoneId && targetBox.zone_id !== effectiveZoneId) {
+                throw new ConflictError('Todos los boxes asignados deben pertenecer a la misma zona.');
+            }
+            if (bid === effectiveBoxId) {
+                targetBoxName = targetBox.box_name;
+            }
+        }
+        if (!effectiveZoneId) {
+            throw new NotFoundError('No se pudo determinar la zona destino del usuario.');
+        }
+        if (isCoord && options?.targetZoneId && !index.zonesMap.has(options.targetZoneId)) {
+            const zRes = await index_js_1.pool.query(`SELECT id, zone_name FROM base.zones WHERE id = $1::uuid LIMIT 1;`, [options.targetZoneId]);
+            if (zRes.rows.length === 0) {
+                throw new NotFoundError('La zona destino no existe en base.zones.');
+            }
+            index.zonesMap.set(options.targetZoneId, String(zRes.rows[0].zone_name));
         }
         const previousBoxId = opRow.box_id ? String(opRow.box_id) : null;
+        const previousBoxIds = Array.isArray(opRow.box_ids) ? opRow.box_ids.map(String) : [];
         const opId = String(opRow.id);
         const opNombre = String(opRow.nombre_usuario);
-        if (previousBoxId === targetBoxId) {
+        const sameBoxIds = normalizedBoxIds === undefined ||
+            (previousBoxIds.length === resolvedBoxIds.length &&
+                resolvedBoxIds.every((id) => previousBoxIds.includes(id)));
+        if (previousBoxId === effectiveBoxId && opZoneId === effectiveZoneId && sameBoxIds) {
             return {
                 changed: false,
                 previousBoxId,
@@ -4457,10 +4815,11 @@ class HotRamBaseService {
                 operario: {
                     id: opId,
                     nombre_usuario: opNombre,
-                    rol: 'operario',
-                    zone_id: actorMeta.zone_id,
-                    box_id: targetBoxId,
+                    rol: opRol,
+                    zone_id: effectiveZoneId,
+                    box_id: effectiveBoxId,
                     box_name: targetBoxName,
+                    box_ids: previousBoxIds,
                 },
             };
         }
@@ -4469,17 +4828,28 @@ class HotRamBaseService {
         try {
             await client.query('BEGIN');
             await client.query(`SELECT set_config('app.instance_id', $1, true);`, [this.instanceId]);
-            await client.query(`UPDATE base.usuarios_taller
-         SET box_id = $1::uuid,
-             zone_id = COALESCE(zone_id, $2::uuid),
-             updated_at = now()
-         WHERE id = $3::uuid
-         RETURNING id, nombre_usuario, rol, zone_id, box_id;`, [targetBoxId, actorMeta.zone_id, opId]);
-            if (targetBoxId !== null) {
+            if (isCoord && normalizedBoxIds !== undefined) {
+                await client.query(`UPDATE base.usuarios_taller
+           SET box_id = $1::uuid,
+               box_ids = $2::uuid[],
+               zone_id = $3::uuid,
+               updated_at = now()
+           WHERE id = $4::uuid
+           RETURNING id, nombre_usuario, rol, zone_id, box_id, box_ids;`, [effectiveBoxId, resolvedBoxIds, effectiveZoneId, opId]);
+            }
+            else {
+                await client.query(`UPDATE base.usuarios_taller
+           SET box_id = $1::uuid,
+               zone_id = $2::uuid,
+               updated_at = now()
+           WHERE id = $3::uuid
+           RETURNING id, nombre_usuario, rol, zone_id, box_id, box_ids;`, [effectiveBoxId, effectiveZoneId, opId]);
+            }
+            if (opRol === 'operario' && effectiveBoxId !== null) {
                 const procUpdRes = await client.query(`UPDATE base.procesos
            SET usuarios_ids = array_append(COALESCE(usuarios_ids, '{}'::uuid[]), $1::uuid),
-               encargado_id = $2::uuid,
-               encargado_at = now(),
+               encargado_id = COALESCE($2::uuid, encargado_id),
+               encargado_at = CASE WHEN $2::uuid IS NOT NULL THEN now() ELSE encargado_at END,
                updated_at = now()
            WHERE box_id = $3::uuid
              AND zone_id = $4::uuid
@@ -4487,7 +4857,7 @@ class HotRamBaseService {
              AND salida_at IS NULL
              AND anulado_at IS NULL
              AND NOT ($1::uuid = ANY(COALESCE(usuarios_ids, '{}'::uuid[])))
-           RETURNING id, usuarios_ids, encargado_id, encargado_at;`, [opId, actorMeta.id, targetBoxId, actorMeta.zone_id]);
+           RETURNING id, usuarios_ids, encargado_id, encargado_at;`, [opId, actorMeta?.id ?? null, effectiveBoxId, effectiveZoneId]);
                 for (const r of procUpdRes.rows) {
                     updatedProcesosRows.push({
                         id: String(r.id),
@@ -4507,46 +4877,51 @@ class HotRamBaseService {
             client.release();
         }
         const assignedProcesosIds = updatedProcesosRows.map((r) => r.id);
+        const finalBoxIds = resolvedBoxIds;
         if (this.cachedCatalog && this.runtimeIndex) {
             const catalogUser = this.cachedCatalog.usuarios.find((u) => u.id === opId);
             if (catalogUser) {
-                catalogUser.box_id = targetBoxId;
+                catalogUser.box_id = effectiveBoxId;
                 catalogUser.box_name = targetBoxName;
-                catalogUser.zone_id = actorMeta.zone_id;
+                catalogUser.zone_id = effectiveZoneId;
+                catalogUser.box_ids = finalBoxIds;
             }
             const updatedMeta = {
                 id: opId,
-                rol: 'operario',
-                zone_id: actorMeta.zone_id,
-                box_id: targetBoxId,
+                rol: opRol,
+                zone_id: effectiveZoneId,
+                box_id: effectiveBoxId,
             };
             this.runtimeIndex.tallerUsersMetaMap.set(opId, updatedMeta);
             if (opRow.auth_user_id) {
                 this.runtimeIndex.tallerUsersMetaMap.set(String(opRow.auth_user_id), updatedMeta);
             }
-            if (previousBoxId) {
-                const prevList = this.runtimeIndex.operariosByBoxMap.get(previousBoxId);
-                if (prevList) {
-                    this.runtimeIndex.operariosByBoxMap.set(previousBoxId, prevList.filter((o) => o.id !== opId));
+            if (opRol === 'operario') {
+                if (previousBoxId) {
+                    const prevList = this.runtimeIndex.operariosByBoxMap.get(previousBoxId);
+                    if (prevList) {
+                        this.runtimeIndex.operariosByBoxMap.set(previousBoxId, prevList.filter((o) => o.id !== opId));
+                    }
                 }
-            }
-            if (targetBoxId) {
-                const nextList = (this.runtimeIndex.operariosByBoxMap.get(targetBoxId) || []).filter((o) => o.id !== opId);
-                nextList.push({ id: opId, nombre_usuario: opNombre });
-                nextList.sort((a, b) => a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' }));
-                this.runtimeIndex.operariosByBoxMap.set(targetBoxId, nextList);
+                if (effectiveBoxId) {
+                    const nextList = (this.runtimeIndex.operariosByBoxMap.get(effectiveBoxId) || []).filter((o) => o.id !== opId);
+                    nextList.push({ id: opId, nombre_usuario: opNombre });
+                    nextList.sort((a, b) => a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' }));
+                    this.runtimeIndex.operariosByBoxMap.set(effectiveBoxId, nextList);
+                }
             }
             if (this.cache) {
                 if (updatedProcesosRows.length > 0) {
                     const patchByProcId = new Map(updatedProcesosRows.map((r) => [r.id, r]));
-                    const encargadoNombre = index.usersMap.get(actorMeta.id) || null;
+                    const encargadoNombre = actorMeta?.id ? index.usersMap.get(actorMeta.id) || null : null;
                     for (const card of this.cache.activos) {
                         const patched = patchByProcId.get(card.proceso_id);
                         if (patched) {
                             card.usuarios_ids = patched.usuarios_ids;
                             card.usuarios_nombres = patched.usuarios_ids.map((uid) => index.usersMap.get(uid) || 'Operario');
                             card.encargado_id = patched.encargado_id;
-                            card.encargado_nombre = encargadoNombre;
+                            if (encargadoNombre)
+                                card.encargado_nombre = encargadoNombre;
                             card.encargado_at = patched.encargado_at
                                 ? new Date(patched.encargado_at).toISOString()
                                 : null;
@@ -4573,10 +4948,11 @@ class HotRamBaseService {
             operario: {
                 id: opId,
                 nombre_usuario: opNombre,
-                rol: 'operario',
-                zone_id: actorMeta.zone_id,
-                box_id: targetBoxId,
+                rol: opRol,
+                zone_id: effectiveZoneId,
+                box_id: effectiveBoxId,
                 box_name: targetBoxName,
+                box_ids: finalBoxIds,
             },
         };
     }

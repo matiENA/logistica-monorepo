@@ -190,6 +190,7 @@ const patchProcesoSchema = zod_1.z.object({
     estado: zod_1.z.enum(['adentro', 'afuera']).nullable().optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     targetEstado: zod_1.z.enum(['LLEGADA', 'INICIO']).optional(),
+    encargadoId: zod_1.z.string().uuid().nullable().optional(),
     action: zod_1.z.enum([
         'INICIAR',
         'FINALIZAR',
@@ -218,6 +219,7 @@ const createHoldSchema = zod_1.z.object({
     semiId: zod_1.z.string().uuid().nullable().optional(),
     orden: zod_1.z.number().min(0).optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
+    encargadoId: zod_1.z.string().uuid().nullable().optional(),
     notaPlanificacion: zod_1.z.string().max(1000).nullable().optional(),
     procesoOrigenId: zod_1.z.string().uuid().nullable().optional(),
 });
@@ -251,6 +253,7 @@ const patchHoldSchema = zod_1.z.object({
     boxId: zod_1.z.string().uuid().nullable().optional(),
     orden: zod_1.z.number().min(0).optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
+    encargadoId: zod_1.z.string().uuid().nullable().optional(),
     notaPlanificacion: zod_1.z.string().max(1000).nullable().optional(),
 });
 const activarHoldSchema = zod_1.z.object({
@@ -269,9 +272,13 @@ const loginTallerSchema = zod_1.z.object({
     nombre_usuario: zod_1.z.string().trim().min(1, 'El nombre de usuario es requerido'),
     password: zod_1.z.string().min(1, 'La contraseña es requerida'),
 });
-const patchOperarioBoxSchema = zod_1.z.object({
-    boxId: zod_1.z.string().uuid().nullable(),
-});
+const patchOperarioBoxSchema = zod_1.z
+    .object({
+    boxId: zod_1.z.string().uuid().nullable().optional(),
+    zoneId: zod_1.z.string().uuid().nullable().optional(),
+    boxIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
+})
+    .refine((d) => d.boxId !== undefined || d.zoneId !== undefined || d.boxIds !== undefined, 'Debe indicar boxId, zoneId o boxIds.');
 const qrAltaCircuitoSchema = zod_1.z.object({
     dominioTractor: zod_1.z
         .string()
@@ -507,13 +514,13 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v7-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v7"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v9-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v9"`
                 : sectorZoneId
                     ? includeTimelines
-                        ? `${snapshot.etag.slice(0, -1)}-taller-v8-${sectorZoneId}"`
-                        : `${snapshot.etag.slice(0, -1)}-qr-v8-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v8"`;
+                        ? `${snapshot.etag.slice(0, -1)}-taller-v10-${sectorZoneId}"`
+                        : `${snapshot.etag.slice(0, -1)}-qr-v10-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v10"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -682,7 +689,7 @@ function createPlaneacionRouter(io) {
             return;
         }
         try {
-            const resolved = await hotRamBaseService_js_1.hotRamBaseService.resolveDominioTractorForQr(rawDominio, actor.zone_id);
+            const resolved = await hotRamBaseService_js_1.hotRamBaseService.resolveDominioTractorForQr(rawDominio, actor.zone_id, actor.userId);
             res.setHeader('Cache-Control', 'no-store');
             res.json({
                 success: true,
@@ -1345,23 +1352,16 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error activando preasignación');
         }
     });
-    // Jerarquía j1 (encargado_zona): Cambiar box_id (FK en base.usuarios_taller) de un operario de su zona
+    // Jerarquía j1 (encargado_zona) o Coordinación: Cambiar zona/box(es) de operarios (y encargados si es Coordinación)
     router.patch('/taller/operarios/:id/box', async (req, res) => {
-        const auth = await requireTallerOrCoordinacionAuth(req, res, 'reasignar operario de box');
+        const auth = await requireTallerOrCoordinacionAuth(req, res, 'reasignar usuario de zona/box');
         if (!auth)
             return;
-        if (auth.role !== 'taller') {
-            res.status(403).json({
-                success: false,
-                error: 'Permiso denegado: operación reservada al rol encargado_zona (j1) en /taller.',
-            });
-            return;
-        }
         const operarioId = String(req.params.id || '').trim();
         if (!UUID_REGEX.test(operarioId)) {
             res.status(400).json({
                 success: false,
-                error: 'Identificador de operario inválido.',
+                error: 'Identificador de usuario inválido.',
             });
             return;
         }
@@ -1369,12 +1369,21 @@ function createPlaneacionRouter(io) {
         if (!parsed.success) {
             res.status(400).json({
                 success: false,
-                error: formatZodError(parsed.error, 'Datos inválidos para reasignar box de operario.'),
+                error: formatZodError(parsed.error, 'Datos inválidos para reasignar zona/box.'),
             });
             return;
         }
         try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.reasignarBoxOperario(operarioId, parsed.data.boxId, auth.userId);
+            const targetBoxId = parsed.data.boxId !== undefined
+                ? parsed.data.boxId
+                : parsed.data.boxIds && parsed.data.boxIds.length > 0
+                    ? parsed.data.boxIds[0]
+                    : null;
+            const result = await hotRamBaseService_js_1.hotRamBaseService.reasignarBoxOperario(operarioId, targetBoxId, auth.userId, {
+                actorRole: auth.role,
+                targetZoneId: parsed.data.zoneId,
+                targetBoxIds: parsed.data.boxIds,
+            });
             if (result.changed) {
                 io.emit('planeacion_board_updated', {
                     action: 'OPERARIO_BOX_UPDATED',

@@ -16,6 +16,8 @@ exports.boxes = exports.baseSchema.table('boxes', {
         .notNull()
         .references(() => exports.zones.id, { onDelete: 'restrict' }),
     boxName: (0, pg_core_1.text)('box_name').notNull().unique(),
+    permiteAdentro: (0, pg_core_1.boolean)('permite_adentro').notNull().default(true),
+    permiteAfuera: (0, pg_core_1.boolean)('permite_afuera').notNull().default(true),
     createdAt: (0, pg_core_1.timestamp)('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -26,6 +28,7 @@ exports.usuariosTaller = exports.baseSchema.table('usuarios_taller', {
     rol: (0, pg_core_1.text)('rol').notNull().default('operario'),
     zoneId: (0, pg_core_1.uuid)('zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     boxId: (0, pg_core_1.uuid)('box_id').references(() => exports.boxes.id, { onDelete: 'set null' }),
+    boxIds: (0, pg_core_1.uuid)('box_ids').array().notNull().default([]),
     authUserId: (0, pg_core_1.uuid)('auth_user_id'),
     createdAt: (0, pg_core_1.timestamp)('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -101,6 +104,7 @@ exports.procesos = exports.baseSchema.table('procesos', {
     usuariosIds: (0, pg_core_1.uuid)('usuarios_ids').array().notNull().default([]),
     encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
+    encargadoConfirmadoAt: (0, pg_core_1.timestamp)('encargado_confirmado_at', { withTimezone: true }),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
     entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
@@ -141,6 +145,7 @@ exports.procesosCold = exports.baseSchema.table('procesos_cold', {
     usuariosIds: (0, pg_core_1.uuid)('usuarios_ids').array().notNull().default([]),
     encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
+    encargadoConfirmadoAt: (0, pg_core_1.timestamp)('encargado_confirmado_at', { withTimezone: true }),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
     entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),

@@ -10,7 +10,6 @@ import {
   QrCode,
   Send,
   User,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,6 +17,7 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
+import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import {
   CardInterventionBadge,
   type InterventionBadgeAccent,
@@ -35,8 +35,11 @@ import type {
   UbicacionActualEstado,
 } from '../../types/planeacion';
 import {
+  isCardEncargadoConfirmed,
   resolveCardGeneralStatus,
+  resolveCardResponsable,
   resolveCardTimestampMeta,
+  resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -72,15 +75,18 @@ export interface TallerCardItem {
   encargado_id?: string | null;
   encargado_nombre?: string | null;
   encargado_at?: string | null;
+  encargado_confirmado_at?: string | null;
   notes?: ProcesoNota[];
   notes_count?: number;
   salida_previa_at?: string | null;
   salida_origen_box?: string | null;
   salida_origen_zone?: string | null;
+  salida_origen_responsable?: string | null;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
+  ubicacion_responsable?: string | null;
   ubicacion_interrumpida?: boolean;
   ultima_tarea?: string | null;
   ultima_tarea_usuario?: string | null;
@@ -699,12 +705,29 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
       })
     : null;
 
-  const showBoxBadge = !compact && item.col !== 'INICIO' && Boolean(item.box_name);
+  const encargadoConfirmed = isCardEncargadoConfirmed({
+    isHold: isHoldCol,
+    encargadoConfirmadoAt: item.encargado_confirmado_at,
+  });
+  const finalizadoResponsable = resolveCardResponsable({
+    encargadoNombre: item.encargado_nombre,
+    usuariosNombres: item.usuarios_nombres,
+    ubicacionResponsable: item.ubicacion_responsable,
+  });
+  const finalizadoBadgeAccent = resolveFinalizadoBadgeAccent({ isEntregado });
+
+  const showBoxBadge =
+    !compact && item.col !== 'INICIO' && !isFinalizadoCol && Boolean(item.box_name);
   const hasEncargadoBadge = Boolean(
     item.encargado_nombre || item.encargado_id || item.encargado_at
   );
+  const showEncargadoInAssignedBadges =
+    hasEncargadoBadge && layout !== 'horizontal' && !isReservadoCol && !isFinalizadoCol;
+  const showOperariosInAssignedBadges =
+    item.usuarios_nombres.length > 0 &&
+    (!isFinalizadoCol || Boolean(item.encargado_nombre?.trim()));
   const hasAssignedBadges =
-    showBoxBadge || item.usuarios_nombres.length > 0 || hasEncargadoBadge;
+    showBoxBadge || showOperariosInAssignedBadges || showEncargadoInAssignedBadges;
   const canUndo = Boolean(onUndoCard) && item.col !== 'SALIDA' && !item.salida_at && !isBusy;
 
   const renderUndoButton = () => (
@@ -867,63 +890,63 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             {item.box_name}
           </span>
         )}
-        {item.usuarios_nombres.map((uname, idx) => {
-          const operarioId = item.usuarios_ids?.[idx] || null;
-          const isBadgeDraggable = canDragBadges && Boolean(operarioId);
-          const isThisDragging = draggingBadge?.operarioId === operarioId;
-          const isOutside = isThisDragging && draggingBadge?.isOutside;
+        {showOperariosInAssignedBadges &&
+          item.usuarios_nombres.map((uname, idx) => {
+            const operarioId = item.usuarios_ids?.[idx] || null;
+            const isBadgeDraggable = canDragBadges && Boolean(operarioId);
+            const isThisDragging = draggingBadge?.operarioId === operarioId;
+            const isOutside = isThisDragging && draggingBadge?.isOutside;
 
-          return (
-            <span
-              key={`${operarioId || uname}-${idx}`}
-              data-drag-card="true"
-              draggable={isBadgeDraggable}
-              title={
-                isBadgeDraggable
-                  ? 'Arrastrá fuera de la card para quitar del proceso'
-                  : uname
-              }
-              onDragStart={
-                isBadgeDraggable && operarioId
-                  ? (e) => handleBadgeDragStart(e, operarioId, uname)
-                  : undefined
-              }
-              onDragEnd={(e) => {
-                e.stopPropagation();
-                if (badgeDragCleanupRef.current) {
-                  badgeDragCleanupRef.current();
-                  badgeDragCleanupRef.current = null;
+            return (
+              <span
+                key={`${operarioId || uname}-${idx}`}
+                data-drag-card="true"
+                draggable={isBadgeDraggable}
+                title={
+                  isBadgeDraggable
+                    ? 'Arrastrá fuera de la card para quitar del proceso'
+                    : uname
                 }
-              }}
-              className={`inline-flex items-center gap-1 max-w-full text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors ${
-                isOutside
-                  ? 'bg-red-500/20 border-red-400/70 text-red-200 opacity-75'
-                  : isThisDragging
-                  ? 'bg-[#141A26] border-sky-400/60 text-zinc-300 opacity-50'
-                  : isBadgeDraggable
-                  ? 'bg-[#141A26] border-[#263042] hover:border-amber-400/60 hover:bg-[#1A2232] text-zinc-200 cursor-grab active:cursor-grabbing'
-                  : 'bg-[#141A26] border-[#263042] text-zinc-200'
-              }`}
-            >
-              <User
-                size={11}
-                strokeWidth={2}
-                aria-hidden="true"
-                focusable="false"
-                className={`${isOutside ? 'text-red-300' : 'text-[#10B981]'} shrink-0 pointer-events-none`}
-              />
-              <span className="truncate pointer-events-none">{uname}</span>
-            </span>
-          );
-        })}
-        {hasEncargadoBadge && (
-          <span
-            className="inline-flex items-center gap-1 max-w-full text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"
-            title="Encargado de zona"
-          >
-            <UserCheck size={11} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-            <span className="truncate">{item.encargado_nombre || 'Encargado'}</span>
-          </span>
+                onDragStart={
+                  isBadgeDraggable && operarioId
+                    ? (e) => handleBadgeDragStart(e, operarioId, uname)
+                    : undefined
+                }
+                onDragEnd={(e) => {
+                  e.stopPropagation();
+                  if (badgeDragCleanupRef.current) {
+                    badgeDragCleanupRef.current();
+                    badgeDragCleanupRef.current = null;
+                  }
+                }}
+                className={`inline-flex items-center gap-1 max-w-full text-[10px] font-medium px-1.5 py-0.5 rounded border transition-colors ${
+                  isOutside
+                    ? 'bg-red-500/20 border-red-400/70 text-red-200 opacity-75'
+                    : isThisDragging
+                    ? 'bg-[#141A26] border-sky-400/60 text-zinc-300 opacity-50'
+                    : isBadgeDraggable
+                    ? 'bg-[#141A26] border-[#263042] hover:border-amber-400/60 hover:bg-[#1A2232] text-zinc-200 cursor-grab active:cursor-grabbing'
+                    : 'bg-[#141A26] border-[#263042] text-zinc-200'
+                }`}
+              >
+                <User
+                  size={11}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                  className={`${isOutside ? 'text-red-300' : 'text-[#10B981]'} shrink-0 pointer-events-none`}
+                />
+                <span className="truncate pointer-events-none">{uname}</span>
+              </span>
+            );
+          })}
+        {showEncargadoInAssignedBadges && (
+          <CardEncargadoBadge
+            name={item.encargado_nombre || 'Encargado'}
+            confirmed={encargadoConfirmed}
+            theme="dark"
+            size="xs"
+          />
         )}
       </div>
     );
@@ -1160,6 +1183,18 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               </div>
 
+              {/* Encargado asignado (solo nombre + icono flat, renderizado 1 sola vez) */}
+              {hasEncargadoBadge && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CardEncargadoBadge
+                    name={item.encargado_nombre || 'Encargado'}
+                    confirmed={encargadoConfirmed}
+                    theme="dark"
+                    size="xs"
+                  />
+                </div>
+              )}
+
               {hasHoldInterventionBadge ? (
                 <CardInterventionBadge
                   theme="dark"
@@ -1169,6 +1204,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   zoneName={displayLocationZone}
                   boxName={displayLocationBox}
                   timestampMeta={timestampMeta}
+                  userName={item.ubicacion_responsable}
                 />
               ) : (
                 <>
@@ -1198,6 +1234,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   </div>
                 </>
               )}
+
             </div>
           </div>
 
@@ -1438,69 +1475,121 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
               : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
           }`}
         >
-          {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
-          <div className="flex items-center justify-between gap-1 w-full min-w-0">
-            <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
-              {renderLocationIcon(10)}
-              <span className="truncate">{locationMeta.shortLabel}</span>
-            </span>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {!isZoneMatrixCard && !(isFinalizadoCol && !compact) && (
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                  <span className="truncate">{generalStatus.expandedLabel}</span>
-                </span>
+          {isFinalizadoCol ? (
+            <>
+              {(compact || isExpanded) && (
+                <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                  {compact ? (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${statusCompactDarkTextClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                      <span className="truncate">{generalStatus.expandedLabel}</span>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  {isExpanded && (
+                    <span
+                      title="Card fijada · Clic para desfijar"
+                      className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
+                    >
+                      <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+                    </span>
+                  )}
+                </div>
               )}
 
-              {isExpanded && (
-                <span
-                  title="Card fijada · Clic para desfijar"
-                  className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
-                >
-                  <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+              <CardInterventionBadge
+                theme="dark"
+                accent={finalizadoBadgeAccent}
+                locationLabel={locationMeta.shortLabel}
+                locationKind="last_intervention"
+                zoneName={displayLocationZone}
+                boxName={displayLocationBox === 'Sin Box' ? '' : displayLocationBox}
+                timestampMeta={timestampMeta}
+                userName={finalizadoResponsable}
+              />
+            </>
+          ) : (
+            <>
+              {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
+              <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                <span className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
+                  {renderLocationIcon(10)}
+                  <span className="truncate">{locationMeta.shortLabel}</span>
                 </span>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {!isZoneMatrixCard && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-white/15 bg-white/5 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[106px] truncate ${statusCompactDarkTextClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                      <span className="truncate">{generalStatus.expandedLabel}</span>
+                    </span>
+                  )}
+
+                  {isExpanded && (
+                    <span
+                      title="Card fijada · Clic para desfijar"
+                      className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
+                    >
+                      <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+                    </span>
+                  )}
+
+                  {showVerticalUndo && renderUndoButton()}
+                </div>
+              </div>
+
+              {/* Encargado asignado en RESERVADO (visible en hover sin requerir clic) */}
+              {isReservadoCol && hasEncargadoBadge && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CardEncargadoBadge
+                    name={item.encargado_nombre || 'Encargado'}
+                    confirmed={encargadoConfirmed}
+                    theme="dark"
+                    size="xs"
+                  />
+                </div>
               )}
 
-              {showVerticalUndo && renderUndoButton()}
-            </div>
-          </div>
+              {/* Fila 2: ZONA + BOX en dos bloques flex */}
+              <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
+                <span className="inline-flex items-baseline gap-1 min-w-0">
+                  <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">ZONA</span>
+                  <span className="font-extrabold text-white truncate" title={displayLocationZone}>
+                    {displayLocationZone}
+                  </span>
+                </span>
+                <span className="inline-flex items-baseline gap-1 shrink-0">
+                  <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">BOX</span>
+                  <span
+                    className={`font-extrabold font-mono truncate ${
+                      isReservadoCol ? 'text-blue-300' : 'text-emerald-400'
+                    }`}
+                    title={displayLocationBox}
+                  >
+                    {displayLocationBox}
+                  </span>
+                </span>
+              </div>
 
-          {/* Fila 2: ZONA + BOX en dos bloques flex */}
-          <div className="flex items-baseline gap-2 text-[11.5px] leading-tight w-full min-w-0">
-            <span className="inline-flex items-baseline gap-1 min-w-0">
-              <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">ZONA</span>
-              <span className="font-extrabold text-white truncate" title={displayLocationZone}>
-                {displayLocationZone}
-              </span>
-            </span>
-            <span className="inline-flex items-baseline gap-1 shrink-0">
-              <span className="text-[9.5px] font-mono font-bold text-zinc-400 uppercase shrink-0">BOX</span>
-              <span
-                className={`font-extrabold font-mono truncate ${
-                  isReservadoCol ? 'text-blue-300' : 'text-emerald-400'
-                }`}
-                title={displayLocationBox}
-              >
-                {displayLocationBox}
-              </span>
-            </span>
-          </div>
-
-          {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
-          <div className="flex items-baseline min-w-0">
-            <CardTimestamp
-              iso={timestampMeta.iso}
-              theme="dark"
-              size="sm"
-              label={timestampMeta.label}
-              labelTone={timestampMeta.tone}
-              icon={timestampMeta.icon}
-              title={timestampMeta.tooltip}
-            />
-          </div>
+              {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
+              <div className="flex items-baseline min-w-0">
+                <CardTimestamp
+                  iso={timestampMeta.iso}
+                  theme="dark"
+                  size="sm"
+                  label={timestampMeta.label}
+                  labelTone={timestampMeta.tone}
+                  icon={timestampMeta.icon}
+                  title={timestampMeta.tooltip}
+                />
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -1525,6 +1614,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   zoneName={originOrCurrentZone || 'Zona previa'}
                   boxName={originOrCurrentBox}
                   timestampMeta={reservadoPriorTimestampMeta}
+                  userName={item.salida_origen_responsable}
                   className="mt-1.5"
                 />
               )}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -98,6 +98,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     circuitosTimelines,
     activos,
     holds,
+    catalog,
     activosCount,
     isLoading,
     error: boardError,
@@ -125,6 +126,69 @@ export const PlaneacionKanbanPage: React.FC = () => {
   const [isNewIngresoOpen, setIsNewIngresoOpen] = useState(false);
   const [pendingTerminar, setPendingTerminar] = useState<PendingTerminarState | null>(null);
   const [isTerminating, setIsTerminating] = useState(false);
+  const [pendingTallerDrop, setPendingTallerDrop] = useState<{
+    zoneId: string;
+    isPreasignadoSection: boolean;
+    data: Record<string, any>;
+    encargados: Array<{ id: string; nombre_usuario: string; boxLabels: string[] }>;
+    assignedEncargadoIds: Set<string>;
+    selectedEncargadoId: string | null;
+  } | null>(null);
+
+  const tallerEncargadosByZoneId = useMemo(() => {
+    const map = new Map<
+      string,
+      Array<{ id: string; nombre_usuario: string; boxLabels: string[] }>
+    >();
+    const zones = catalog?.zones || [];
+    const boxes = catalog?.boxes || [];
+    const usuarios = catalog?.usuarios || [];
+    const boxNameById = new Map(boxes.map((b) => [b.id, b.box_name]));
+
+    for (const z of zones) {
+      if (z.zone_name.trim().toUpperCase() !== 'TALLER') continue;
+      const encargados = usuarios
+        .filter((u) => u.rol === 'encargado_zona' && u.zone_id === z.id)
+        .map((u) => {
+          const ids =
+            u.box_ids && u.box_ids.length > 0 ? u.box_ids : u.box_id ? [u.box_id] : [];
+          const boxLabels = ids
+            .map((bid) => boxNameById.get(bid))
+            .filter((name): name is string => Boolean(name))
+            .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+          return {
+            id: u.id,
+            nombre_usuario: u.nombre_usuario,
+            boxLabels,
+          };
+        })
+        .sort((a, b) => a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' }));
+
+      if (encargados.length > 1) {
+        map.set(z.id, encargados);
+      }
+    }
+    return map;
+  }, [catalog?.zones, catalog?.boxes, catalog?.usuarios]);
+
+  const soleEncargadoByZoneId = useMemo(() => {
+    const map = new Map<string, { id: string; nombre_usuario: string }>();
+    const zones = catalog?.zones || [];
+    const usuarios = catalog?.usuarios || [];
+    for (const z of zones) {
+      if (z.zone_name.trim().toUpperCase() === 'TALLER') continue;
+      const zoneEncargados = usuarios.filter(
+        (u) => u.rol === 'encargado_zona' && u.zone_id === z.id
+      );
+      if (zoneEncargados.length === 1) {
+        map.set(z.id, {
+          id: zoneEncargados[0].id,
+          nombre_usuario: zoneEncargados[0].nombre_usuario,
+        });
+      }
+    }
+    return map;
+  }, [catalog?.zones, catalog?.usuarios]);
   const [pinnedCardIds, setPinnedCardIds] = useState<Record<string, boolean>>({});
   const [sectionOpenOverrides, setSectionOpenOverrides] = useState<Record<string, boolean>>({});
 
@@ -512,7 +576,156 @@ export const PlaneacionKanbanPage: React.FC = () => {
     return ((window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD as Record<string, unknown>) || null;
   };
 
-  // Manejo de Drag & Drop a Zonas (Optimistic UI 0 ms, sin formularios extra)
+  // Ejecución efectiva de asignación por arrastre (inmediata en todas las zonas, o tras elegir encargado en TALLER)
+  const executeZoneDrop = async (
+    zoneId: string,
+    data: Record<string, any>,
+    isPreasignadoSection = false,
+    selectedEncargado?: { id: string; nombre_usuario: string } | null
+  ) => {
+    const optimisticEncargado = selectedEncargado
+      ? { id: selectedEncargado.id, nombre: selectedEncargado.nombre_usuario }
+      : null;
+
+    // Desde Idle SIN ASIGNACIÓN -> pasa a PREASIGNADO de la zona destino
+    if (data.type === 'CARD_CIRCUITO' && data.circuitoId) {
+      const rawCircuitoId = String(data.circuitoId);
+      const previousSnapshot = optimisticPromoteCircuitoToHold(
+        rawCircuitoId,
+        zoneId,
+        optimisticEncargado
+      );
+
+      try {
+        let resolvedCircuitoId: string | null = rawCircuitoId.startsWith('temp_circ_')
+          ? null
+          : rawCircuitoId;
+        if (!resolvedCircuitoId) {
+          const pendingAlta = pendingAltaByTempIdRef.current.get(rawCircuitoId);
+          if (pendingAlta) {
+            const created = await pendingAlta;
+            if (created?.circuito_id) resolvedCircuitoId = created.circuito_id;
+          }
+        }
+
+        await crearHold({
+          zoneId,
+          boxId: null,
+          circuitoId: resolvedCircuitoId,
+          unidadId: data.unidadId || null,
+          tractorId: data.tractorId || null,
+          semiId: data.semiId || null,
+          encargadoId: selectedEncargado?.id ?? null,
+        });
+      } catch (err) {
+        console.error('Error al asignar unidad idle a zona:', err);
+        rollbackBoard(previousSnapshot);
+        if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
+          forceAuthLogout(err.message);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : 'Error asignando unidad a zona');
+      }
+      return;
+    }
+
+    // Multi-PREASIGNADO: arrastrar un PREASIGNADO a otra zona (o a TALLER con otro encargado) desprende un nuevo PREASIGNADO sin ocultar el origen
+    if (data.type === 'CARD_HOLD' && data.holdId) {
+      if (data.zoneId === zoneId && !selectedEncargado) return;
+      const previousSnapshot = optimisticCloneHoldToZone(
+        data.holdId,
+        zoneId,
+        optimisticEncargado
+      );
+
+      try {
+        await crearHold({
+          zoneId,
+          boxId: null,
+          circuitoId:
+            data.circuitoId && !String(data.circuitoId).startsWith('temp_')
+              ? data.circuitoId
+              : null,
+          unidadId: data.unidadId || null,
+          tractorId: data.tractorId || null,
+          semiId: data.semiId || null,
+          encargadoId: selectedEncargado?.id ?? null,
+          procesoOrigenId: !String(data.holdId).startsWith('temp_') ? data.holdId : null,
+        });
+      } catch (err) {
+        console.error('Error al desprender preasignación:', err);
+        rollbackBoard(previousSnapshot);
+        if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
+          forceAuthLogout(err.message);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : 'Error preasignando unidad');
+      }
+      return;
+    }
+
+    if (data.type === 'CARD_PROCESO' && data.procesoId) {
+      // Caso 1 · Desde FINALIZÓ: la card queda en FINALIZÓ hasta que el siguiente destino confirme recepción, y desprende PREASIGNADO en la nueva zona
+      if (data.salidaAt) {
+        const previousSnapshot = optimisticMoveFinalizadoToHold(
+          data.procesoId,
+          zoneId,
+          optimisticEncargado
+        );
+
+        try {
+          await actualizarProceso(data.procesoId, {
+            zoneId,
+            action: 'REINTEGRAR_A_PREASIGNADO',
+            encargadoId: selectedEncargado?.id ?? null,
+          });
+        } catch (err) {
+          console.error('Error al trasladar unidad a preasignado:', err);
+          rollbackBoard(previousSnapshot);
+          if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
+            forceAuthLogout(err.message);
+            return;
+          }
+          toast.error(err instanceof Error ? err.message : 'Error trasladando unidad a preasignado');
+        }
+        return;
+      }
+
+      // Caso 2 · Desde otra instancia (TRABAJANDO / ESPERANDO A SER INGRESADO A BOX) hacia cualquier zona (incluso la misma): mantiene carta activa y desprende nuevo PREASIGNADO
+      const previousSnapshot = optimisticCloneActiveToHold(
+        data.procesoId,
+        zoneId,
+        optimisticEncargado
+      );
+
+      try {
+        await crearHold({
+          zoneId,
+          boxId: null,
+          circuitoId:
+            data.circuitoId && !String(data.circuitoId).startsWith('temp_')
+              ? data.circuitoId
+              : null,
+          unidadId: data.unidadId || null,
+          tractorId: data.tractorId || null,
+          semiId: data.semiId || null,
+          encargadoId: selectedEncargado?.id ?? null,
+          procesoOrigenId: !String(data.procesoId).startsWith('temp_') ? data.procesoId : null,
+        });
+      } catch (err) {
+        console.error('Error al preasignar unidad activa:', err);
+        rollbackBoard(previousSnapshot);
+        if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
+          forceAuthLogout(err.message);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : 'Error preasignando unidad activa');
+      }
+      return;
+    }
+  };
+
+  // Manejo de Drag & Drop a Zonas (Optimistic UI 0 ms sin formularios extra; solo TALLER solicita encargado)
   const handleDropOnZone = async (
     zoneId: string,
     e: React.DragEvent,
@@ -527,133 +740,52 @@ export const PlaneacionKanbanPage: React.FC = () => {
       (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
       if (!data) return;
 
-      // Desde Idle SIN ASIGNACIÓN -> pasa a PREASIGNADO de la zona destino
-      if (data.type === 'CARD_CIRCUITO' && data.circuitoId) {
-        const rawCircuitoId = String(data.circuitoId);
-        const previousSnapshot = optimisticPromoteCircuitoToHold(rawCircuitoId, zoneId);
+      const tallerEncargados = tallerEncargadosByZoneId.get(zoneId);
+      const isTallerMultiStop = Boolean(tallerEncargados && tallerEncargados.length > 1);
+      const isCreatingHoldInZone =
+        (data.type === 'CARD_CIRCUITO' && Boolean(data.circuitoId)) ||
+        (data.type === 'CARD_HOLD' &&
+          Boolean(data.holdId) &&
+          (data.zoneId !== zoneId || isTallerMultiStop)) ||
+        (data.type === 'CARD_PROCESO' &&
+          Boolean(data.procesoId) &&
+          (Boolean(data.salidaAt) || data.zoneId !== zoneId || isPreasignadoSection));
 
-        try {
-          let resolvedCircuitoId: string | null = rawCircuitoId.startsWith('temp_circ_')
-            ? null
-            : rawCircuitoId;
-          if (!resolvedCircuitoId) {
-            const pendingAlta = pendingAltaByTempIdRef.current.get(rawCircuitoId);
-            if (pendingAlta) {
-              const created = await pendingAlta;
-              if (created?.circuito_id) resolvedCircuitoId = created.circuito_id;
+      if (!isCreatingHoldInZone) return;
+
+      if (isCreatingHoldInZone && isTallerMultiStop && tallerEncargados) {
+        const assignedEncargadoIds = new Set<string>();
+        const targetCircuitoId = data.circuitoId ? String(data.circuitoId) : null;
+        if (targetCircuitoId) {
+          for (const h of holds) {
+            if (h.circuito_id === targetCircuitoId && h.zone_id === zoneId && h.encargado_id) {
+              assignedEncargadoIds.add(h.encargado_id);
             }
           }
-
-          await crearHold({
-            zoneId,
-            boxId: null,
-            circuitoId: resolvedCircuitoId,
-            unidadId: data.unidadId || null,
-            tractorId: data.tractorId || null,
-            semiId: data.semiId || null,
-          });
-        } catch (err) {
-          console.error('Error al asignar unidad idle a zona:', err);
-          rollbackBoard(previousSnapshot);
-          if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-            forceAuthLogout(err.message);
-            return;
+          for (const a of activos) {
+            if (
+              a.circuito_id === targetCircuitoId &&
+              a.zone_id === zoneId &&
+              !a.salida_at &&
+              a.encargado_id
+            ) {
+              assignedEncargadoIds.add(a.encargado_id);
+            }
           }
-          toast.error(err instanceof Error ? err.message : 'Error asignando unidad a zona');
         }
+        setPendingTallerDrop({
+          zoneId,
+          isPreasignadoSection,
+          data,
+          encargados: tallerEncargados,
+          assignedEncargadoIds,
+          selectedEncargadoId: null,
+        });
         return;
       }
 
-      // Multi-PREASIGNADO: arrastrar un PREASIGNADO a otra zona desprende un nuevo PREASIGNADO sin ocultar el origen
-      if (data.type === 'CARD_HOLD' && data.holdId) {
-        if (data.zoneId === zoneId) return;
-        const previousSnapshot = optimisticCloneHoldToZone(data.holdId, zoneId);
-
-        try {
-          await crearHold({
-            zoneId,
-            boxId: null,
-            circuitoId:
-              data.circuitoId && !String(data.circuitoId).startsWith('temp_')
-                ? data.circuitoId
-                : null,
-            unidadId: data.unidadId || null,
-            tractorId: data.tractorId || null,
-            semiId: data.semiId || null,
-            procesoOrigenId: !String(data.holdId).startsWith('temp_') ? data.holdId : null,
-          });
-        } catch (err) {
-          console.error('Error al desprender preasignación:', err);
-          rollbackBoard(previousSnapshot);
-          if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-            forceAuthLogout(err.message);
-          }
-        }
-        return;
-      }
-
-      if (data.type === 'CARD_PROCESO' && data.procesoId) {
-        // Caso 1 · Desde FINALIZÓ: la card queda en FINALIZÓ hasta que el siguiente destino confirme recepción, y desprende PREASIGNADO en la nueva zona
-        if (data.salidaAt) {
-          const previousSnapshot = optimisticMoveFinalizadoToHold(data.procesoId, zoneId);
-
-          try {
-            await actualizarProceso(data.procesoId, {
-              zoneId,
-              action: 'REINTEGRAR_A_PREASIGNADO',
-            });
-          } catch (err) {
-            console.error('Error al trasladar unidad a preasignado:', err);
-            rollbackBoard(previousSnapshot);
-            if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-              forceAuthLogout(err.message);
-            }
-          }
-          return;
-        }
-
-        // Caso 2A · Desde otra instancia soltada sobre PREASIGNADO de su misma zona: revertir a hold
-        if (data.zoneId === zoneId) {
-          if (!isPreasignadoSection) return;
-          try {
-            await actualizarProceso(data.procesoId, {
-              action: 'REVERTIR_A_HOLD',
-            });
-            refresh();
-          } catch (err) {
-            console.error('Error al revertir unidad a preasignado:', err);
-            if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-              forceAuthLogout(err.message);
-            }
-          }
-          return;
-        }
-
-        // Caso 2B · Desde otra instancia (TRABAJANDO / ESPERANDO A SER INGRESADO A BOX) hacia otra zona: mantiene carta activa y desprende PREASIGNADO amarillo
-        const previousSnapshot = optimisticCloneActiveToHold(data.procesoId, zoneId);
-
-        try {
-          await crearHold({
-            zoneId,
-            boxId: null,
-            circuitoId:
-              data.circuitoId && !String(data.circuitoId).startsWith('temp_')
-                ? data.circuitoId
-                : null,
-            unidadId: data.unidadId || null,
-            tractorId: data.tractorId || null,
-            semiId: data.semiId || null,
-            procesoOrigenId: !String(data.procesoId).startsWith('temp_') ? data.procesoId : null,
-          });
-        } catch (err) {
-          console.error('Error al preasignar unidad activa:', err);
-          rollbackBoard(previousSnapshot);
-          if (err instanceof PlaneacionApiError && (err.status === 401 || err.status === 403)) {
-            forceAuthLogout(err.message);
-          }
-        }
-        return;
-      }
+      const soleEncargado = isCreatingHoldInZone ? soleEncargadoByZoneId.get(zoneId) ?? null : null;
+      await executeZoneDrop(zoneId, data, isPreasignadoSection, soleEncargado);
     } catch (err) {
       console.error('Error al procesar asignación por arrastre:', err);
     }
@@ -1429,6 +1561,113 @@ export const PlaneacionKanbanPage: React.FC = () => {
         }}
         onConfirm={handleConfirmTerminar}
       />
+
+      {/* Pop-up de confirmación e impresión en procesos para subdivisión TALLER (/ui-design-system) */}
+      {pendingTallerDrop && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/45 backdrop-blur-[1px] p-4"
+          onClick={() => setPendingTallerDrop(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="taller-encargado-modal-title"
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-zinc-300 bg-white shadow-xl p-4 flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3
+                  id="taller-encargado-modal-title"
+                  className="text-sm font-extrabold font-mono text-zinc-950 uppercase tracking-tight"
+                >
+                  Confirmar asignación en Taller
+                </h3>
+                <p className="text-xs text-zinc-600 mt-0.5">
+                  Elegí el encargado de boxes para registrar la preasignación en procesos:
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-0.5" role="radiogroup" aria-label="Encargados de Taller">
+              {pendingTallerDrop.encargados.map((enc) => {
+                const isAlreadyAssigned = pendingTallerDrop.assignedEncargadoIds.has(enc.id);
+                const isSelected = pendingTallerDrop.selectedEncargadoId === enc.id;
+                return (
+                  <button
+                    key={enc.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={isAlreadyAssigned}
+                    onClick={() => {
+                      if (isAlreadyAssigned) return;
+                      setPendingTallerDrop((prev) =>
+                        prev ? { ...prev, selectedEncargadoId: enc.id } : prev
+                      );
+                    }}
+                    className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+                      isAlreadyAssigned
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed'
+                        : isSelected
+                        ? 'border-zinc-950 bg-amber-100 text-zinc-950 ring-1 ring-zinc-950'
+                        : 'border-zinc-300 bg-zinc-50 hover:bg-amber-50 hover:border-amber-500 text-zinc-950'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 text-xs font-mono font-bold truncate">
+                      {isSelected && (
+                        <CheckCircle2 size={16} strokeWidth={2} className="text-zinc-950 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{enc.nombre_usuario}</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {isAlreadyAssigned && (
+                        <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-400 rounded px-1.5 py-0.5">
+                          Ya asignado
+                        </span>
+                      )}
+                      {enc.boxLabels.length > 0 && (
+                        <span className="text-[11px] font-mono font-semibold text-zinc-700 bg-white border border-zinc-300 rounded px-1.5 py-0.5">
+                          Box {enc.boxLabels.join(', ')}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-1 border-t border-zinc-200">
+              <button
+                type="button"
+                onClick={() => setPendingTallerDrop(null)}
+                className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-400 bg-transparent text-zinc-900 hover:bg-zinc-100 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!pendingTallerDrop.selectedEncargadoId}
+                onClick={() => {
+                  const drop = pendingTallerDrop;
+                  const chosen = drop.encargados.find((e) => e.id === drop.selectedEncargadoId);
+                  if (!chosen) return;
+                  setPendingTallerDrop(null);
+                  void executeZoneDrop(
+                    drop.zoneId,
+                    drop.data,
+                    drop.isPreasignadoSection,
+                    chosen
+                  );
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Portal de Confección y Desplazamiento de Card hacia Dock de Idles */}
       {flyingCard && (
