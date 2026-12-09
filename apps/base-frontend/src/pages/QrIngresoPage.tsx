@@ -3,6 +3,7 @@ import { Eye, EyeOff, Loader2, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { GerLogo } from '../components/common/GerLogo';
 import { toast } from 'sonner';
 import {
+  completarAsignacionProcesoQr,
   confirmarAltaCircuitoQr,
   confirmarEntregaPorDominioQr,
   confirmarLlegadaZonaQr,
@@ -76,6 +77,7 @@ export const QrIngresoPage: React.FC = () => {
 
   // Bottom sheet para Tabs Pendientes y Boxes
   const [sheet, setSheet] = useState<QrBottomSheetState>(null);
+  const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
 
   const handledQueryRawRef = useRef(false);
 
@@ -192,6 +194,27 @@ export const QrIngresoPage: React.FC = () => {
       }
     }
   }, [sessionUser, lookupDominio]);
+
+  const handleCompleteAsignacion = useCallback(
+    async (procesoId: string) => {
+      if (busyAsignacionProcesoId) return;
+      setBusyAsignacionProcesoId(procesoId);
+      try {
+        const res = await completarAsignacionProcesoQr(procesoId);
+        if (res.delegatedTo?.encargado_nombre) {
+          toast.success(`Tarea finalizada · Box delegado a ${res.delegatedTo.encargado_nombre}`);
+        } else {
+          toast.success('Tu tarea en la zona fue marcada como terminada.');
+        }
+        await refreshBoard(true);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'No se pudo completar tu asignación.');
+      } finally {
+        setBusyAsignacionProcesoId(null);
+      }
+    },
+    [busyAsignacionProcesoId, refreshBoard]
+  );
 
   // Handlers de Login / Logout
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -584,7 +607,9 @@ export const QrIngresoPage: React.FC = () => {
               reservados={reservados}
               pendientes={pendientes}
               currentUserId={sessionUser.id}
+              busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
+              onCompleteAsignacion={handleCompleteAsignacion}
               onAssignBoxFromReservado={(card, preferredEstado) =>
                 setSheet({
                   kind: 'assign_box',
@@ -623,13 +648,24 @@ export const QrIngresoPage: React.FC = () => {
             <QrBoxesTab
               boxes={boxes}
               unassignedOperarios={unassignedOperarios}
+              currentUserId={sessionUser.id}
+              busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
+              onCompleteAsignacion={handleCompleteAsignacion}
               onSelectOccupiedUnit={(card, _box, estado) =>
                 setSheet({ kind: 'unit_card', card, estadoActual: estado })
               }
-              onSwipeUnitToTerminados={(card, box) =>
-                setSheet({ kind: 'confirm_swipe_finish', card, boxName: box.box_name })
-              }
+              onSwipeUnitToTerminados={(card, box) => {
+                const openCount =
+                  card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
+                if (openCount > 1) {
+                  toast.warning(
+                    'Todavía hay encargados pendientes en esta zona. Marcá tu checkbox para delegar el box.'
+                  );
+                  return;
+                }
+                setSheet({ kind: 'confirm_swipe_finish', card, boxName: box.box_name });
+              }}
               onSelectBoxToAssignUnit={(box) =>
                 setSheet({
                   kind: 'assign_box',

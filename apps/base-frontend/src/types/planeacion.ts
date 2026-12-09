@@ -51,6 +51,19 @@ export interface SiguienteDestinoStep {
   orden: number | null;
 }
 
+export interface ZoneAsignacionItem {
+  proceso_id: string;
+  encargado_id: string | null;
+  encargado_nombre: string | null;
+  estado: 'PENDIENTE' | 'ACTIVO' | 'TERMINADO';
+  es_titular_box: boolean;
+  pendiente_at: string;
+  llegada_at: string | null;
+  inicio_at: string | null;
+  salida_at: string | null;
+  encargado_confirmado_at: string | null;
+}
+
 export interface PlaneacionHold {
   hold_id: string;
   circuito_id?: string;
@@ -102,6 +115,7 @@ export interface PlaneacionHold {
   entregado_por_nombre?: string | null;
   entregado_desde_zone_name?: string | null;
   es_siguiente_en_timeline?: boolean;
+  asignaciones_zona?: ZoneAsignacionItem[];
 }
 
 export interface PlaneacionCard {
@@ -164,6 +178,7 @@ export interface PlaneacionCard {
   etapa_ciclo?: 'HISTORICO_COLD' | 'ACTIVO_HOT' | 'PLANIFICADO_HOLD';
   hold_id?: string;
   orden?: number;
+  asignaciones_zona?: ZoneAsignacionItem[];
 }
 
 export interface PlaneacionUnidadDetalle {

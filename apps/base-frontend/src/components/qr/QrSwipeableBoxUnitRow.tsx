@@ -4,11 +4,15 @@ import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
+import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
 
 interface QrSwipeableBoxUnitRowProps {
   card: PlaneacionCard;
   estado: EstadoBox;
+  currentUserId?: string | null;
+  busyAsignacionProcesoId?: string | null;
+  onCompleteAsignacion?: (procesoId: string) => void;
   onTapUnit: () => void;
   onSwipeToTerminados: () => void;
 }
@@ -20,6 +24,9 @@ const LOCK_DELTA_PX = 10;
 export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   card,
   estado,
+  currentUserId = null,
+  busyAsignacionProcesoId = null,
+  onCompleteAsignacion,
   onTapUnit,
   onSwipeToTerminados,
 }) => {
@@ -219,14 +226,15 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               title={timestampMeta.tooltip}
             />
 
-            {card.encargado_nombre && (
-              <CardEncargadoBadge
-                name={card.encargado_nombre}
-                confirmed
-                theme="auto"
-                size="xs"
-              />
-            )}
+            {!(card.asignaciones_zona && card.asignaciones_zona.length > 1) &&
+              card.encargado_nombre && (
+                <CardEncargadoBadge
+                  name={card.encargado_nombre}
+                  confirmed
+                  theme="auto"
+                  size="xs"
+                />
+              )}
 
             {notesCount > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-numeric text-slate-600 dark:text-slate-300">
@@ -241,6 +249,19 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
             <span>Deslizar</span>
           </span>
         </div>
+
+        {card.asignaciones_zona && card.asignaciones_zona.length > 1 && (
+          <ZoneAsignacionesChecklist
+            asignaciones={card.asignaciones_zona}
+            currentUserId={currentUserId}
+            interactive
+            isZoneActive
+            busyProcesoId={busyAsignacionProcesoId}
+            theme="auto"
+            compact
+            onCompleteOwn={onCompleteAsignacion}
+          />
+        )}
       </div>
     </div>
   );

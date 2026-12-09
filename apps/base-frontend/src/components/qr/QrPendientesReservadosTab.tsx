@@ -4,6 +4,7 @@ import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/plan
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
+import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
   isCardEncargadoConfirmed,
@@ -20,7 +21,9 @@ interface QrPendientesReservadosTabProps {
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
   currentUserId?: string | null;
+  busyAsignacionProcesoId?: string | null;
   loading: boolean;
+  onCompleteAsignacion?: (procesoId: string) => void;
   onAssignBoxFromReservado: (card: PlaneacionCard, preferredEstado: EstadoBox) => void;
   onOpenReservadoActions: (card: PlaneacionCard) => void;
   onOpenPendienteActions: (hold: PlaneacionHold) => void;
@@ -31,7 +34,9 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   reservados,
   pendientes,
   currentUserId,
+  busyAsignacionProcesoId = null,
   loading,
+  onCompleteAsignacion,
   onAssignBoxFromReservado,
   onOpenReservadoActions,
   onOpenPendienteActions,
@@ -168,26 +173,48 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
 
-                  {/* Encargado asignado (solo nombre + icono flat) */}
-                  {card.encargado_nombre && (
-                    <div className="flex items-center gap-1.5">
-                      <CardEncargadoBadge
-                        name={card.encargado_nombre}
-                        confirmed={isCardEncargadoConfirmed({
-                          isHold: false,
-                          encargadoConfirmadoAt: card.encargado_confirmado_at,
-                        })}
-                        theme="auto"
-                        size="sm"
-                      />
-                    </div>
+                  {/* Encargado asignado o checklist mergeada de zona */}
+                  {card.asignaciones_zona && card.asignaciones_zona.length > 1 ? (
+                    <ZoneAsignacionesChecklist
+                      asignaciones={card.asignaciones_zona}
+                      currentUserId={currentUserId}
+                      interactive
+                      isZoneActive
+                      busyProcesoId={busyAsignacionProcesoId}
+                      theme="auto"
+                      compact
+                      onCompleteOwn={onCompleteAsignacion}
+                    />
+                  ) : (
+                    card.encargado_nombre && (
+                      <div className="flex items-center gap-1.5">
+                        <CardEncargadoBadge
+                          name={card.encargado_nombre}
+                          confirmed={isCardEncargadoConfirmed({
+                            isHold: false,
+                            encargadoConfirmadoAt: card.encargado_confirmado_at,
+                          })}
+                          theme="auto"
+                          size="sm"
+                        />
+                      </div>
+                    )
                   )}
 
                   {/* Acción principal única: Asignar Box */}
                   {(() => {
-                    const isOtherEncargado = Boolean(
-                      currentUserId && card.encargado_id && card.encargado_id !== currentUserId
-                    );
+                    const hasMerged = Boolean(card.asignaciones_zona && card.asignaciones_zona.length > 1);
+                    const isUserInMerged =
+                      hasMerged &&
+                      Boolean(
+                        currentUserId &&
+                          card.asignaciones_zona!.some((a) => a.encargado_id === currentUserId)
+                      );
+                    const isOtherEncargado = hasMerged
+                      ? Boolean(currentUserId && !isUserInMerged)
+                      : Boolean(
+                          currentUserId && card.encargado_id && card.encargado_id !== currentUserId
+                        );
                     return (
                       <div className="pt-0.5">
                         <button
@@ -336,18 +363,30 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                         Preasignado
                       </span>
                     )}
-                    {hold.encargado_nombre && (
-                      <CardEncargadoBadge
-                        name={hold.encargado_nombre}
-                        confirmed={isCardEncargadoConfirmed({
-                          isHold: true,
-                          encargadoConfirmadoAt: hold.encargado_confirmado_at,
-                        })}
-                        theme="auto"
-                        size="sm"
-                      />
-                    )}
+                    {!(hold.asignaciones_zona && hold.asignaciones_zona.length > 1) &&
+                      hold.encargado_nombre && (
+                        <CardEncargadoBadge
+                          name={hold.encargado_nombre}
+                          confirmed={isCardEncargadoConfirmed({
+                            isHold: true,
+                            encargadoConfirmadoAt: hold.encargado_confirmado_at,
+                          })}
+                          theme="auto"
+                          size="sm"
+                        />
+                      )}
                   </div>
+
+                  {hold.asignaciones_zona && hold.asignaciones_zona.length > 1 && (
+                    <ZoneAsignacionesChecklist
+                      asignaciones={hold.asignaciones_zona}
+                      currentUserId={currentUserId}
+                      interactive={false}
+                      isZoneActive={false}
+                      theme="auto"
+                      compact
+                    />
+                  )}
 
                   {(() => {
                     const notePreview =
@@ -363,9 +402,20 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   })()}
 
                   {(() => {
-                    const isOtherEncargado = Boolean(
-                      currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
-                    );
+                    const hasMerged = Boolean(hold.asignaciones_zona && hold.asignaciones_zona.length > 1);
+                    const isUserInMerged =
+                      hasMerged &&
+                      Boolean(
+                        currentUserId &&
+                          hold.asignaciones_zona!.some(
+                            (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
+                          )
+                      );
+                    const isOtherEncargado = hasMerged
+                      ? Boolean(currentUserId && !isUserInMerged)
+                      : Boolean(
+                          currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
+                        );
                     return (
                       <button
                         type="button"

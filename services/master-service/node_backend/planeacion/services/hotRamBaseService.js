@@ -1039,10 +1039,105 @@ class HotRamBaseService {
                         });
                     }
                 }
+                // Merge de cards por visita contigua (circuito_id, zone_id) en Hot RAM C1 (0 DDL)
+                const skipMergedRowIds = new Set();
+                const mergedAsignacionesByCanonicalId = new Map();
+                const openRowsByCircuito = new Map();
+                for (const r of openRows) {
+                    if (r.anuladoAt)
+                        continue;
+                    const list = openRowsByCircuito.get(r.circuitoId);
+                    if (list)
+                        list.push(r);
+                    else
+                        openRowsByCircuito.set(r.circuitoId, [r]);
+                }
+                for (const rowsOfCirc of openRowsByCircuito.values()) {
+                    if (rowsOfCirc.length <= 1)
+                        continue;
+                    const sorted = [...rowsOfCirc].sort((a, b) => {
+                        const stageRank = (row) => row.salidaAt ? 0 : !this.isPendingRow(row) ? 1 : 2;
+                        const rDiff = stageRank(a) - stageRank(b);
+                        if (rDiff !== 0)
+                            return rDiff;
+                        if (stageRank(a) === 2) {
+                            const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
+                            const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
+                            if (oA !== oB)
+                                return oA - oB;
+                        }
+                        const tA = (a.salidaAt || a.ingresoBoxAt || a.llegadaZonaAt || a.pendienteAt).getTime();
+                        const tB = (b.salidaAt || b.ingresoBoxAt || b.llegadaZonaAt || b.pendienteAt).getTime();
+                        if (tA !== tB)
+                            return tA - tB;
+                        return a.id.localeCompare(b.id);
+                    });
+                    const visits = [];
+                    for (const row of sorted) {
+                        const prevVisit = visits[visits.length - 1];
+                        if (prevVisit && prevVisit[0].zoneId === row.zoneId) {
+                            prevVisit.push(row);
+                        }
+                        else {
+                            visits.push([row]);
+                        }
+                    }
+                    for (const visitRows of visits) {
+                        if (visitRows.length <= 1)
+                            continue;
+                        const activeRow = visitRows.find((vr) => !vr.salidaAt && !this.isPendingRow(vr)) || null;
+                        const pendingRows = visitRows.filter((vr) => this.isPendingRow(vr));
+                        const closedRows = visitRows.filter((vr) => Boolean(vr.salidaAt));
+                        let canonicalRow = activeRow;
+                        if (!canonicalRow && pendingRows.length > 0) {
+                            canonicalRow = [...pendingRows].sort((a, b) => {
+                                const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
+                                const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
+                                if (oA !== oB)
+                                    return oA - oB;
+                                const pDiff = a.pendienteAt.getTime() - b.pendienteAt.getTime();
+                                if (pDiff !== 0)
+                                    return pDiff;
+                                return a.id.localeCompare(b.id);
+                            })[0];
+                        }
+                        if (!canonicalRow && closedRows.length > 0) {
+                            canonicalRow = [...closedRows].sort((a, b) => (b.salidaAt?.getTime() || 0) - (a.salidaAt?.getTime() || 0))[0];
+                        }
+                        if (!canonicalRow)
+                            continue;
+                        const asignaciones = visitRows.map((vr) => ({
+                            proceso_id: vr.id,
+                            encargado_id: vr.encargadoId || null,
+                            encargado_nombre: vr.encargadoId ? index.usersMap.get(vr.encargadoId) || null : null,
+                            estado: vr.salidaAt
+                                ? 'TERMINADO'
+                                : !this.isPendingRow(vr)
+                                    ? 'ACTIVO'
+                                    : 'PENDIENTE',
+                            es_titular_box: Boolean(activeRow && vr.id === activeRow.id),
+                            pendiente_at: vr.pendienteAt.toISOString(),
+                            llegada_at: vr.llegadaZonaAt ? vr.llegadaZonaAt.toISOString() : null,
+                            inicio_at: vr.ingresoBoxAt ? vr.ingresoBoxAt.toISOString() : null,
+                            salida_at: vr.salidaAt ? vr.salidaAt.toISOString() : null,
+                            encargado_confirmado_at: vr.encargadoConfirmadoAt
+                                ? vr.encargadoConfirmadoAt.toISOString()
+                                : null,
+                        }));
+                        mergedAsignacionesByCanonicalId.set(canonicalRow.id, asignaciones);
+                        for (const vr of visitRows) {
+                            if (vr.id !== canonicalRow.id) {
+                                skipMergedRowIds.add(vr.id);
+                            }
+                        }
+                    }
+                }
                 const activos = [];
                 const holds = [];
                 for (const r of openRows) {
                     if (r.anuladoAt)
+                        continue;
+                    if (skipMergedRowIds.has(r.id))
                         continue;
                     const circ = circuitoById.get(r.circuitoId);
                     if (!circ)
@@ -1152,6 +1247,9 @@ class HotRamBaseService {
                             entregado_por_nombre: entregaEnCamino ? prevClosed.entregado_por_nombre : null,
                             entregado_desde_zone_name: entregaEnCamino ? prevClosed.zone_name : null,
                             es_siguiente_en_timeline: esSiguienteEnTimeline,
+                            ...(mergedAsignacionesByCanonicalId.has(r.id)
+                                ? { asignaciones_zona: mergedAsignacionesByCanonicalId.get(r.id) }
+                                : {}),
                         });
                         continue;
                     }
@@ -1262,6 +1360,9 @@ class HotRamBaseService {
                         ultima_tarea: lastNote?.texto || null,
                         ultima_tarea_usuario: lastNote?.usuario || null,
                         ultima_tarea_at: lastNote?.timestamp || null,
+                        ...(mergedAsignacionesByCanonicalId.has(r.id)
+                            ? { asignaciones_zona: mergedAsignacionesByCanonicalId.get(r.id) }
+                            : {}),
                     });
                 }
                 const circuitos_abiertos = openCircuitos.map((circ) => {
@@ -3981,6 +4082,43 @@ class HotRamBaseService {
                 }
             }
             else if (patch.action === 'FINALIZAR') {
+                if (patch.origen === 'taller') {
+                    const visitRowsRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, zone_id, orden, pendiente_at, llegada_zona_at, ingreso_box_at, salida_at
+                FROM base.procesos
+                WHERE circuito_id = ${current.circuito_id}::uuid
+                  AND anulado_at IS NULL`);
+                    const visitRows = visitRowsRes.rows;
+                    const sortedVisit = [...visitRows].sort((a, b) => {
+                        const rank = (row) => row.salida_at ? 0 : row.llegada_zona_at || row.ingreso_box_at ? 1 : 2;
+                        const rDiff = rank(a) - rank(b);
+                        if (rDiff !== 0)
+                            return rDiff;
+                        if (rank(a) === 2) {
+                            const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
+                            const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
+                            if (oA !== oB)
+                                return oA - oB;
+                        }
+                        const tA = new Date(a.salida_at || a.ingreso_box_at || a.llegada_zona_at || a.pendiente_at).getTime();
+                        const tB = new Date(b.salida_at || b.ingreso_box_at || b.llegada_zona_at || b.pendiente_at).getTime();
+                        if (tA !== tB)
+                            return tA - tB;
+                        return a.id.localeCompare(b.id);
+                    });
+                    const visits = [];
+                    for (const vr of sortedVisit) {
+                        const prev = visits[visits.length - 1];
+                        if (prev && prev[0].zone_id === vr.zone_id)
+                            prev.push(vr);
+                        else
+                            visits.push([vr]);
+                    }
+                    const currentVisit = visits.find((grp) => grp.some((vr) => vr.id === current.id)) || [];
+                    const pendingSiblings = currentVisit.filter((vr) => vr.id !== current.id && !vr.salida_at);
+                    if (pendingSiblings.length > 0) {
+                        throw new ConflictError('Todavía hay encargados pendientes en esta zona. Marcá tu checkbox para finalizar tu tarea y delegar el box.');
+                    }
+                }
                 if (!current.salida_at) {
                     updates.salidaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
                 }
@@ -4520,6 +4658,168 @@ class HotRamBaseService {
         await this.hydrateBoard();
     }
     /**
+     * Completa la asignación individual de un encargado en una card mergeada de zona (Checkbox propio).
+     * - Caso A: si es un asignado secundario (pendiente) mientras otro encargado es titular del box, cierra su fila sin mover la unidad.
+     * - Caso B: si es el titular actual del box y quedan otros encargados pendientes en la misma visita, cierra su fila y delega atómicamente (ACID) el box/estado/llegada al siguiente encargado pendiente.
+     * - Caso C: si es el último encargado abierto en la zona, rechaza con 409 Conflict para que cierre vía Drop/Swipe a Terminado.
+     */
+    async completarAsignacionZona(procesoId, actorUsuarioId) {
+        const { index } = await this.ensureRuntimeIndex();
+        const actorMeta = actorUsuarioId
+            ? await this.resolveTallerActorMeta(actorUsuarioId, index)
+            : null;
+        if (!actorMeta || actorMeta.rol !== 'encargado_zona') {
+            throw new ForbiddenError('Solo un Encargado de Zona autenticado puede completar su asignación mediante checkbox.');
+        }
+        const result = await this.runWriteTx(async (tx) => {
+            const targetRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, estado, orden,
+                   pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, anulado_at,
+                   usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
+            FROM base.procesos
+            WHERE id = ${procesoId}::uuid
+            FOR UPDATE`);
+            if (targetRes.rows.length === 0) {
+                throw new NotFoundError(`Proceso (${procesoId}) no encontrado.`);
+            }
+            const target = targetRes.rows[0];
+            if (target.anulado_at) {
+                throw new ConflictError('La asignación fue anulada.');
+            }
+            if (target.salida_at) {
+                throw new ConflictError('Esta asignación ya fue marcada como terminada.');
+            }
+            if (!actorMeta.zone_id || actorMeta.zone_id !== target.zone_id) {
+                throw new ForbiddenError('No pertenecés a la zona de esta asignación.');
+            }
+            if (target.encargado_id !== actorMeta.id) {
+                throw new ForbiddenError('Solo podés marcar como terminada tu propia asignación.');
+            }
+            const circRowsRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, estado, orden,
+                   pendiente_at, llegada_zona_at, ingreso_box_at, salida_at,
+                   usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
+            FROM base.procesos
+            WHERE circuito_id = ${target.circuito_id}::uuid
+              AND anulado_at IS NULL
+            FOR UPDATE`);
+            const allRows = circRowsRes.rows;
+            const sorted = [...allRows].sort((a, b) => {
+                const rank = (row) => row.salida_at ? 0 : row.llegada_zona_at || row.ingreso_box_at ? 1 : 2;
+                const rDiff = rank(a) - rank(b);
+                if (rDiff !== 0)
+                    return rDiff;
+                if (rank(a) === 2) {
+                    const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
+                    const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
+                    if (oA !== oB)
+                        return oA - oB;
+                }
+                const tA = new Date(a.salida_at || a.ingreso_box_at || a.llegada_zona_at || a.pendiente_at).getTime();
+                const tB = new Date(b.salida_at || b.ingreso_box_at || b.llegada_zona_at || b.pendiente_at).getTime();
+                if (tA !== tB)
+                    return tA - tB;
+                return a.id.localeCompare(b.id);
+            });
+            const visits = [];
+            for (const vr of sorted) {
+                const prev = visits[visits.length - 1];
+                if (prev && prev[0].zone_id === vr.zone_id)
+                    prev.push(vr);
+                else
+                    visits.push([vr]);
+            }
+            const visitGroup = visits.find((grp) => grp.some((vr) => vr.id === target.id)) || [target];
+            const openSiblings = visitGroup.filter((vr) => vr.id !== target.id && !vr.salida_at);
+            if (openSiblings.length === 0) {
+                throw new ConflictError('Sos el último encargado pendiente en la zona: arrastrá o deslizá la unidad a Terminado para cerrar el proceso.');
+            }
+            const isTargetActiveHolder = Boolean(target.llegada_zona_at || target.ingreso_box_at);
+            const activeHolder = visitGroup.find((vr) => !vr.salida_at && Boolean(vr.llegada_zona_at || vr.ingreso_box_at)) ||
+                null;
+            if (!isTargetActiveHolder) {
+                if (!activeHolder) {
+                    throw new ConflictError('La unidad todavía no ingresó a la zona/box; activala primero antes de completar tareas.');
+                }
+                // Caso A: Encargado secundario pendiente completa su tarea mientras el titular sigue en el box
+                const holderArrival = this.toDateOrNull(activeHolder.llegada_zona_at) ||
+                    this.toDateOrNull(activeHolder.pendiente_at) ||
+                    new Date();
+                await tx
+                    .update(schema_js_1.procesos)
+                    .set({
+                    boxId: activeHolder.box_id,
+                    estado: activeHolder.estado,
+                    llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(${holderArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt})`,
+                    salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), GREATEST(${holderArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt}))`,
+                    encargadoConfirmadoAt: this.toDateOrNull(target.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`,
+                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                })
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, target.id));
+                return {
+                    completedProcesoId: target.id,
+                    delegatedTo: null,
+                };
+            }
+            // Caso B: El titular actual del box completa su tarea y delega atómicamente el box al siguiente encargado pendiente
+            const nextHolder = [...openSiblings].sort((a, b) => {
+                const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
+                const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
+                if (oA !== oB)
+                    return oA - oB;
+                const pDiff = new Date(a.pendiente_at).getTime() - new Date(b.pendiente_at).getTime();
+                if (pDiff !== 0)
+                    return pDiff;
+                return a.id.localeCompare(b.id);
+            })[0];
+            // 1. Cerrar fila del titular actual (libera uq_procesos_activo dentro de la misma tx)
+            await tx
+                .update(schema_js_1.procesos)
+                .set({
+                salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
+                encargadoConfirmadoAt: this.toDateOrNull(target.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`,
+                updatedAt: (0, drizzle_orm_1.sql) `now()`,
+            })
+                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, target.id));
+            // 2. Promover al siguiente encargado pendiente preservando box_id, estado y timestamps válidos
+            const inheritedArrival = this.toDateOrNull(target.llegada_zona_at) ||
+                this.toDateOrNull(target.pendiente_at) ||
+                new Date();
+            const inheritedBoxStart = this.toDateOrNull(target.ingreso_box_at);
+            const inheritedUsers = Array.isArray(nextHolder.usuarios_ids) && nextHolder.usuarios_ids.length > 0
+                ? nextHolder.usuarios_ids
+                : Array.isArray(target.usuarios_ids)
+                    ? target.usuarios_ids
+                    : [];
+            await tx
+                .update(schema_js_1.procesos)
+                .set({
+                boxId: target.box_id,
+                estado: target.estado,
+                usuariosIds: inheritedUsers,
+                llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(${inheritedArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt})`,
+                ingresoBoxAt: inheritedBoxStart
+                    ? (0, drizzle_orm_1.sql) `GREATEST(${inheritedBoxStart}::timestamptz, GREATEST(${inheritedArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt}))`
+                    : null,
+                encargadoConfirmadoAt: this.toDateOrNull(nextHolder.encargado_confirmado_at) ??
+                    (0, drizzle_orm_1.sql) `now()`,
+                updatedAt: (0, drizzle_orm_1.sql) `now()`,
+            })
+                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, nextHolder.id));
+            return {
+                completedProcesoId: target.id,
+                delegatedTo: {
+                    proceso_id: nextHolder.id,
+                    encargado_id: nextHolder.encargado_id,
+                    encargado_nombre: nextHolder.encargado_id
+                        ? index.usersMap.get(nextHolder.encargado_id) || null
+                        : null,
+                },
+            };
+        });
+        this.invalidate();
+        await this.hydrateBoard();
+        return result;
+    }
+    /**
      * Activa una tarjeta PREASIGNADO -> ESPERANDO A SER INGRESADO A BOX (llegada_zona_at) o TRABAJANDO (ingreso_box_at)
      * mediante 1 solo UPDATE in-place preservando el mismo UUID!
      */
@@ -4536,9 +4836,29 @@ class HotRamBaseService {
             if (locked.rows.length === 0) {
                 throw new NotFoundError(`Preasignación (${holdId}) no encontrada en base.procesos`);
             }
-            const hold = locked.rows[0];
+            let hold = locked.rows[0];
             if (hold.anulado_at) {
                 throw new ConflictError('No se puede activar una preasignación deshecha.');
+            }
+            // Si la card estaba mergeada en PENDIENTE y el encargado actor tiene su propia fila pendiente en la misma zona, activar su propia fila
+            if (actorMeta?.rol === 'encargado_zona' &&
+                hold.encargado_id &&
+                hold.encargado_id !== actorMeta.id) {
+                const ownPending = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, estado, usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at, pendiente_at, anulado_at
+              FROM base.procesos
+              WHERE circuito_id = ${hold.circuito_id}::uuid
+                AND zone_id = ${hold.zone_id}::uuid
+                AND encargado_id = ${actorMeta.id}::uuid
+                AND llegada_zona_at IS NULL
+                AND ingreso_box_at IS NULL
+                AND salida_at IS NULL
+                AND anulado_at IS NULL
+              ORDER BY pendiente_at ASC
+              LIMIT 1
+              FOR UPDATE`);
+                if (ownPending.rows.length > 0) {
+                    hold = ownPending.rows[0];
+                }
             }
             const [circ] = await tx
                 .select({

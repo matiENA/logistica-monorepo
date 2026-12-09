@@ -7,6 +7,7 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
+import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import {
   CardInterventionBadge,
   type InterventionBadgeAccent,
@@ -943,16 +944,26 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             </div>
           </div>
 
-          {/* Badge de encargado asignado (solo nombre + icono flat; en FINALIZÓ vive dentro de CardInterventionBadge junto al TZ) */}
-          {!isFinalizado && card.encargado_nombre && (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <CardEncargadoBadge
-                name={card.encargado_nombre}
-                confirmed={encargadoConfirmed}
-                theme="light"
-                size="xs"
-              />
-            </div>
+          {/* Badge de encargado asignado o checklist read-only de zona mergeada (sin checkboxes en Coordinación) */}
+          {!isFinalizado && card.asignaciones_zona && card.asignaciones_zona.length > 1 ? (
+            <ZoneAsignacionesChecklist
+              asignaciones={card.asignaciones_zona}
+              interactive={false}
+              theme="light"
+              compact
+            />
+          ) : (
+            !isFinalizado &&
+            card.encargado_nombre && (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <CardEncargadoBadge
+                  name={card.encargado_nombre}
+                  confirmed={encargadoConfirmed}
+                  theme="light"
+                  size="xs"
+                />
+              </div>
+            )
           )}
 
           {useInterventionBadge ? (

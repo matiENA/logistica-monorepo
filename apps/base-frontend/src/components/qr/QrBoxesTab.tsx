@@ -12,7 +12,10 @@ import { QrSwipeableBoxUnitRow } from './QrSwipeableBoxUnitRow';
 interface QrBoxesTabProps {
   boxes: TallerBoxSlot[];
   unassignedOperarios: TallerBoxOperario[];
+  currentUserId?: string | null;
+  busyAsignacionProcesoId?: string | null;
   loading: boolean;
+  onCompleteAsignacion?: (procesoId: string) => void;
   onSelectOccupiedUnit: (card: PlaneacionCard, box: TallerBoxSlot, estado: EstadoBox) => void;
   onSwipeUnitToTerminados: (card: PlaneacionCard, box: TallerBoxSlot) => void;
   onSelectBoxToAssignUnit: (box: TallerBoxSlot) => void;
@@ -23,7 +26,10 @@ interface QrBoxesTabProps {
 export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
   boxes,
   unassignedOperarios,
+  currentUserId = null,
+  busyAsignacionProcesoId = null,
   loading,
+  onCompleteAsignacion,
   onSelectOccupiedUnit,
   onSwipeUnitToTerminados,
   onSelectBoxToAssignUnit,
@@ -143,6 +149,9 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                     key={card.proceso_id}
                     card={card}
                     estado={estado}
+                    currentUserId={currentUserId}
+                    busyAsignacionProcesoId={busyAsignacionProcesoId}
+                    onCompleteAsignacion={onCompleteAsignacion}
                     onTapUnit={() => onSelectOccupiedUnit(card, box, estado)}
                     onSwipeToTerminados={() => onSwipeUnitToTerminados(card, box)}
                   />

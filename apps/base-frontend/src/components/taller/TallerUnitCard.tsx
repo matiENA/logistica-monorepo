@@ -18,6 +18,7 @@ import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
+import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import {
   CardInterventionBadge,
   type InterventionBadgeAccent,
@@ -33,6 +34,7 @@ import type {
   ProcesoNota,
   SiguienteDestinoStep,
   UbicacionActualEstado,
+  ZoneAsignacionItem,
 } from '../../types/planeacion';
 import {
   isCardEncargadoConfirmed,
@@ -100,6 +102,7 @@ export interface TallerCardItem {
   siguiente_destino?: SiguienteDestinoStep | null;
   entrega_en_camino?: boolean;
   entregado_desde_zone_name?: string | null;
+  asignaciones_zona?: ZoneAsignacionItem[];
 }
 
 interface TallerUnitCardProps {
@@ -110,6 +113,9 @@ interface TallerUnitCardProps {
   compact?: boolean;
   isContainerHovered?: boolean;
   canManageOperarios?: boolean;
+  currentUserId?: string | null;
+  busyAsignacionProcesoId?: string | null;
+  onCompleteAsignacion?: (procesoId: string) => void;
   onRemoveOperario?: (procesoId: string, operarioId: string, operarioNombre: string) => void;
   onDeployChange?: (id: string, isDeployed: boolean) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
@@ -273,6 +279,9 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   compact = false,
   isContainerHovered = false,
   canManageOperarios = false,
+  currentUserId = null,
+  busyAsignacionProcesoId = null,
+  onCompleteAsignacion,
   onRemoveOperario,
   onDeployChange,
   onNoteAdded,
@@ -718,6 +727,9 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
   const showBoxBadge =
     !compact && item.col !== 'INICIO' && !isFinalizadoCol && Boolean(item.box_name);
+  const hasMergedAsignaciones = Boolean(
+    item.asignaciones_zona && item.asignaciones_zona.length > 1
+  );
   const hasEncargadoBadge = Boolean(
     item.encargado_nombre || item.encargado_id || item.encargado_at
   );
@@ -727,7 +739,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     item.usuarios_nombres.length > 0 &&
     (!isFinalizadoCol || Boolean(item.encargado_nombre?.trim()));
   const hasAssignedBadges =
-    showBoxBadge || showOperariosInAssignedBadges || showEncargadoInAssignedBadges;
+    showBoxBadge ||
+    showOperariosInAssignedBadges ||
+    showEncargadoInAssignedBadges ||
+    hasMergedAsignaciones;
   const canUndo = Boolean(onUndoCard) && item.col !== 'SALIDA' && !item.salida_at && !isBusy;
 
   const renderUndoButton = () => (
@@ -940,13 +955,28 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
               </span>
             );
           })}
-        {showEncargadoInAssignedBadges && (
-          <CardEncargadoBadge
-            name={item.encargado_nombre || 'Encargado'}
-            confirmed={encargadoConfirmed}
-            theme="dark"
-            size="xs"
-          />
+        {hasMergedAsignaciones ? (
+          <div className="w-full">
+            <ZoneAsignacionesChecklist
+              asignaciones={item.asignaciones_zona!}
+              currentUserId={currentUserId}
+              interactive={item.col === 'LLEGADA' || item.col === 'INICIO'}
+              isZoneActive={item.col === 'LLEGADA' || item.col === 'INICIO'}
+              busyProcesoId={busyAsignacionProcesoId}
+              theme="dark"
+              compact
+              onCompleteOwn={onCompleteAsignacion}
+            />
+          </div>
+        ) : (
+          showEncargadoInAssignedBadges && (
+            <CardEncargadoBadge
+              name={item.encargado_nombre || 'Encargado'}
+              confirmed={encargadoConfirmed}
+              theme="dark"
+              size="xs"
+            />
+          )
         )}
       </div>
     );
@@ -1183,16 +1213,27 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               </div>
 
-              {/* Encargado asignado (solo nombre + icono flat, renderizado 1 sola vez) */}
-              {hasEncargadoBadge && (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <CardEncargadoBadge
-                    name={item.encargado_nombre || 'Encargado'}
-                    confirmed={encargadoConfirmed}
-                    theme="dark"
-                    size="xs"
-                  />
-                </div>
+              {/* Encargado asignado o checklist mergeada de zona */}
+              {hasMergedAsignaciones ? (
+                <ZoneAsignacionesChecklist
+                  asignaciones={item.asignaciones_zona!}
+                  currentUserId={currentUserId}
+                  interactive={false}
+                  isZoneActive={false}
+                  theme="dark"
+                  compact
+                />
+              ) : (
+                hasEncargadoBadge && (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <CardEncargadoBadge
+                      name={item.encargado_nombre || 'Encargado'}
+                      confirmed={encargadoConfirmed}
+                      theme="dark"
+                      size="xs"
+                    />
+                  </div>
+                )
               )}
 
               {hasHoldInterventionBadge ? (
@@ -1543,16 +1584,30 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               </div>
 
-              {/* Encargado asignado en RESERVADO (visible en hover sin requerir clic) */}
-              {isReservadoCol && hasEncargadoBadge && (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <CardEncargadoBadge
-                    name={item.encargado_nombre || 'Encargado'}
-                    confirmed={encargadoConfirmed}
-                    theme="dark"
-                    size="xs"
-                  />
-                </div>
+              {/* Encargado asignado o checklist mergeada en RESERVADO */}
+              {isReservadoCol && hasMergedAsignaciones ? (
+                <ZoneAsignacionesChecklist
+                  asignaciones={item.asignaciones_zona!}
+                  currentUserId={currentUserId}
+                  interactive
+                  isZoneActive
+                  busyProcesoId={busyAsignacionProcesoId}
+                  theme="dark"
+                  compact
+                  onCompleteOwn={onCompleteAsignacion}
+                />
+              ) : (
+                isReservadoCol &&
+                hasEncargadoBadge && (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <CardEncargadoBadge
+                      name={item.encargado_nombre || 'Encargado'}
+                      confirmed={encargadoConfirmed}
+                      theme="dark"
+                      size="xs"
+                    />
+                  </div>
+                )
               )}
 
               {/* Fila 2: ZONA + BOX en dos bloques flex */}

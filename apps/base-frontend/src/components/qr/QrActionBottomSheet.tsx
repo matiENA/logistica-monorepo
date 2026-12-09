@@ -17,6 +17,7 @@ import {
   activarHoldQr,
   actualizarProcesoQr,
   agregarNotaProcesoQr,
+  completarAsignacionProcesoQr,
   confirmarEntregaProcesoQr,
   fetchProcesoNotasQr,
   reasignarBoxOperarioQr,
@@ -37,6 +38,7 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
+import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
   isCardEncargadoConfirmed,
@@ -104,6 +106,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [busyOperarioId, setBusyOperarioId] = useState<string | null>(null);
+  const [busyAsignacionId, setBusyAsignacionId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmUnitAction>(null);
   const [showChangeBoxPicker, setShowChangeBoxPicker] = useState(false);
   const [showDeliveryZonePicker, setShowDeliveryZonePicker] = useState(false);
@@ -1888,13 +1891,55 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
             {renderNotesDrawer()}
 
-            <button
-              type="button"
-              onClick={() => setConfirmAction({ type: 'finalizar' })}
-              className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
-            >
-              Finalizar / Salida de Zona
-            </button>
+            {card.asignaciones_zona && card.asignaciones_zona.length > 1 && (
+              <ZoneAsignacionesChecklist
+                asignaciones={card.asignaciones_zona}
+                currentUserId={user.id}
+                interactive
+                isZoneActive
+                busyProcesoId={busyAsignacionId}
+                theme="auto"
+                onCompleteOwn={async (procesoId) => {
+                  if (busyAsignacionId) return;
+                  setBusyAsignacionId(procesoId);
+                  try {
+                    const res = await completarAsignacionProcesoQr(procesoId);
+                    if (res.delegatedTo?.encargado_nombre) {
+                      toast.success(
+                        `Tarea finalizada · Box delegado a ${res.delegatedTo.encargado_nombre}`
+                      );
+                    } else {
+                      toast.success('Tu tarea en la zona fue marcada como terminada.');
+                    }
+                    await onMutationSuccess();
+                    onClose();
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error ? err.message : 'No se pudo completar tu asignación.'
+                    );
+                  } finally {
+                    setBusyAsignacionId(null);
+                  }
+                }}
+              />
+            )}
+
+            {(() => {
+              const hasPendingSiblings =
+                (card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0) > 1;
+              return (
+                <button
+                  type="button"
+                  disabled={hasPendingSiblings}
+                  onClick={() => setConfirmAction({ type: 'finalizar' })}
+                  className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-45 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base mt-1"
+                >
+                  {hasPendingSiblings
+                    ? 'Quedan encargados pendientes (usá tu checkbox)'
+                    : 'Finalizar / Salida de Zona'}
+                </button>
+              );
+            })()}
           </div>
         )}
       </div>

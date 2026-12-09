@@ -514,13 +514,13 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v9-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v9"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v10-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v10"`
                 : sectorZoneId
                     ? includeTimelines
-                        ? `${snapshot.etag.slice(0, -1)}-taller-v10-${sectorZoneId}"`
-                        : `${snapshot.etag.slice(0, -1)}-qr-v10-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v10"`;
+                        ? `${snapshot.etag.slice(0, -1)}-taller-v11-${sectorZoneId}"`
+                        : `${snapshot.etag.slice(0, -1)}-qr-v11-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v11"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -1119,6 +1119,30 @@ function createPlaneacionRouter(io) {
         }
         catch (err) {
             sendRouteError(res, err, 'Error actualizando proceso');
+        }
+    });
+    // Completar asignación individual de encargado en card mergeada de zona (Checkbox propio + delegación ACID)
+    router.post('/procesos/:id/completar-asignacion', async (req, res) => {
+        const auth = await requireTallerOrCoordinacionAuth(req, res, 'completar asignación de zona');
+        if (!auth)
+            return;
+        const procesoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(procesoId)) {
+            res.status(400).json({ success: false, error: 'ID de proceso inválido.' });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.completarAsignacionZona(procesoId, auth.userId);
+            io.emit('planeacion_board_updated', {
+                action: 'ASIGNACION_COMPLETADA',
+                procesoId: result.completedProcesoId,
+                delegatedToProcesoId: result.delegatedTo?.proceso_id ?? null,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error completando asignación de zona');
         }
     });
     // Confirmar entrega de proceso TERMINADO hacia siguiente zona (Encargado de Zona o Coordinación)

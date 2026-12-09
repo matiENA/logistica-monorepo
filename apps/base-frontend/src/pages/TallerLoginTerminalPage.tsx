@@ -34,6 +34,7 @@ import {
   actualizarProceso,
   clearBoardCache,
   clearTallerUser,
+  completarAsignacionProceso,
   fetchTallerBoard,
   getSavedTallerUser,
   loginUsuarioTaller,
@@ -195,6 +196,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<DropTarget | null>(null);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
+  const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
   const [busyOperarioIds, setBusyOperarioIds] = useState<Record<string, boolean>>({});
   const [isHoldHovered, setIsHoldHovered] = useState(false);
   const [hoveredCol, setHoveredCol] = useState<'LLEGADA' | 'SALIDA' | null>(null);
@@ -596,6 +598,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         entregado_at: h.entregado_at ?? null,
         entregado_por_nombre: h.entregado_por_nombre ?? null,
         entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
+        asignaciones_zona: h.asignaciones_zona,
       });
     }
 
@@ -656,6 +659,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         entregado_destino_zone_id: c.entregado_destino_zone_id ?? null,
         entregado_destino_zone_name: c.entregado_destino_zone_name ?? null,
         siguiente_destino: c.siguiente_destino ?? null,
+        asignaciones_zona: c.asignaciones_zona,
       };
       if (targetCol === 'SALIDA') {
         colSalida.push(mapped);
@@ -731,6 +735,27 @@ export const TallerLoginTerminalPage: React.FC = () => {
     });
   };
 
+  const handleCompleteAsignacion = useCallback(
+    async (procesoId: string) => {
+      if (!user || busyAsignacionProcesoId) return;
+      setBusyAsignacionProcesoId(procesoId);
+      try {
+        const res = await completarAsignacionProceso(procesoId);
+        if (res.delegatedTo?.encargado_nombre) {
+          toast.success(`Tarea finalizada · Box delegado a ${res.delegatedTo.encargado_nombre}`);
+        } else {
+          toast.success('Tu tarea en la zona fue marcada como terminada.');
+        }
+        await refreshBoard();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'No se pudo completar tu asignación');
+      } finally {
+        setBusyAsignacionProcesoId(null);
+      }
+    },
+    [user, busyAsignacionProcesoId, refreshBoard]
+  );
+
   // Lógica unificada de transición Drag & Drop (Optimistic UI 0 ms + Atómica)
   const executeTransition = async (
     item: TallerCardItem,
@@ -749,6 +774,18 @@ export const TallerLoginTerminalPage: React.FC = () => {
       estado: targetOptions?.estado,
     };
     if (!user || !canDropTarget(sourcePayload, dropTarget) || busyIds[item.id]) return;
+
+    if (
+      (item.col === 'LLEGADA' || item.col === 'INICIO') &&
+      targetCol === 'SALIDA' &&
+      item.asignaciones_zona &&
+      item.asignaciones_zona.filter((a) => a.estado !== 'TERMINADO').length > 1
+    ) {
+      toast.warning(
+        'Todavía hay encargados pendientes en esta zona. Marcá tu checkbox para finalizar tu tarea y delegar el box.'
+      );
+      return;
+    }
 
     const prevBoard = board;
     const nowIso = new Date().toISOString();
@@ -2096,6 +2133,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
                           : zoneBoxSlots[0]?.boxId ?? null
                       }
                       busyIds={busyIds}
+                      currentUserId={user?.id}
+                      busyAsignacionProcesoId={busyAsignacionProcesoId}
+                      onCompleteAsignacion={handleCompleteAsignacion}
                       isDragging={dragging !== null}
                       dragOverTarget={dragOverTarget}
                       canDropOnTarget={(target: ZoneDropTarget) => {
@@ -2238,6 +2278,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
                                 : undefined
                             }
                             isBusy={Boolean(busyIds[item.id])}
+                            currentUserId={user?.id}
+                            busyAsignacionProcesoId={busyAsignacionProcesoId}
+                            onCompleteAsignacion={handleCompleteAsignacion}
                             isContainerHovered={isColExpanded}
                             onDeployChange={(id, isDeployed) =>
                               handleCardDeployChange(sideCol, id, isDeployed)
@@ -2342,6 +2385,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       layout="horizontal"
                       isContainerHovered={isHoldExpanded}
                       isBusy={Boolean(busyIds[item.id])}
+                      currentUserId={user?.id}
+                      busyAsignacionProcesoId={busyAsignacionProcesoId}
+                      onCompleteAsignacion={handleCompleteAsignacion}
                       onDeployChange={(id, isDeployed) =>
                         handleCardDeployChange('HOLD', id, isDeployed)
                       }

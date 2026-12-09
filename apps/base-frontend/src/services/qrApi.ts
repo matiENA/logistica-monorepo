@@ -758,6 +758,39 @@ export async function actualizarProcesoQr(
   clearQrBoardCache();
 }
 
+export async function completarAsignacionProcesoQr(procesoId: string): Promise<{
+  completedProcesoId: string;
+  delegatedTo: {
+    proceso_id: string;
+    encargado_id: string | null;
+    encargado_nombre: string | null;
+  } | null;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/procesos/${procesoId}/completar-asignacion`,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const body = await parseJsonSafe(res);
+  if (!res.ok || !body.success) {
+    throw new QrApiError(
+      extractQrApiError(body, 'No se pudo completar tu asignación en la zona.'),
+      res.status
+    );
+  }
+  clearQrBoardCache();
+  return {
+    completedProcesoId: String(body.completedProcesoId || procesoId),
+    delegatedTo: (body.delegatedTo as {
+      proceso_id: string;
+      encargado_id: string | null;
+      encargado_nombre: string | null;
+    } | null) ?? null,
+  };
+}
+
 export async function reasignarBoxOperarioQr(
   operarioId: string,
   boxId: string | null

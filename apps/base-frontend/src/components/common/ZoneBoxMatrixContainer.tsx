@@ -67,6 +67,9 @@ export interface ZoneBoxMatrixContainerProps {
   onDragStart?: (e: React.DragEvent<HTMLDivElement>, item: TallerCardItem) => void;
   onDragEnd?: () => void;
   canManageOperarios?: boolean;
+  currentUserId?: string | null;
+  busyAsignacionProcesoId?: string | null;
+  onCompleteAsignacion?: (procesoId: string) => void;
   busyOperarioIds?: Record<string, boolean>;
   unassignedOperarios?: TallerBoxOperario[];
   onMoveOperarioToBox?: (operarioId: string, targetBoxId: string | null) => void;
@@ -102,6 +105,9 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
   onDragStart,
   onDragEnd,
   canManageOperarios = false,
+  currentUserId = null,
+  busyAsignacionProcesoId = null,
+  onCompleteAsignacion,
   busyOperarioIds = {},
   unassignedOperarios = [],
   onMoveOperarioToBox,
@@ -684,6 +690,9 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         compact
                         isBusy={Boolean(busyIds[item.id])}
                         canManageOperarios={canManageOperarios}
+                        currentUserId={currentUserId}
+                        busyAsignacionProcesoId={busyAsignacionProcesoId}
+                        onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}
                         onNoteAdded={onNoteAdded}
                         onUndoCard={readOnly ? undefined : onUndoCard}
@@ -811,6 +820,9 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         compact
                         isBusy={Boolean(busyIds[item.id])}
                         canManageOperarios={canManageOperarios}
+                        currentUserId={currentUserId}
+                        busyAsignacionProcesoId={busyAsignacionProcesoId}
+                        onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}
                         onNoteAdded={onNoteAdded}
                         onUndoCard={readOnly ? undefined : onUndoCard}

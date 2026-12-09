@@ -495,6 +495,33 @@ export async function actualizarProceso(
   return res.json();
 }
 
+export async function completarAsignacionProceso(procesoId: string): Promise<{
+  success: boolean;
+  completedProcesoId: string;
+  delegatedTo: {
+    proceso_id: string;
+    encargado_id: string | null;
+    encargado_nombre: string | null;
+  } | null;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/procesos/${procesoId}/completar-asignacion`,
+    {
+      method: 'POST',
+      headers: buildSessionHeaders(),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error completando asignación de zona'),
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
 export async function crearHold(payload: {
   zoneId: string;
   boxId?: string | null;
