@@ -598,6 +598,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         entregado_at: h.entregado_at ?? null,
         entregado_por_nombre: h.entregado_por_nombre ?? null,
         entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
+        es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
+        tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
         asignaciones_zona: h.asignaciones_zona,
       });
     }
@@ -639,6 +641,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         llegada_at: c.llegada_at,
         inicio_at: c.inicio_at,
         salida_at: c.salida_at,
+        salio_con_pendientes: Boolean(c.salio_con_pendientes),
+        tareas_pendientes_count: c.tareas_pendientes_count ?? 0,
         usuarios_ids: c.usuarios_ids || [],
         usuarios_nombres: c.usuarios_nombres,
         encargado_id: c.encargado_id ?? null,
@@ -774,18 +778,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
       estado: targetOptions?.estado,
     };
     if (!user || !canDropTarget(sourcePayload, dropTarget) || busyIds[item.id]) return;
-
-    if (
-      (item.col === 'LLEGADA' || item.col === 'INICIO') &&
-      targetCol === 'SALIDA' &&
-      item.asignaciones_zona &&
-      item.asignaciones_zona.filter((a) => a.estado !== 'TERMINADO').length > 1
-    ) {
-      toast.warning(
-        'Todavía hay encargados pendientes en esta zona. Marcá tu checkbox para finalizar tu tarea y delegar el box.'
-      );
-      return;
-    }
 
     const prevBoard = board;
     const nowIso = new Date().toISOString();
@@ -1309,8 +1301,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
           };
         });
 
+        const pendingOpenCount =
+          item.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
         try {
           await actualizarProceso(item.id, { action: 'FINALIZAR' });
+          if (pendingOpenCount > 1) {
+            toast.info(
+              `Salió con ${pendingOpenCount} tareas pendientes · Faltantes devueltos a Pendientes`
+            );
+            await refreshBoard();
+          }
         } catch (err) {
           console.error('Error finalizando salida:', err);
           toast.error(err instanceof Error ? err.message : 'Error finalizando proceso');
@@ -1373,6 +1373,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
               ? { usuariosIds: targetBoxOperarios.map((o) => o.id) }
               : {}),
           });
+          await refreshBoard();
         } catch (err) {
           console.error('Error reabriendo proceso:', err);
           toast.error(err instanceof Error ? err.message : 'Error reabriendo proceso');

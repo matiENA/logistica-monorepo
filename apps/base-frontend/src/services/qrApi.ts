@@ -1,4 +1,11 @@
 import { io, type Socket } from 'socket.io-client';
+import {
+  buildSessionAuthHeaders,
+  clearTallerUser,
+  getSavedTallerToken,
+  getSavedTallerUser,
+  saveTallerUser,
+} from './sessionStorage';
 import type {
   EstadoBox,
   PlaneacionCard,
@@ -34,6 +41,9 @@ export interface QrResolveZoneState {
   entregado_destino_zone_id?: string | null;
   entregado_destino_zone_name?: string | null;
   siguiente_destino?: SiguienteDestinoStep | null;
+  salio_con_pendientes?: boolean;
+  pendientes_en_zona_count?: number;
+  hold_pendiente_id?: string | null;
 }
 
 export interface QrEntregaEntrante {
@@ -112,6 +122,8 @@ export interface QrSalidaZonaResult {
   zone_id: string;
   zone_name: string;
   salida_at: string;
+  salio_con_pendientes?: boolean;
+  tareas_pendientes_count?: number;
 }
 
 export class QrApiError extends Error {
@@ -125,68 +137,17 @@ export class QrApiError extends Error {
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 const REQUEST_TIMEOUT_MS = 50_000; // Poka-Yoke Cold Start (Render)
-const TALLER_AUTH_STORAGE_KEY = 'base_taller_user';
-const TALLER_TOKEN_STORAGE_KEY = 'base_taller_session_token';
-
-function getSavedTallerToken(): string | null {
-  try {
-    return localStorage.getItem(TALLER_TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveTallerToken(token: string | null | undefined): void {
-  if (!token) return;
-  try {
-    localStorage.setItem(TALLER_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // ignore
-  }
-}
-
-function clearTallerSessionStorage(): void {
-  try {
-    localStorage.removeItem(TALLER_TOKEN_STORAGE_KEY);
-    localStorage.removeItem(TALLER_AUTH_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
-
-function saveTallerUser(user: EncargadoZonaSession): void {
-  try {
-    localStorage.setItem(TALLER_AUTH_STORAGE_KEY, JSON.stringify(user));
-  } catch {
-    // ignore
-  }
-}
 
 export function getCachedEncargadoZonaUser(): EncargadoZonaSession | null {
-  try {
-    const raw = localStorage.getItem(TALLER_AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<EncargadoZonaSession>;
-    if (parsed && typeof parsed.id === 'string' && parsed.rol === 'encargado_zona') {
-      return parsed as EncargadoZonaSession;
-    }
-  } catch {
-    // ignore
+  const saved = getSavedTallerUser();
+  if (saved && typeof saved.id === 'string' && saved.rol === 'encargado_zona') {
+    return saved as EncargadoZonaSession;
   }
   return null;
 }
 
 function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'x-origen': 'taller',
-    ...(extra || {}),
-  };
-  const token = getSavedTallerToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  return headers;
+  return buildSessionAuthHeaders('taller', { includeJsonContentType: true, extra });
 }
 
 async function fetchWithTimeout(input: string, init?: RequestInit): Promise<Response> {
@@ -220,6 +181,7 @@ export async function verifyEncargadoZonaSession(): Promise<{
   authorized: boolean;
   user?: EncargadoZonaSession;
   error?: string;
+  transientError?: boolean;
 }> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify`, {
     method: 'GET',
@@ -227,13 +189,19 @@ export async function verifyEncargadoZonaSession(): Promise<{
   });
   const body = await parseJsonSafe(res);
 
-  if (!res.ok || !body.authorized || !body.user) {
-    if (res.status === 401 || res.status === 403) {
-      clearTallerSessionStorage();
-    }
+  if (res.status === 401 || res.status === 403 || (res.ok && !body.authorized)) {
+    clearTallerUser();
     return {
       authorized: false,
       error: typeof body.error === 'string' ? body.error : undefined,
+    };
+  }
+
+  if (!res.ok || !body.user) {
+    return {
+      authorized: false,
+      transientError: true,
+      error: typeof body.error === 'string' ? body.error : `Error temporal verificando sesión (${res.status})`,
     };
   }
 
@@ -246,10 +214,7 @@ export async function verifyEncargadoZonaSession(): Promise<{
   }
 
   const sessionUser = user as EncargadoZonaSession;
-  if (typeof body.sessionToken === 'string') {
-    saveTallerToken(body.sessionToken);
-  }
-  saveTallerUser(sessionUser);
+  saveTallerUser(sessionUser, typeof body.sessionToken === 'string' ? body.sessionToken : undefined);
   return { authorized: true, user: sessionUser };
 }
 
@@ -282,7 +247,7 @@ export async function loginEncargadoZona(
     } catch {
       // ignore
     }
-    clearTallerSessionStorage();
+    clearTallerUser();
     throw new QrApiError(
       'Acceso restringido: solo Encargados de Zona pueden usar el ingreso QR.',
       403
@@ -290,10 +255,7 @@ export async function loginEncargadoZona(
   }
 
   const sessionUser = user as EncargadoZonaSession;
-  if (typeof body.sessionToken === 'string') {
-    saveTallerToken(body.sessionToken);
-  }
-  saveTallerUser(sessionUser);
+  saveTallerUser(sessionUser, typeof body.sessionToken === 'string' ? body.sessionToken : undefined);
   return sessionUser;
 }
 
@@ -306,7 +268,7 @@ export async function logoutEncargadoZona(): Promise<void> {
   } catch {
     // ignore
   } finally {
-    clearTallerSessionStorage();
+    clearTallerUser();
   }
 }
 
@@ -804,8 +766,12 @@ export async function agregarNotaProcesoQr(
 }
 
 export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () => void {
-  const socket: Socket = io(API_BASE || window.location.origin, {
+  const baseUrl = (API_BASE || window.location.origin).replace(/\/+$/, '');
+  const token = getSavedTallerToken();
+  const socket: Socket = io(`${baseUrl}/planeacion`, {
     transports: ['websocket', 'polling'],
+    withCredentials: true,
+    auth: token ? { token } : undefined,
   });
   const handleUpdate = (payload?: {
     zoneId?: string | null;

@@ -270,6 +270,9 @@ export function usePlaneacionKanban(enabled = true) {
         entregado_por_nombre: h.entregado_por_nombre ?? null,
         entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
         es_siguiente_en_timeline: Boolean(h.es_siguiente_en_timeline),
+        es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
+        tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
+        asignaciones_zona: h.asignaciones_zona,
       };
     });
   }, [holds, activos]);
@@ -460,6 +463,8 @@ export function usePlaneacionKanban(enabled = true) {
             ubicacionResponsable: a.ubicacion_responsable,
           }),
           timestamp: a.salida_at,
+          salio_con_pendientes: Boolean(a.salio_con_pendientes),
+          tareas_pendientes_count: a.tareas_pendientes_count ?? 0,
           notes: a.notes || [],
           notes_count: a.notes_count ?? a.notes?.length ?? 0,
           ultima_tarea: a.ultima_tarea || lastNote?.texto || null,
@@ -582,6 +587,8 @@ export function usePlaneacionKanban(enabled = true) {
           salida_origen_zone: h.salida_origen_zone || null,
           created_at: h.created_at,
           timestamp: h.salida_previa_at || h.created_at,
+          es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
+          tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
           notes: h.notes || [],
           notes_count: h.notes_count ?? h.notes?.length ?? 0,
           ultima_tarea: h.ultima_tarea || lastNote?.texto || h.nota_planificacion || null,

@@ -32,6 +32,8 @@ function devEntryRewritePlugin(): Plugin {
   };
 }
 
+const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://localhost:3005';
+
 export default defineConfig({
   plugins: [react(), devEntryRewritePlugin()],
   server: {
@@ -42,11 +44,12 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        target: devProxyTarget,
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:4000',
+        target: devProxyTarget,
+        changeOrigin: true,
         ws: true,
       },
     },

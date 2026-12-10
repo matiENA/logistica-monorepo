@@ -125,6 +125,8 @@ export interface PlaneacionHold {
   entregado_por_nombre?: string | null;
   entregado_desde_zone_name?: string | null;
   es_siguiente_en_timeline?: boolean;
+  es_reingreso_pendientes?: boolean;
+  tareas_pendientes_count?: number;
   asignaciones_zona?: ZoneAsignacionItem[];
 }
 
@@ -154,6 +156,8 @@ export interface PlaneacionCard {
   llegada_at: string;
   inicio_at: string | null;
   salida_at: string | null;
+  salio_con_pendientes?: boolean;
+  tareas_pendientes_count?: number;
   created_at?: string | null;
   anulado_at?: string | null;
   anulado_origen?: 'coordinacion' | 'taller' | null;
@@ -193,6 +197,7 @@ export interface PlaneacionCard {
   etapa_ciclo?: 'HISTORICO_COLD' | 'ACTIVO_HOT' | 'PLANIFICADO_HOLD';
   hold_id?: string;
   orden?: number;
+  es_reingreso_pendientes?: boolean;
   asignaciones_zona?: ZoneAsignacionItem[];
 }
 
@@ -373,6 +378,9 @@ export interface IdleDockItem {
   salida_origen_responsable?: string | null;
   created_at?: string | null;
   timestamp: string | null;
+  salio_con_pendientes?: boolean;
+  es_reingreso_pendientes?: boolean;
+  tareas_pendientes_count?: number;
   notes: ProcesoNota[];
   notes_count: number;
   ultima_tarea?: string | null;
@@ -381,7 +389,12 @@ export interface IdleDockItem {
   is_temp?: boolean;
 }
 
-export type ProcesoTimelineStatus = 'TERMINADO' | 'INTERRUMPIDO' | 'EN_CURSO' | 'PREASIGNADO';
+export type ProcesoTimelineStatus =
+  | 'TERMINADO'
+  | 'SALIDA_CON_PENDIENTES'
+  | 'INTERRUMPIDO'
+  | 'EN_CURSO'
+  | 'PREASIGNADO';
 
 export interface CircuitoTimelineStep {
   proceso_id: string;

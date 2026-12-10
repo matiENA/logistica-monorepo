@@ -19,6 +19,14 @@ services:
     envVars:
       - key: PORT
         value: 10000
+      - key: NODE_ENV
+        value: production
+      # Secreto HMAC-SHA256 para sesiones (/coordinacion, /taller, /qr, /api/auth) — configurar en Render Dashboard (32+ chars)
+      - key: SESSION_SECRET
+        sync: false
+      # Orígenes CORS adicionales separados por coma (opcional si usás dominios propios)
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
       - key: TZ
         value: America/Argentina/Buenos_Aires
       - key: ENABLE_SCHEDULER
@@ -51,7 +59,9 @@ services:
       - key: PG_MAX_CONNECTIONS
         value: 5
       - key: PG_IDLE_TIMEOUT
-        value: 10000
+        value: 60000
+      - key: PG_CONNECT_TIMEOUT
+        value: 20000
       - key: KM_RAM_DIAS
         value: 60
       - key: ENABLE_RAM_CACHE_POLLING

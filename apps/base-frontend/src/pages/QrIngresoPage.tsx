@@ -113,6 +113,8 @@ export const QrIngresoPage: React.FC = () => {
         if (res.authorized && res.user) {
           setSessionUser(res.user);
           setLoginError(null);
+        } else if (res.transientError) {
+          // Mantener caché local ante 5xx / cold start transitorio
         } else {
           setSessionUser(null);
           if (res.error && res.error !== 'Sesión no iniciada') {
@@ -343,15 +345,23 @@ export const QrIngresoPage: React.FC = () => {
       const res = await confirmarSalidaZonaQr(dominioToSubmit);
       await refreshBoard(true);
       setDoneFeedback({
-        title: 'Salida de Zona registrada',
-        subtitle: `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
+        title: res.salio_con_pendientes
+          ? 'Salida registrada con tareas pendientes'
+          : 'Salida de Zona registrada',
+        subtitle: res.salio_con_pendientes
+          ? `Faltantes devueltos a Pendientes en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`
+          : `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
         semiN: resolved.semi_n,
         nextTabHint: 'terminados',
       });
-      toast.success(`Salida registrada: ${dominioToSubmit}`);
+      toast.success(
+        res.salio_con_pendientes
+          ? `Salida parcial registrada (faltantes a Pendientes): ${dominioToSubmit}`
+          : `Salida registrada: ${dominioToSubmit}`
+      );
     } catch (err) {
       if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
         handleUnauthorized(err.message);
@@ -656,14 +666,6 @@ export const QrIngresoPage: React.FC = () => {
                 setSheet({ kind: 'unit_card', card, estadoActual: estado })
               }
               onSwipeUnitToTerminados={(card, box) => {
-                const openCount =
-                  card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
-                if (openCount > 1) {
-                  toast.warning(
-                    'Todavía hay encargados pendientes en esta zona. Marcá tu checkbox para delegar el box.'
-                  );
-                  return;
-                }
                 setSheet({ kind: 'confirm_swipe_finish', card, boxName: box.box_name });
               }}
               onSelectBoxToAssignUnit={(box) =>

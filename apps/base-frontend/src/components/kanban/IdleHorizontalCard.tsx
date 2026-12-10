@@ -22,6 +22,7 @@ import {
   type IdleDockState,
 } from './idleDockStates';
 import {
+  formatPendientesPillLabel,
   resolveCardGeneralStatus,
   resolveCardResponsable,
   resolveCardTimestampMeta,
@@ -135,6 +136,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     isReservado,
     isTrabajando: false,
     isFinalizado: item.tier === 'TERMINADO',
+    salioConPendientes: Boolean(item.salio_con_pendientes),
     enProcesoActivo: item.en_proceso_activo,
     liberadoCircuito: isFreedPreasignado,
     originZone: item.ubicacion_actual_zone || item.salida_origen_zone,
@@ -147,6 +149,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     isReservado,
     isTrabajando: false,
     isFinalizado: item.tier === 'TERMINADO',
+    salioConPendientes: Boolean(item.salio_con_pendientes),
     enProcesoActivo: item.en_proceso_activo,
     liberadoCircuito: isFreedPreasignado,
     llegadaAt: item.tier === 'ESPERANDO_BOX' ? item.timestamp : null,
@@ -178,7 +181,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizadoTier;
 
   const interventionAccent: InterventionBadgeAccent = isFinalizadoTier
-    ? resolveFinalizadoBadgeAccent({})
+    ? resolveFinalizadoBadgeAccent({ salioConPendientes: Boolean(item.salio_con_pendientes) })
     : isUnfinalizedPreasignado
     ? 'amber'
     : item.ultimo_proceso_interrumpido
@@ -692,7 +695,21 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
             <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-              {useInterventionBadge ? (
+              {((isFinalizadoTier && item.salio_con_pendientes) ||
+              (item.tier === 'PREASIGNADO' && item.es_reingreso_pendientes)) && (
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-amber-700/45 bg-amber-100/90 text-[#78350F] text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-700 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {isFinalizadoTier
+                      ? formatPendientesPillLabel('salida', item.tareas_pendientes_count)
+                      : formatPendientesPillLabel('faltantes', item.tareas_pendientes_count)}
+                  </span>
+                </span>
+              </div>
+            )}
+
+            {useInterventionBadge ? (
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${
                     generalStatus.status === 'INTERRUMPIDO'
@@ -742,6 +759,20 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                 )}
               </div>
             </div>
+
+            {((isFinalizadoTier && item.salio_con_pendientes) ||
+              (item.tier === 'PREASIGNADO' && item.es_reingreso_pendientes)) && (
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-amber-700/45 bg-amber-100/90 text-[#78350F] text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-700 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {isFinalizadoTier
+                      ? formatPendientesPillLabel('salida', item.tareas_pendientes_count)
+                      : formatPendientesPillLabel('faltantes', item.tareas_pendientes_count)}
+                  </span>
+                </span>
+              </div>
+            )}
 
             {useInterventionBadge ? (
               <CardInterventionBadge

@@ -4,7 +4,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SESSION_TTL_SECONDS = void 0;
+exports.assertSessionSecretConfigured = assertSessionSecretConfigured;
 exports.signSessionToken = signSessionToken;
+exports.signLegacyAuthToken = signLegacyAuthToken;
 exports.verifySessionToken = verifySessionToken;
 exports.parseCookieHeader = parseCookieHeader;
 exports.extractSessionFromRequest = extractSessionFromRequest;
@@ -33,6 +35,9 @@ function getSigningKey() {
     }
     return node_crypto_1.default.createHash('sha256').update(`base_session_v1:${rawSecret}`).digest();
 }
+function assertSessionSecretConfigured() {
+    getSigningKey();
+}
 function toBase64Url(input) {
     return Buffer.from(input)
         .toString('base64')
@@ -53,6 +58,25 @@ function signSessionToken(userId, rol, ttlSeconds = exports.SESSION_TTL_SECONDS)
     const payload = {
         sub: userId.trim(),
         rol,
+        iat: now,
+        exp: now + ttlSeconds,
+    };
+    const encodedPayload = toBase64Url(JSON.stringify(payload));
+    const sig = node_crypto_1.default
+        .createHmac('sha256', getSigningKey())
+        .update(encodedPayload)
+        .digest();
+    return `${encodedPayload}.${toBase64Url(sig)}`;
+}
+/**
+ * Firma un token HMAC-SHA256 para sesiones legacy DASH/EOR (/api/auth/login).
+ */
+function signLegacyAuthToken(userId, rol = 'operador', ttlSeconds = exports.SESSION_TTL_SECONDS) {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = {
+        sub: String(userId || '').trim(),
+        rol: String(rol || 'operador').trim().toLowerCase(),
+        scope: 'legacy_auth',
         iat: now,
         exp: now + ttlSeconds,
     };

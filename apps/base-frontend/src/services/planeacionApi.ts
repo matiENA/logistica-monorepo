@@ -1,4 +1,21 @@
 import { io, type Socket } from 'socket.io-client';
+import {
+  COORDINACION_AUTH_STORAGE_KEY,
+  TALLER_AUTH_STORAGE_KEY,
+  buildSessionAuthHeaders,
+  clearCoordinacionUser,
+  clearTallerUser,
+  getActiveSessionUser,
+  getSavedCoordinacionToken,
+  getSavedCoordinacionUser,
+  getSavedTallerToken,
+  getSavedTallerUser,
+  isTallerPathname,
+  saveCoordinacionToken,
+  saveCoordinacionUser,
+  saveTallerToken,
+  saveTallerUser,
+} from './sessionStorage';
 import type {
   BoardResponse,
   CircuitoAbierto,
@@ -49,222 +66,22 @@ function extractApiErrorMessage(errBody: unknown, fallback: string): string {
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 const REQUEST_TIMEOUT_MS = 50_000; // Poka-Yoke Cold Start (Render)
-export const TALLER_AUTH_STORAGE_KEY = 'base_taller_user';
-export const COORDINACION_AUTH_STORAGE_KEY = 'base_coordinacion_user';
-const TALLER_TOKEN_STORAGE_KEY = 'base_taller_session_token';
-const COORDINACION_TOKEN_STORAGE_KEY = 'base_coordinacion_session_token';
-const DEVICE_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 días
 
-function readDeviceCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null;
-  try {
-    const prefix = `${name}=`;
-    const parts = document.cookie.split(';');
-    for (const part of parts) {
-      const trimmed = part.trim();
-      if (trimmed.startsWith(prefix)) {
-        return decodeURIComponent(trimmed.slice(prefix.length));
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function writeDeviceCookie(name: string, value: string): void {
-  if (typeof document === 'undefined') return;
-  try {
-    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${DEVICE_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${secureAttr}`;
-  } catch {
-    // ignore
-  }
-}
-
-function deleteDeviceCookie(name: string): void {
-  if (typeof document === 'undefined') return;
-  try {
-    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
-  } catch {
-    // ignore
-  }
-}
-
-export function getSavedTallerToken(): string | null {
-  try {
-    const ls = localStorage.getItem(TALLER_TOKEN_STORAGE_KEY);
-    if (ls) return ls;
-  } catch {
-    // ignore
-  }
-  const ck = readDeviceCookie(TALLER_TOKEN_STORAGE_KEY);
-  if (ck) {
-    try {
-      localStorage.setItem(TALLER_TOKEN_STORAGE_KEY, ck);
-    } catch {
-      // ignore
-    }
-  }
-  return ck;
-}
-
-export function saveTallerToken(token: string) {
-  try {
-    localStorage.setItem(TALLER_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // ignore
-  }
-  writeDeviceCookie(TALLER_TOKEN_STORAGE_KEY, token);
-}
-
-export function getSavedCoordinacionToken(): string | null {
-  try {
-    const ls = localStorage.getItem(COORDINACION_TOKEN_STORAGE_KEY);
-    if (ls) return ls;
-  } catch {
-    // ignore
-  }
-  const ck = readDeviceCookie(COORDINACION_TOKEN_STORAGE_KEY);
-  if (ck) {
-    try {
-      localStorage.setItem(COORDINACION_TOKEN_STORAGE_KEY, ck);
-    } catch {
-      // ignore
-    }
-  }
-  return ck;
-}
-
-export function saveCoordinacionToken(token: string) {
-  try {
-    localStorage.setItem(COORDINACION_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // ignore
-  }
-  writeDeviceCookie(COORDINACION_TOKEN_STORAGE_KEY, token);
-}
-
-export function getSavedTallerUser(): UsuarioTallerSession | null {
-  try {
-    const raw = localStorage.getItem(TALLER_AUTH_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as UsuarioTallerSession;
-  } catch {
-    // ignore
-  }
-  const ck = readDeviceCookie(TALLER_AUTH_STORAGE_KEY);
-  if (ck) {
-    try {
-      const parsed = JSON.parse(ck) as UsuarioTallerSession;
-      try {
-        localStorage.setItem(TALLER_AUTH_STORAGE_KEY, ck);
-      } catch {
-        // ignore
-      }
-      return parsed;
-    } catch {
-      // ignore
-    }
-  }
-  return null;
-}
-
-export function saveTallerUser(user: UsuarioTallerSession, sessionToken?: string) {
-  const serialized = JSON.stringify(user);
-  try {
-    localStorage.setItem(TALLER_AUTH_STORAGE_KEY, serialized);
-  } catch {
-    // ignore storage quota errors
-  }
-  writeDeviceCookie(TALLER_AUTH_STORAGE_KEY, serialized);
-  if (sessionToken) {
-    saveTallerToken(sessionToken);
-  }
-}
-
-export function clearTallerUser() {
-  try {
-    localStorage.removeItem(TALLER_AUTH_STORAGE_KEY);
-    localStorage.removeItem(TALLER_TOKEN_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-  deleteDeviceCookie(TALLER_AUTH_STORAGE_KEY);
-  deleteDeviceCookie(TALLER_TOKEN_STORAGE_KEY);
-}
-
-export function getSavedCoordinacionUser(): UsuarioCoordinacionSession | null {
-  try {
-    const raw = localStorage.getItem(COORDINACION_AUTH_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as UsuarioCoordinacionSession;
-  } catch {
-    // ignore
-  }
-  const ck = readDeviceCookie(COORDINACION_AUTH_STORAGE_KEY);
-  if (ck) {
-    try {
-      const parsed = JSON.parse(ck) as UsuarioCoordinacionSession;
-      try {
-        localStorage.setItem(COORDINACION_AUTH_STORAGE_KEY, ck);
-      } catch {
-        // ignore
-      }
-      return parsed;
-    } catch {
-      // ignore
-    }
-  }
-  return null;
-}
-
-export function saveCoordinacionUser(user: UsuarioCoordinacionSession, sessionToken?: string) {
-  const serialized = JSON.stringify(user);
-  try {
-    localStorage.setItem(COORDINACION_AUTH_STORAGE_KEY, serialized);
-  } catch {
-    // ignore storage quota errors
-  }
-  writeDeviceCookie(COORDINACION_AUTH_STORAGE_KEY, serialized);
-  if (sessionToken) {
-    saveCoordinacionToken(sessionToken);
-  }
-}
-
-export function clearCoordinacionUser() {
-  try {
-    localStorage.removeItem(COORDINACION_AUTH_STORAGE_KEY);
-    localStorage.removeItem(COORDINACION_TOKEN_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-  deleteDeviceCookie(COORDINACION_AUTH_STORAGE_KEY);
-  deleteDeviceCookie(COORDINACION_TOKEN_STORAGE_KEY);
-}
-
-function isTallerPathname(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    (window.location.pathname.startsWith('/taller') ||
-      window.location.pathname.startsWith('/qr') ||
-      window.location.pathname.startsWith('/login'))
-  );
-}
-
-export function getActiveSessionUser(): {
-  id: string;
-  nombre_usuario: string;
-  rol: 'taller' | 'coordinacion';
-} | null {
-  if (isTallerPathname()) {
-    const taller = getSavedTallerUser();
-    if (taller) return { id: taller.id, nombre_usuario: taller.nombre_usuario, rol: 'taller' };
-    return null;
-  }
-  const coord = getSavedCoordinacionUser();
-  if (coord) return { id: coord.id, nombre_usuario: coord.nombre_usuario, rol: 'coordinacion' };
-  return null;
-}
+export {
+  COORDINACION_AUTH_STORAGE_KEY,
+  TALLER_AUTH_STORAGE_KEY,
+  clearCoordinacionUser,
+  clearTallerUser,
+  getActiveSessionUser,
+  getSavedCoordinacionToken,
+  getSavedCoordinacionUser,
+  getSavedTallerToken,
+  getSavedTallerUser,
+  saveCoordinacionToken,
+  saveCoordinacionUser,
+  saveTallerToken,
+  saveTallerUser,
+};
 
 const boardCache: Record<string, { etag: string | null; data: BoardResponse | null }> = {
   full: { etag: null, data: null },
@@ -282,50 +99,19 @@ function buildAuthHeaders(
   mode?: 'full' | 'lite',
   includeJsonContentType = false
 ): Record<string, string> {
-  const headers: Record<string, string> = includeJsonContentType
-    ? { 'Content-Type': 'application/json' }
-    : {};
-
   const useTaller = mode === 'lite' || (mode === undefined && isTallerPathname());
   if (useTaller) {
-    const taller = getSavedTallerUser();
     const tallerToken = getSavedTallerToken();
-    if (taller) {
-      headers['x-taller-user-id'] = taller.id;
-      headers['x-user-id'] = taller.id;
-      headers['x-origen'] = 'taller';
-      if (tallerToken) headers['Authorization'] = `Bearer ${tallerToken}`;
-      return headers;
+    const tallerUser = getSavedTallerUser();
+    if (tallerToken || tallerUser) {
+      return buildSessionAuthHeaders('taller', { includeJsonContentType });
     }
-    if (tallerToken) {
-      headers['Authorization'] = `Bearer ${tallerToken}`;
-      headers['x-origen'] = 'taller';
-      return headers;
+    if (mode === 'lite' && (getSavedCoordinacionToken() || getSavedCoordinacionUser())) {
+      return buildSessionAuthHeaders('coordinacion', { includeJsonContentType });
     }
-    if (mode === 'lite') {
-      const coordFallback = getSavedCoordinacionUser();
-      const coordToken = getSavedCoordinacionToken();
-      if (coordFallback) {
-        headers['x-coordinacion-user-id'] = coordFallback.id;
-        headers['x-user-id'] = coordFallback.id;
-        headers['x-origen'] = 'coordinacion';
-        if (coordToken) headers['Authorization'] = `Bearer ${coordToken}`;
-      }
-    }
-    return headers;
+    return buildSessionAuthHeaders('taller', { includeJsonContentType });
   }
-
-  const coord = getSavedCoordinacionUser();
-  const coordToken = getSavedCoordinacionToken();
-  if (coord) {
-    headers['x-coordinacion-user-id'] = coord.id;
-    headers['x-user-id'] = coord.id;
-    headers['x-origen'] = 'coordinacion';
-  }
-  if (coordToken) {
-    headers['Authorization'] = `Bearer ${coordToken}`;
-  }
-  return headers;
+  return buildSessionAuthHeaders('coordinacion', { includeJsonContentType });
 }
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -849,23 +635,21 @@ export async function verificarAccesoCoordinacion(
   error?: string;
   transientError?: boolean;
 }> {
-  const token = getSavedCoordinacionToken();
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const headers = buildSessionAuthHeaders('coordinacion');
 
   try {
     const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/coordinacion/verify`, {
       headers,
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || (res.ok && !data.authorized)) {
       clearCoordinacionUser();
       return {
         authorized: false,
         error: data.error || 'Acceso delimitado a base.user_coordinacion',
       };
     }
-    if (!res.ok || !data.authorized || !data.user) {
+    if (!res.ok || !data.user) {
       // Error transitorio (5xx / cold start): conservar la sesión persistida en el dispositivo
       return {
         authorized: false,
@@ -927,23 +711,21 @@ export async function verificarAccesoTaller(
   error?: string;
   transientError?: boolean;
 }> {
-  const token = getSavedTallerToken();
-  const headers: Record<string, string> = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const headers = buildSessionAuthHeaders('taller');
 
   try {
     const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/verify`, {
       headers,
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || (res.ok && !data.authorized)) {
       clearTallerUser();
       return {
         authorized: false,
         error: data.error || 'Acceso delimitado a base.usuarios_taller',
       };
     }
-    if (!res.ok || !data.authorized || !data.user) {
+    if (!res.ok || !data.user) {
       // Error transitorio (5xx / cold start): conservar la sesión persistida en el dispositivo
       return {
         authorized: false,
@@ -1183,8 +965,14 @@ export function subscribePlaneacionSocket(
   onUpdate: (event?: PlaneacionBoardUpdateEvent) => void,
   onUnidadSalidaHold?: (event: UnidadSalidaHoldEvent) => void
 ): () => void {
-  const socket: Socket = io(API_BASE || window.location.origin, {
+  const baseUrl = (API_BASE || window.location.origin).replace(/\/+$/, '');
+  const token = isTallerPathname()
+    ? getSavedTallerToken() || getSavedCoordinacionToken()
+    : getSavedCoordinacionToken() || getSavedTallerToken();
+  const socket: Socket = io(`${baseUrl}/planeacion`, {
     transports: ['websocket', 'polling'],
+    withCredentials: true,
+    auth: token ? { token } : undefined,
   });
   socket.on('planeacion_board_updated', onUpdate);
   if (onUnidadSalidaHold) {

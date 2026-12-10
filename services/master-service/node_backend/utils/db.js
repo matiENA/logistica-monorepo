@@ -2,6 +2,12 @@
 // 🐘 CLIENTE POSTGRESQL (pg / node-postgres) — Optimizado para bajo consumo de RAM
 // ==============================================================
 
+// Priorizar IPv4 antes de abrir sockets contra Supabase Pooler (evita timeouts por fallback IPv6 en Windows/Docker)
+const dns = require('node:dns');
+if (typeof dns.setDefaultResultOrder === 'function') {
+    dns.setDefaultResultOrder('ipv4first');
+}
+
 // Desactivar rechazo estricto de certificados intermedios para TLS de Supabase / Pooler
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
@@ -23,16 +29,20 @@ const poolConfig = {
     // En entornos con 512 MB de RAM, 3 a 5 conexiones son suficientes y previenen spikes de memoria.
     max: parseInt(process.env.PG_MAX_CONNECTIONS || '5', 10),
 
-    // ⚡ 2. Liberar conexiones inactivas rápidamente (10 segundos)
-    idleTimeoutMillis: parseInt(process.env.PG_IDLE_TIMEOUT || '10000', 10),
+    // ⚡ 2. Mantener conexiones vivas 60s con TCP keepAlive (evita re-handshakes TLS de ~4.4s entre clics)
+    idleTimeoutMillis: parseInt(process.env.PG_IDLE_TIMEOUT || '60000', 10),
 
-    // ⚡ 3. Timeout corto de conexión para fallar rápido en cortes de red
-    connectionTimeoutMillis: parseInt(process.env.PG_CONNECT_TIMEOUT || '5000', 10),
+    // ⚡ 3. Timeout amplio para handshakes TLS fríos hacia Supabase Pooler remoto
+    connectionTimeoutMillis: parseInt(process.env.PG_CONNECT_TIMEOUT || '20000', 10),
 
-    // ⚡ 4. Reciclar conexiones periódicamente para forzar la recolección de basura del GC
+    // ⚡ 4. TCP Keep-Alive para evitar sockets silenciosamente caídos detrás de NAT / Supavisor
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
+
+    // ⚡ 5. Reciclar conexiones periódicamente para forzar la recolección de basura del GC
     maxUses: parseInt(process.env.PG_MAX_USES || '7500', 10),
 
-    // ⚡ 5. Zona horaria oficial para Argentina (-03:00)
+    // ⚡ 6. Zona horaria oficial para Argentina (-03:00)
     options: "-c timezone=America/Argentina/Buenos_Aires",
 
     // SSL seguro para Supabase / Render / Neon / AWS RDS con rejectUnauthorized en false

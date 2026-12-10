@@ -46,7 +46,7 @@ services:
       - key: TAB_SHEET_KM
         value: "Reporte Novedades"
       - key: IMGBB_API_KEY
-        value: 30fdf72c3d5272a8c3e804f3db258673
+        sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
         value: firebase-adminsdk-fbsvc@ute-logistica.iam.gserviceaccount.com
       - key: GOOGLE_PRIVATE_KEY

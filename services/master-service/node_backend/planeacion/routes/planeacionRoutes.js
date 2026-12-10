@@ -1,12 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createPlaneacionRouter = createPlaneacionRouter;
+exports.createLoginRateLimiter = createLoginRateLimiter;
 const express_1 = require("express");
 const zod_1 = require("zod");
 const hotRamBaseService_js_1 = require("../services/hotRamBaseService.js");
 const sessionTokenService_js_1 = require("../services/sessionTokenService.js");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_ACCOUNT_MAX_ATTEMPTS = 25;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_TRACKED_KEYS = 2000;
 function createLoginRateLimiter() {
@@ -27,32 +29,49 @@ function createLoginRateLimiter() {
             }
         }
     };
-    const getKey = (req, scope, username) => {
-        const forwarded = req.headers['x-forwarded-for'];
-        const rawIp = Array.isArray(forwarded)
-            ? forwarded[0]
-            : typeof forwarded === 'string'
-                ? forwarded.split(',')[0]
-                : req.ip || req.socket?.remoteAddress || 'unknown';
+    const getKeys = (req, scope, username) => {
+        // Derivar IP exclusivamente de req.ip (validada por Express 'trust proxy') o socket, jamás X-Forwarded-For crudo
+        const rawIp = req.ip || req.socket?.remoteAddress || 'unknown';
         const ip = String(rawIp || 'unknown').trim().toLowerCase();
         const user = String(username || '').trim().toLowerCase().slice(0, 64);
-        return `${scope}:${ip}:${user}`;
+        return {
+            ipUserKey: `${scope}:${ip}:${user}`,
+            accountKey: user ? `${scope}:account:${user}` : null,
+        };
+    };
+    const inspectEntry = (key, maxAttempts, now) => {
+        const entry = attempts.get(key);
+        if (!entry || entry.resetAt <= now) {
+            if (entry)
+                attempts.delete(key);
+            return { blocked: false, retryAfterSeconds: 0 };
+        }
+        if (entry.count >= maxAttempts) {
+            return {
+                blocked: true,
+                retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+            };
+        }
+        return { blocked: false, retryAfterSeconds: 0 };
+    };
+    const bumpEntry = (key, now) => {
+        const entry = attempts.get(key);
+        if (!entry || entry.resetAt <= now) {
+            attempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+        }
+        else {
+            entry.count += 1;
+        }
     };
     return {
         check(req, scope, username) {
             const now = Date.now();
-            const key = getKey(req, scope, username);
-            const entry = attempts.get(key);
-            if (!entry || entry.resetAt <= now) {
-                if (entry)
-                    attempts.delete(key);
-                return { blocked: false, retryAfterSeconds: 0 };
-            }
-            if (entry.count >= LOGIN_MAX_ATTEMPTS) {
-                return {
-                    blocked: true,
-                    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
-                };
+            const { ipUserKey, accountKey } = getKeys(req, scope, username);
+            const ipCheck = inspectEntry(ipUserKey, LOGIN_MAX_ATTEMPTS, now);
+            if (ipCheck.blocked)
+                return ipCheck;
+            if (accountKey) {
+                return inspectEntry(accountKey, LOGIN_ACCOUNT_MAX_ATTEMPTS, now);
             }
             return { blocked: false, retryAfterSeconds: 0 };
         },
@@ -60,17 +79,16 @@ function createLoginRateLimiter() {
             const now = Date.now();
             if (attempts.size >= LOGIN_MAX_TRACKED_KEYS)
                 prune(now);
-            const key = getKey(req, scope, username);
-            const entry = attempts.get(key);
-            if (!entry || entry.resetAt <= now) {
-                attempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
-            }
-            else {
-                entry.count += 1;
-            }
+            const { ipUserKey, accountKey } = getKeys(req, scope, username);
+            bumpEntry(ipUserKey, now);
+            if (accountKey)
+                bumpEntry(accountKey, now);
         },
         reset(req, scope, username) {
-            attempts.delete(getKey(req, scope, username));
+            const { ipUserKey, accountKey } = getKeys(req, scope, username);
+            attempts.delete(ipUserKey);
+            if (accountKey)
+                attempts.delete(accountKey);
         },
     };
 }
@@ -454,19 +472,22 @@ function createPlaneacionRouter(io) {
     });
     // Verificación de acceso a /taller delimitada estrictamente por base.usuarios_taller (Token HMAC / Cookie)
     router.get('/auth/verify', async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
         const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'taller');
         const userId = tokenSession?.sub || '';
         if (!userId) {
-            res.status(401).json({
-                success: false,
+            res.status(200).json({
+                success: true,
                 authorized: false,
                 error: 'Sesión no iniciada',
             });
             return;
         }
         try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.verificarAccesoTaller(userId);
+            // Validar directo contra DB en /verify para que bajas/revocaciones surtan efecto inmediato
+            const result = await hotRamBaseService_js_1.hotRamBaseService.verificarAccesoTaller(userId, true);
             if (!result.authorized || !result.user) {
+                hotRamBaseService_js_1.hotRamBaseService.invalidate(true);
                 (0, sessionTokenService_js_1.clearPersistentSessionCookie)(res, req, 'taller');
                 res.status(403).json({
                     success: false,
@@ -554,19 +575,22 @@ function createPlaneacionRouter(io) {
     });
     // Verificación de acceso a Coordinación delimitada por base.user_coordinacion (Token HMAC / Cookie)
     router.get('/auth/coordinacion/verify', async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
         const tokenSession = (0, sessionTokenService_js_1.extractSessionFromRequest)(req, 'coordinacion');
         const userId = tokenSession?.sub || '';
         if (!userId) {
-            res.status(401).json({
-                success: false,
+            res.status(200).json({
+                success: true,
                 authorized: false,
                 error: 'Sesión no iniciada',
             });
             return;
         }
         try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.verificarAccesoCoordinacion(userId);
+            // Validar directo contra DB en /verify para que bajas/revocaciones surtan efecto inmediato
+            const result = await hotRamBaseService_js_1.hotRamBaseService.verificarAccesoCoordinacion(userId, true);
             if (!result.authorized || !result.user) {
+                hotRamBaseService_js_1.hotRamBaseService.invalidate(true);
                 (0, sessionTokenService_js_1.clearPersistentSessionCookie)(res, req, 'coordinacion');
                 res.status(403).json({
                     success: false,
@@ -614,13 +638,13 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v10-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v10"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v11-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v11"`
                 : sectorZoneId
                     ? includeTimelines
-                        ? `${snapshot.etag.slice(0, -1)}-taller-v11-${sectorZoneId}"`
-                        : `${snapshot.etag.slice(0, -1)}-qr-v11-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v11"`;
+                        ? `${snapshot.etag.slice(0, -1)}-taller-v12-${sectorZoneId}"`
+                        : `${snapshot.etag.slice(0, -1)}-qr-v12-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v12"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -905,6 +929,7 @@ function createPlaneacionRouter(io) {
                 zone_id: result.zone_id,
                 zone_name: result.zone_name,
                 salida_at: u.salida_at || new Date().toISOString(),
+                salio_con_pendientes: Boolean(u.salio_con_pendientes),
             });
         }
         catch (err) {

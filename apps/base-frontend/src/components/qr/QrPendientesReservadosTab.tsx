@@ -7,6 +7,7 @@ import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
+  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardTimestampMeta,
   resolveLocationMeta,
@@ -357,6 +358,13 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                           En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
                           {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
                         </span>
+                      </span>
+                    ) : hold.es_reingreso_pendientes ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
+                        {formatPendientesPillLabel(
+                          'faltantes',
+                          hold.tareas_pendientes_count || hold.asignaciones_zona?.length
+                        )}
                       </span>
                     ) : (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">

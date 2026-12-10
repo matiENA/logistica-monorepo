@@ -51,57 +51,28 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
         try {
             const body = req.body;
 
-            // Compatibilidad para login vía proxy
+            // Compatibilidad para login vía proxy (delegado a routes/auth.js con rate limit + token HMAC)
             if (body && body.action === 'login') {
                 const { usuario, password } = body;
                 if (!usuario || !password) {
-                    return res.json({ success: false, error: "Usuario y contraseña requeridos" });
+                    return res.json({ success: false, error: 'Usuario y contraseña requeridos' });
                 }
-                const uClean = String(usuario).trim().toLowerCase();
-                const pClean = String(password).trim();
-                const db = require('../utils/db');
-                const { supabase } = require('../utils/shared');
-                
-                if (db.isConfigured()) {
-                    try {
-                        const { rows } = await db.query(
-                            'SELECT id, usuario, rol FROM usuarios_auth WHERE LOWER(TRIM(usuario)) = LOWER(TRIM($1)) AND password = $2 LIMIT 1',
-                            [usuario, password]
-                        );
-                        if (rows && rows.length > 0) {
-                            const user = rows[0];
-                            return res.json({ 
-                                success: true, 
-                                token: 'auth_' + user.id + '_' + Date.now(), 
-                                usuario: String(user.usuario).toUpperCase(), 
-                                rol: user.rol,
-                                fuente: 'POSTGRES_PG'
-                            });
-                        }
-                    } catch (ePg) {
-                        console.error("Error en proxy login con pg:", ePg.message);
-                    }
+                const { authenticateLegacyUser, legacyLoginRateLimiter } = require('./auth');
+                const rateCheck = legacyLoginRateLimiter.check(req, 'legacy', usuario);
+                if (rateCheck.blocked) {
+                    res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+                    return res.status(429).json({
+                        success: false,
+                        error: 'Demasiados intentos de inicio de sesión. Esperá unos minutos e intentá nuevamente.'
+                    });
                 }
-
-                try {
-                    const { data: user } = await supabase
-                        .from('usuarios_auth')
-                        .select('id, usuario, rol')
-                        .eq('usuario', usuario)
-                        .eq('password', password)
-                        .single();
-                    if (user) {
-                        return res.json({ 
-                            success: true, 
-                            token: 'auth_' + user.id + '_' + Date.now(), 
-                            usuario: String(user.usuario).toUpperCase(), 
-                            rol: user.rol,
-                            fuente: 'SUPABASE_REST'
-                        });
-                    }
-                } catch (eSupa) {}
-
-                return res.json({ success: false, error: "Usuario o contraseña incorrectos" });
+                const result = await authenticateLegacyUser(usuario, password, { includeDash: false });
+                if (!result.success) {
+                    legacyLoginRateLimiter.recordFailure(req, 'legacy', usuario);
+                    return res.json(result);
+                }
+                legacyLoginRateLimiter.reset(req, 'legacy', usuario);
+                return res.json(result);
             }
 
             if (body && (body.action === 'guardarObservacion' || body.action === 'guardarNuevaObservacion')) {

@@ -418,6 +418,10 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   const isInMyZone =
     miZona?.estado_en_zona === 'RESERVADO' || miZona?.estado_en_zona === 'TRABAJANDO';
   const isFinishedInMyZone = miZona?.estado_en_zona === 'TERMINADO';
+  const hasPendientesEnZona = Boolean(
+    isFinishedInMyZone &&
+      (miZona?.salio_con_pendientes || (miZona?.pendientes_en_zona_count ?? 0) > 0)
+  );
   const siguienteDestino = miZona?.siguiente_destino ?? null;
   const deliveredDestinoName =
     miZona?.entregado_destino_zone_name || siguienteDestino?.zone_name || null;
@@ -474,6 +478,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
             Terminado en {miZona?.box_name || zoneLabel}
           </p>
+          {hasPendientesEnZona && (
+            <div className="flex justify-center pt-0.5">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
+                CON PENDIENTES
+                {(miZona?.pendientes_en_zona_count ?? 0) > 0
+                  ? ` · ${miZona!.pendientes_en_zona_count}`
+                  : ''}
+              </span>
+            </div>
+          )}
           {isAlreadyDelivered ? (
             <p className="text-xs text-sky-900 dark:text-sky-200">
               Entregada a <strong>{deliveredDestinoName || 'siguiente zona'}</strong>
@@ -685,6 +699,17 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             >
               Ver QR en Terminados
             </button>
+
+            {hasPendientesEnZona && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void onConfirmLlegada()}
+                className="w-full h-[52px] rounded-xl border border-amber-600/60 dark:border-amber-500/60 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 active:scale-[0.98] disabled:opacity-50 text-amber-950 dark:text-amber-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-transform"
+              >
+                Retomar faltantes en {miZona?.zone_name || zoneLabel}
+              </button>
+            )}
 
             <button
               type="button"

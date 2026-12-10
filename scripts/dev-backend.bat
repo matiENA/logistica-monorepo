@@ -18,9 +18,10 @@ echo ==============================================================
 
 set ENABLE_SCHEDULER=%RUN_SCHEDULER%
 set ENABLE_QUEUE_RUNNER=%RUN_SCHEDULER%
+set ENABLE_PARTICIONES_SYNC=%RUN_SCHEDULER%
 set ENABLE_RAM_CACHE_POLLING=false
 
 start "Python Engine (FastAPI)" cmd /k "set ENABLE_SCHEDULER=%RUN_SCHEDULER% && cd /d python_engine && python -m uvicorn server_render:app --host 127.0.0.1 --port 8000 --reload"
 timeout /t 2 /nobreak >nul
-cd /d node_backend && set ENABLE_QUEUE_RUNNER=%RUN_SCHEDULER% && set ENABLE_RAM_CACHE_POLLING=false && node --watch server.js
+cd /d node_backend && set ENABLE_QUEUE_RUNNER=%RUN_SCHEDULER% && set ENABLE_PARTICIONES_SYNC=%RUN_SCHEDULER% && set ENABLE_RAM_CACHE_POLLING=false && node --watch server.js
 

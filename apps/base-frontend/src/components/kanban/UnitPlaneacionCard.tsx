@@ -13,6 +13,7 @@ import {
   type InterventionBadgeAccent,
 } from '../common/CardInterventionBadge';
 import {
+  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardGeneralStatus,
   resolveCardResponsable,
@@ -319,6 +320,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     isReservado,
     isTrabajando,
     isFinalizado,
+    salioConPendientes: Boolean(card.salio_con_pendientes),
     isInterrumpido: Boolean(card.ubicacion_interrumpida),
     enProcesoActivo: card.en_proceso_activo,
     liberadoCircuito: isFreedPreasignado,
@@ -339,7 +341,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     (isUnfinalizedPreasignado || Boolean(lastZone || card.salida_previa_at));
   const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizado;
   const interventionAccent: InterventionBadgeAccent = isFinalizado
-    ? resolveFinalizadoBadgeAccent({ isEntregado: isFinalizadoEntregado })
+    ? resolveFinalizadoBadgeAccent({
+        isEntregado: isFinalizadoEntregado,
+        salioConPendientes: Boolean(card.salio_con_pendientes),
+      })
     : isUnfinalizedPreasignado
     ? 'amber'
     : isEntregaEnCamino
@@ -943,6 +948,24 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
               )}
             </div>
           </div>
+
+          {/* Pill ámbar de tareas pendientes (CON PENDIENTES · N en FINALIZÓ / FALTANTES · N en PREASIGNADO regenerado) */}
+          {((isFinalizado && card.salio_con_pendientes) ||
+            (isPreasignadoHold && card.es_reingreso_pendientes)) && (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-amber-700/45 bg-amber-100/90 text-[#78350F] text-[9px] font-mono font-extrabold uppercase tracking-wider truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-700 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {isFinalizado
+                    ? formatPendientesPillLabel('salida', card.tareas_pendientes_count)
+                    : formatPendientesPillLabel(
+                        'faltantes',
+                        card.tareas_pendientes_count || card.asignaciones_zona?.length
+                      )}
+                </span>
+              </span>
+            </div>
+          )}
 
           {/* Badge de encargado asignado o checklist read-only de zona mergeada (sin checkboxes en Coordinación) */}
           {!isFinalizado && card.asignaciones_zona && card.asignaciones_zona.length > 1 ? (

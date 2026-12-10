@@ -1,5 +1,19 @@
+const dns = require('node:dns');
+if (typeof dns.setDefaultResultOrder === 'function') {
+    dns.setDefaultResultOrder('ipv4first');
+}
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 require('dotenv').config();
+
+const {
+    assertSessionSecretConfigured,
+    extractSessionFromRequest,
+    verifySessionToken
+} = require('./planeacion/services/sessionTokenService');
+
+if (process.env.NODE_ENV === 'production') {
+    assertSessionSecretConfigured();
+}
 
 // Manejo global de excepciones para prevenir caídas del servidor
 process.on('uncaughtException', (err) => {
@@ -44,25 +58,42 @@ const createOtsSyncRouter = require('./routes/otsSync');
 // 🚀 EXPRESS + SOCKET.IO
 // ==============================================================
 const app = express();
+app.set('trust proxy', 1);
 app.use(compression());
 const server = http.createServer(app);
 
 // ==============================================================
-// 🛡️ CONFIGURACIÓN DE CORS
+// 🛡️ CONFIGURACIÓN DE CORS (Allowlist explícita)
 // ==============================================================
-const dominiosPermitidos = [
+const dominiosPermitidos = Array.from(new Set([
+    "https://diaria-operativas.onrender.com",
+    "https://coordinacion-06ce.onrender.com",
+    "https://taller-jdzi.onrender.com",
+    "https://dash-aa1f.onrender.com",
     "https://diagramas-hp1p.onrender.com",
     "https://diagramasnode.onrender.com",
-    "http://localhost:3000",
-    "https://dash-aa1f.onrender.com"
-];
+    "https://ingreso-qr.onrender.com",
+    "https://coordinacion.onrender.com",
+    "https://taller.onrender.com",
+    "https://dash.onrender.com",
+    "https://eor.onrender.com",
+    ...(process.env.CORS_ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+]));
+
+const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 const checkOrigin = function(origin, callback) {
     if (!origin) return callback(null, true);
-    if (dominiosPermitidos.includes(origin) || origin.endsWith('.onrender.com') || origin.includes('localhost') || origin.includes('127.0.0.1')) {
+    if (dominiosPermitidos.includes(origin)) {
         return callback(null, true);
     }
-    return callback(null, true);
+    if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(origin)) {
+        return callback(null, true);
+    }
+    return callback(null, false);
 };
 
 const corsConfig = {
@@ -81,8 +112,6 @@ const corsConfig = {
         'x-monitor-token',
         'if-none-match',
         'If-None-Match',
-        'x-taller-user-id',
-        'x-coordinacion-user-id',
         'x-usuario-nombre',
         'x-origen'
     ],
@@ -97,6 +126,20 @@ const io = new Server(server, {
 
 // Namespace dedicado para DASH — recibe solo novedades
 const ioDash = io.of('/dash');
+
+// Namespace autenticado para Planeación (/coordinacion, /taller, /qr)
+const ioPlaneacion = io.of('/planeacion');
+ioPlaneacion.use((socket, next) => {
+    const authToken = typeof socket.handshake?.auth?.token === 'string' ? socket.handshake.auth.token : '';
+    const session =
+        (authToken ? verifySessionToken(authToken) : null) ||
+        extractSessionFromRequest({ headers: socket.handshake?.headers || {} });
+    if (!session) {
+        return next(new Error('Autenticación requerida para conectar a /planeacion.'));
+    }
+    socket.data.session = session;
+    return next();
+});
 
 app.use(cors(corsConfig));
 app.options(/(.*)/, cors(corsConfig));
@@ -613,7 +656,7 @@ app.use('/api/webhook', webhookRouter(cacheDatosGlobales, io, ioDash, cargarNove
 try {
     const { createPlaneacionRouter } = require('./planeacion/routes/planeacionRoutes');
     const { hotRamBaseService } = require('./planeacion/services/hotRamBaseService');
-    app.use('/api/planeacion', createPlaneacionRouter(io));
+    app.use('/api/planeacion', createPlaneacionRouter(ioPlaneacion));
     hotRamBaseService.startWeeklyColdSweepScheduler();
     hotRamBaseService
         .hydrateBoard(true)
@@ -907,6 +950,17 @@ app.get('/api/km/resumen', async (req, res) => {
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
+});
+
+// Middleware global de errores JSON (evita respuestas HTML 500 por defecto en Express 5)
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number.isInteger(err?.statusCode || err?.status) ? (err.statusCode || err.status) : 500;
+    console.error('❌ [Express Error]', req.method, req.originalUrl, err?.message || err);
+    res.status(status).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Error interno del servidor'
+    });
 });
 
 // ==============================================================

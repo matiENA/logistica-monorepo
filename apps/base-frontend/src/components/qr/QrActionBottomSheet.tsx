@@ -41,6 +41,7 @@ import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
+  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardResponsable,
   resolveCardTimestampMeta,
@@ -514,6 +515,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <p className="text-xs text-slate-600 dark:text-slate-300">
               Se registrará la salida del proceso en tu zona.
             </p>
+            {(() => {
+              const openCount =
+                card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
+              if (openCount <= 1) return null;
+              return (
+                <p className="mt-2 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+                  Quedan {openCount} tareas pendientes: saldrá con pendientes y los faltantes volverán a Pendientes.
+                </p>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-end justify-center gap-2.5">
@@ -624,6 +635,11 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
                 Terminado · {card.box_name || 'Zona'}
               </span>
+              {card.salio_con_pendientes && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
+                  {formatPendientesPillLabel('salida', card.tareas_pendientes_count)}
+                </span>
+              )}
               {nextDestName && (
                 <span
                   className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
@@ -1750,6 +1766,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {confirmAction.type === 'finalizar' &&
                 `¿Confirmás Finalizar / Salida de Zona para ${card.tractor_plate || card.semi_plate}?`}
             </p>
+            {confirmAction.type === 'finalizar' &&
+              (card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0) > 1 && (
+                <p className="rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 text-center">
+                  Quedan {card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length} tareas pendientes: saldrá con pendientes y los faltantes volverán a Pendientes.
+                </p>
+              )}
 
             <div className="flex flex-col gap-2.5">
               <button
@@ -1925,17 +1947,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
 
             {(() => {
-              const hasPendingSiblings =
-                (card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0) > 1;
+              const openCount =
+                card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
               return (
                 <button
                   type="button"
-                  disabled={hasPendingSiblings}
                   onClick={() => setConfirmAction({ type: 'finalizar' })}
-                  className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-45 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base mt-1"
+                  className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
                 >
-                  {hasPendingSiblings
-                    ? 'Quedan encargados pendientes (usá tu checkbox)'
+                  {openCount > 1
+                    ? `Salir con pendientes (${openCount})`
                     : 'Finalizar / Salida de Zona'}
                 </button>
               );
