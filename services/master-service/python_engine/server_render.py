@@ -24,7 +24,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 
-from fastapi import FastAPI, BackgroundTasks, HTTPException, Query
+from fastapi import FastAPI, BackgroundTasks, HTTPException, Query, Header
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -531,16 +531,51 @@ def trigger_seguimiento_vacio(
         args += ["--day", str(day)]
     return execute_or_background(args, "seguimiento", timeout, background, bg_tasks)
 
+DISPO_DEBOUNCE_TIMERS: Dict[str, threading.Timer] = {}
+DISPO_DEBOUNCE_LOCK = threading.Lock()
+
+
 @app.post("/sync/dispo")
 def trigger_dispo(
     spreadsheet_id: Optional[str] = Query(None, description="ID de planilla opcional"),
-    timeout: Optional[int] = Query(None, description="Timeout en segundos (default 600s / 10m)"),
+    force: bool = Query(False, description="Ignorar diff y repintar todo"),
+    debounce_seconds: int = Query(0, ge=0, le=300, description="Segundos para agrupar disparos seguidos de webhook"),
+    secret: Optional[str] = Query(None, description="Secreto opcional si DISPO_WEBHOOK_SECRET está definido"),
+    x_webhook_secret: Optional[str] = Header(None),
+    timeout: Optional[int] = Query(None, description="Timeout en segundos (default 3600s / 60m)"),
     background: bool = Query(False, description="Ejecutar en segundo plano para evitar timeout HTTP de Render"),
     bg_tasks: BackgroundTasks = None
 ):
+    expected_secret = os.getenv("DISPO_WEBHOOK_SECRET", "").strip()
+    if expected_secret and (x_webhook_secret or secret or "") != expected_secret:
+        raise HTTPException(status_code=401, detail="Webhook secret inválido")
+
     args = ["node", "pintarDisponibilidad.js"]
     if spreadsheet_id:
         args.append(spreadsheet_id)
+    if force:
+        args.append("--force")
+
+    if background and debounce_seconds > 0:
+        eff_timeout = get_timeout_for_task("dispo", timeout)
+        timer_key = spreadsheet_id or "__all__"
+        with DISPO_DEBOUNCE_LOCK:
+            prev = DISPO_DEBOUNCE_TIMERS.get(timer_key)
+            if prev is not None:
+                prev.cancel()
+            timer = threading.Timer(debounce_seconds, run_command, args=(args, "dispo", eff_timeout))
+            timer.daemon = True
+            DISPO_DEBOUNCE_TIMERS[timer_key] = timer
+            timer.start()
+        return {
+            "status": "debounced",
+            "task": "dispo",
+            "spreadsheet_id": spreadsheet_id,
+            "debounce_seconds": debounce_seconds,
+            "message": f"Disparo programado en {debounce_seconds}s (reemplaza avisos previos para esta planilla).",
+            "timestamp": datetime.now().isoformat()
+        }
+
     return execute_or_background(args, "dispo", timeout, background, bg_tasks)
 
 @app.post("/sync/cordillera")

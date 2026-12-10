@@ -115,8 +115,7 @@ const DEFAULTS = {
     azul:   { red: 0.259, green: 0.522, blue: 0.957 }, // #4285F4 — Vence ≤ 10 días
     normal: { red: 0.961, green: 0.969, blue: 0.980 }  // #F5F7FA — Base / Habilitado
   },
-  filaInicioDatos: 3,
-  tamanoLoteBatch: 700
+  filaInicioDatos: 3
 };
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
@@ -124,11 +123,31 @@ const DEFAULTS = {
 const norm = s => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+function colToA1(colNum) {
+  let n = colNum;
+  let col = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    col = String.fromCharCode(65 + rem) + col;
+    n = Math.floor((n - 1) / 26);
+  }
+  return col;
+}
+
+function sameColor(cur, target) {
+  const c = cur || {};
+  const r = c.red ?? 1, g = c.green ?? 1, b = c.blue ?? 1;
+  // Tolera redondeo de float en la API de Google Sheets; trata blanco/vacío como Base (#F5F7FA) solo si coincide exactamente
+  return Math.abs(r - target.red) < 0.015 &&
+         Math.abs(g - target.green) < 0.015 &&
+         Math.abs(b - target.blue) < 0.015;
+}
+
 function parseFecha(v) {
   if (v === null || v === undefined || v === '' || v === '#N/A') return null;
   if (typeof v === 'number') {
-    const d = new Date((v - 25569) * 86400000);
-    if (!isNaN(d)) { d.setHours(0,0,0,0); return d; }
+    const utc = new Date((v - 25569) * 86400000);
+    if (!isNaN(utc)) return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
   }
   const s = String(v).trim().toLowerCase();
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
@@ -144,14 +163,6 @@ function parseFecha(v) {
     if (!isNaN(d)) { d.setHours(0,0,0,0); return d; }
   }
   return null;
-}
-
-function formatearFecha(ts) {
-  if (!ts) return 'N/A';
-  const d = new Date(ts);
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}/${mm}/${d.getFullYear()}`;
 }
 
 function fechaBaseDesdeTitulo(titulo) {
@@ -221,8 +232,8 @@ async function getSheetsInstance() {
 
 // ─── INSPECCIÓN RÁPIDA DE METADATOS ──────────────────────────────────────────
 
-async function inspeccionarPlanilla(spreadsheetId) {
-  const sheets = await getSheetsInstance();
+async function inspeccionarPlanilla(spreadsheetId, sheetsClient = null) {
+  const sheets = sheetsClient || await getSheetsInstance();
   const res = await sheets.spreadsheets.get({
     spreadsheetId,
     fields: 'properties.title,sheets.properties(sheetId,title)'
@@ -257,6 +268,93 @@ async function leerRango(sheets, spreadsheetId, sheetName, rango) {
   return res.data.values || [];
 }
 
+// ─── CÁLCULO DE DIFF + RLE VERTICAL ───────────────────────────────────────────
+
+function construirOperacionesDiff({
+  rowsMov,
+  esDivision,
+  trIds,
+  seIds,
+  mapaVenc,
+  colsDispo,
+  fb,
+  movSheetId,
+  coloresActuales = null,
+  force = false
+}) {
+  const msPorDia = 86400000;
+  const colorObj = { R: DEFAULTS.colores.rojo, A: DEFAULTS.colores.azul, N: DEFAULTS.colores.normal };
+  const bloques = { R: [], A: [], N: [] };
+  const conteo = { R: 0, A: 0, N: 0 };
+
+  for (let ci = 0; ci < colsDispo.length; ci++) {
+    const colNum = colsDispo[ci];
+    const diaOffset = Math.min(ci, 30);
+    const fechaColMs = fb.getTime() + diaOffset * msPorDia;
+    const gridCol = (!force && coloresActuales) ? coloresActuales[ci] : null;
+    let bState = null, bStart = -1;
+
+    for (let r = 0; r <= rowsMov.length; r++) {
+      let state = null;
+      if (r < rowsMov.length && !esDivision[r]) {
+        const tsTr = mapaVenc[trIds[r]] || [];
+        const tsSe = mapaVenc[seIds[r]] || [];
+        let minDiff = Infinity;
+
+        for (const ts of tsTr) {
+          const d = Math.round((ts - fechaColMs) / msPorDia);
+          if (d < minDiff) minDiff = d;
+        }
+        for (const ts of tsSe) {
+          const d = Math.round((ts - fechaColMs) / msPorDia);
+          if (d < minDiff) minDiff = d;
+        }
+
+        const targetKey = minDiff < 0 ? 'R' : (minDiff <= 10 ? 'A' : 'N');
+        conteo[targetKey]++;
+
+        const curColor = gridCol && gridCol[r] ? gridCol[r] : null;
+        if (force || !gridCol || !sameColor(curColor, colorObj[targetKey])) {
+          state = targetKey;
+        }
+      }
+
+      if (state !== bState) {
+        if (bState) {
+          bloques[bState].push({
+            sr: (DEFAULTS.filaInicioDatos - 1) + bStart,
+            er: (DEFAULTS.filaInicioDatos - 1) + r,
+            ci: colNum - 1
+          });
+        }
+        bState = state;
+        bStart = r;
+      }
+    }
+  }
+
+  const requests = [];
+  for (const [k, lista] of Object.entries(bloques)) {
+    for (const b of lista) {
+      requests.push({
+        repeatCell: {
+          range: {
+            sheetId:          movSheetId,
+            startRowIndex:    b.sr,
+            endRowIndex:      b.er,
+            startColumnIndex: b.ci,
+            endColumnIndex:   b.ci + 1
+          },
+          cell:   { userEnteredFormat: { backgroundColor: colorObj[k] } },
+          fields: 'userEnteredFormat.backgroundColor'
+        }
+      });
+    }
+  }
+
+  return { requests, bloques, conteo };
+}
+
 // ─── PROCESO PRINCIPAL DE PINTADO ────────────────────────────────────────────
 
 async function ejecutarPintado(options = {}, onLog = null) {
@@ -264,6 +362,8 @@ async function ejecutarPintado(options = {}, onLog = null) {
   const config = cargarConfig();
   const spreadsheetId = options.spreadsheetId || config.spreadsheetId;
   const colsDispo = options.colsDispo || config.colsDispo || porDefecto.colsDispo;
+  const dryRun = Boolean(options.dryRun);
+  const force = Boolean(options.force);
 
   const log = (msg, level = 'INFO') => {
     const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
@@ -274,31 +374,32 @@ async function ejecutarPintado(options = {}, onLog = null) {
     }
   };
 
-  log(`Iniciando proceso de disponibilidad...`, 'INFO');
+  log(`Iniciando proceso de disponibilidad...${dryRun ? ' [DRY-RUN]' : ''}${force ? ' [FORCE]' : ''}`, 'INFO');
   log(`ID Spreadsheet: ${spreadsheetId}`, 'INFO');
 
   const sheets = await getSheetsInstance();
 
-  // 1. Detectar pestaña Mov.Unidades
+  // 1. Detectar pestaña Mov.Unidades y Uni QM
   log('Verificando pestañas y metadatos...', 'INFO');
-  const metadata = await inspeccionarPlanilla(spreadsheetId);
+  const metadata = await inspeccionarPlanilla(spreadsheetId, sheets);
   if (!metadata.movSheet) {
     throw new Error('No se encontró ninguna pestaña con "Mov.Unidades" en el nombre.');
   }
 
   const movTitle = metadata.movSheet;
   const movSheetId = metadata.movSheetId;
+  const uniQMTitle = metadata.uniQMSheet || DEFAULTS.uniQMSheet;
   log(`Planilla activa: "${metadata.title}"`, 'OK');
   log(`Pestaña detectada: "${movTitle}" (sheetId: ${movSheetId})`, 'OK');
 
   // 2. Leer vencimientos y unidades en paralelo
   log('Leyendo datos de vencimientos y unidades...', 'INFO');
   const [rowsUniQM, rowsMov] = await Promise.all([
-    leerRango(sheets, spreadsheetId, DEFAULTS.uniQMSheet, 'A2:F5000'),
+    leerRango(sheets, spreadsheetId, uniQMTitle, 'A2:F5000'),
     leerRango(sheets, spreadsheetId, movTitle, 'A3:F2000')
   ]);
 
-  log(`"base datos Uni QM": ${rowsUniQM.length} filas obtenidas`, 'INFO');
+  log(`"${uniQMTitle}": ${rowsUniQM.length} filas obtenidas`, 'INFO');
   log(`"${movTitle}": ${rowsMov.length} filas obtenidas`, 'INFO');
 
   // 3. Procesar mapa de vencimientos (con merge inteligente)
@@ -353,8 +454,8 @@ async function ejecutarPintado(options = {}, onLog = null) {
     const matchServicio = DEFAULTS.serviciosHeaders.some(s => colA.includes(s));
     const esDiv = Boolean(
       matchServicio ||
-      (!tr && !se) ||
-      (!tr || (!/\d/.test(tr) && tr.length > 2))
+      !tr ||
+      (!/\d/.test(tr) && tr.length > 2)
     );
 
     esDivision.push(esDiv);
@@ -362,125 +463,74 @@ async function ejecutarPintado(options = {}, onLog = null) {
     seIds.push(norm(se));
   }
 
-  // Chunks continuos de unidades
-  const chunksUnidades = [];
-  let start = -1;
-  for (let r = 0; r < esDivision.length; r++) {
-    if (!esDivision[r]) {
-      if (start === -1) start = r;
-    } else {
-      if (start !== -1) {
-        chunksUnidades.push({ startRow: start, endRow: r });
-        start = -1;
-      }
-    }
-  }
-  if (start !== -1) {
-    chunksUnidades.push({ startRow: start, endRow: esDivision.length });
-  }
-
   const nDivisiones = esDivision.filter(Boolean).length;
   const nUnidades   = esDivision.length - nDivisiones;
   log(`Estructura: ${rowsMov.length} filas | 🚛 ${nUnidades} unidades | 🏷️  ${nDivisiones} cabeceras protegidas`, 'OK');
 
-  // 5. Generar Capa Base (#F5F7FA) y Capa de Alertas (🔴 / 🔵)
-  const fb = fechaBaseDesdeTitulo(movTitle);
-  const msPorDia = 86400000;
-  const allRequests = [];
+  // 5. Leer colores actuales de las columnas Dispo (para diff real sin estado externo)
+  let coloresActuales = null;
+  if (!force && rowsMov.length > 0) {
+    const startRow = DEFAULTS.filaInicioDatos;
+    const endRow = startRow + rowsMov.length - 1;
+    const ranges = colsDispo.map(c => {
+      const col = colToA1(c);
+      return `'${movTitle}'!${col}${startRow}:${col}${endRow}`;
+    });
+    log(`Leyendo colores actuales de ${colsDispo.length} columnas Dispo...`, 'INFO');
+    const gridRes = await sheets.spreadsheets.get({
+      spreadsheetId,
+      ranges,
+      fields: 'sheets.data.rowData.values.userEnteredFormat.backgroundColor'
+    });
+    const sheetData = gridRes.data.sheets?.[0]?.data || [];
+    coloresActuales = sheetData.map(d =>
+      (d.rowData || []).map(rd => rd.values?.[0]?.userEnteredFormat?.backgroundColor || null)
+    );
+  }
 
+  // 6. Calcular diff y compresión RLE en una sola pasada
+  const fb = fechaBaseDesdeTitulo(movTitle);
   log(`Fecha base del mes: ${fb.toLocaleDateString('es-AR')}`, 'INFO');
 
-  // Capa Base
-  for (const colNum of colsDispo) {
-    for (const chunk of chunksUnidades) {
-      allRequests.push({
-        repeatCell: {
-          range: {
-            sheetId:          movSheetId,
-            startRowIndex:    (DEFAULTS.filaInicioDatos - 1) + chunk.startRow,
-            endRowIndex:      (DEFAULTS.filaInicioDatos - 1) + chunk.endRow,
-            startColumnIndex: colNum - 1,
-            endColumnIndex:   colNum
-          },
-          cell:   { userEnteredFormat: { backgroundColor: DEFAULTS.colores.normal } },
-          fields: 'userEnteredFormat.backgroundColor'
-        }
-      });
-    }
-  }
-  const baseCount = allRequests.length;
-  log(`Capa Base (#F5F7FA): ${baseCount} operaciones sobre ${colsDispo.length} columnas`, 'INFO');
+  const { requests: allRequests, bloques, conteo } = construirOperacionesDiff({
+    rowsMov,
+    esDivision,
+    trIds,
+    seIds,
+    mapaVenc,
+    colsDispo,
+    fb,
+    movSheetId,
+    coloresActuales,
+    force
+  });
 
-  // Capa de Alertas
-  const bloquesAlertas = { R: [], A: [] };
-  for (let ci = 0; ci < colsDispo.length; ci++) {
-    const colNum     = colsDispo[ci];
-    const diaOffset  = Math.min(ci, 30);
-    const fechaColMs = fb.getTime() + diaOffset * msPorDia;
-    let bColor = null, bStart = -1;
+  log(`Estado calculado (celdas): 🔴${conteo.R} Rojas | 🔵${conteo.A} Azules | ⬜${conteo.N} Base`, 'INFO');
+  log(`Diff RLE a aplicar: 🔴${bloques.R.length} + 🔵${bloques.A.length} + ⬜${bloques.N.length} = ${allRequests.length} operaciones`, 'OK');
 
-    for (let r = 0; r <= rowsMov.length; r++) {
-      let color = null;
-      if (r < rowsMov.length && !esDivision[r]) {
-        const tsTr = mapaVenc[trIds[r]] || [];
-        const tsSe = mapaVenc[seIds[r]] || [];
-        let minDiff = Infinity;
-
-        for (const ts of tsTr) {
-          const d = Math.round((ts - fechaColMs) / msPorDia);
-          if (d < minDiff) minDiff = d;
-        }
-        for (const ts of tsSe) {
-          const d = Math.round((ts - fechaColMs) / msPorDia);
-          if (d < minDiff) minDiff = d;
-        }
-
-        if      (minDiff < 0)   color = 'R';
-        else if (minDiff <= 10) color = 'A';
+  if (allRequests.length === 0 || dryRun) {
+    const dur = ((Date.now() - t0) / 1000).toFixed(2);
+    log(dryRun ? `SIMULACIÓN (--dry-run) FINALIZADA EN ${dur}s (0 escrituras)` : `SIN CAMBIOS QUE APLICAR — FINALIZADO EN ${dur}s`, 'OK');
+    return {
+      exito: true,
+      dryRun,
+      duracionSegundos: dur,
+      title: metadata.title,
+      movTitle,
+      unidadesProcesadas: nUnidades,
+      alertas: {
+        rojos: bloques.R.length,
+        azules: bloques.A.length,
+        base: bloques.N.length,
+        total: allRequests.length
       }
-
-      if (color !== bColor) {
-        if (bColor === 'R' || bColor === 'A') {
-          bloquesAlertas[bColor].push({
-            sr: (DEFAULTS.filaInicioDatos - 1) + bStart,
-            er: (DEFAULTS.filaInicioDatos - 1) + r,
-            ci: colNum - 1
-          });
-        }
-        bColor = color;
-        bStart = r;
-      }
-    }
+    };
   }
 
-  const alertMap = { R: DEFAULTS.colores.rojo, A: DEFAULTS.colores.azul };
-  for (const [c, lista] of Object.entries(bloquesAlertas)) {
-    for (const b of lista) {
-      allRequests.push({
-        repeatCell: {
-          range: {
-            sheetId:          movSheetId,
-            startRowIndex:    b.sr,
-            endRowIndex:      b.er,
-            startColumnIndex: b.ci,
-            endColumnIndex:   b.ci + 1
-          },
-          cell:   { userEnteredFormat: { backgroundColor: alertMap[c] } },
-          fields: 'userEnteredFormat.backgroundColor'
-        }
-      });
-    }
-  }
-
-  const alertCount = allRequests.length - baseCount;
-  log(`Alertas calculadas: 🔴${bloquesAlertas.R.length} Rojos + 🔵${bloquesAlertas.A.length} Azules = ${alertCount} operaciones`, 'OK');
-  log(`Total operaciones en Sheets: ${allRequests.length}`, 'INFO');
-
-  // 6. Enviar en 4 lotes enteros con reintento y balanceo óptimo
-  const totalLotes = 4;
-  const loteSize = options.tamanoLoteBatch || Math.ceil(allRequests.length / totalLotes);
+  // 7. Enviar en lotes acotados (máx 250 ops/lote) con reintento ante errores API o cortes de socket
+  const loteSize = options.tamanoLoteBatch || Math.min(250, Math.max(1, Math.ceil(allRequests.length / 4)));
   const cantLotesReales = Math.ceil(allRequests.length / loteSize);
-  log(`Aplicando ${allRequests.length} operaciones distribuidas en ${cantLotesReales} lotes enteros (~${loteSize} bloques/lote)...`, 'INFO');
+  log(`Aplicando ${allRequests.length} operaciones en ${cantLotesReales} lote(s) (~${loteSize} bloques/lote)...`, 'INFO');
 
   for (let i = 0; i < allRequests.length; i += loteSize) {
     const lote = allRequests.slice(i, i + loteSize);
@@ -497,12 +547,15 @@ async function ejecutarPintado(options = {}, onLog = null) {
         break;
       } catch (err) {
         intento++;
-        const esErrorServidor = err.code === 500 || err.code === 503 || err.code === 429 ||
-                                String(err.message).includes('backendError') ||
-                                String(err.message).includes('rateLimit');
-        if (esErrorServidor && intento < 4) {
+        const msg = String(err.message || '');
+        const code = err.code || err.errno || '';
+        const esTransitorio = code === 500 || code === 503 || code === 429 ||
+                              code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'EPIPE' ||
+                              msg.includes('backendError') || msg.includes('rateLimit') ||
+                              msg.includes('ECONNRESET') || msg.includes('socket hang up');
+        if (esTransitorio && intento < 4) {
           const espera = intento * 3500;
-          log(`Google API ocupada (${err.code || 'transitoria'}). Reintentando en ${espera/1000}s (intento ${intento}/4)...`, 'WARN');
+          log(`Error transitorio (${code || msg}). Reintentando en ${espera/1000}s (intento ${intento}/4)...`, 'WARN');
           await sleep(espera);
         } else {
           throw err;
@@ -510,34 +563,24 @@ async function ejecutarPintado(options = {}, onLog = null) {
       }
     }
     log(`Lote ${nroLote}/${cantLotesReales} aplicado con éxito`, 'OK');
-    if (nroLote < cantLotesReales) await sleep(800);
+    if (nroLote < cantLotesReales) await sleep(600);
   }
 
   const dur = ((Date.now() - t0) / 1000).toFixed(2);
   log(`PROCESO COMPLETO FINALIZADO EXITOSAMENTE EN ${dur}s`, 'OK');
 
-  // Actualizar historial de planillas si es nueva
-  const existe = config.planillasGuardadas.find(p => p.id === spreadsheetId);
-  if (!existe) {
-    config.planillasGuardadas.unshift({
-      id: spreadsheetId,
-      nombre: metadata.title,
-      pestaña: movTitle
-    });
-    if (config.planillasGuardadas.length > 12) config.planillasGuardadas.pop();
-    guardarConfig(config);
-  }
-
   return {
     exito: true,
+    dryRun: false,
     duracionSegundos: dur,
     title: metadata.title,
     movTitle,
     unidadesProcesadas: nUnidades,
     alertas: {
-      rojos: bloquesAlertas.R.length,
-      azules: bloquesAlertas.A.length,
-      total: alertCount
+      rojos: bloques.R.length,
+      azules: bloques.A.length,
+      base: bloques.N.length,
+      total: allRequests.length
     }
   };
 }
@@ -549,6 +592,10 @@ module.exports = {
   inspeccionarPlanilla,
   ejecutarPintado,
   getSheetsInstance,
+  parseFecha,
+  colToA1,
+  sameColor,
+  construirOperacionesDiff,
   DEFAULTS,
   KEY_FILE
 };

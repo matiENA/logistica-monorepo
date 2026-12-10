@@ -10,6 +10,8 @@
  *   node pintarDisponibilidad.js                         (pinta todas las activas)
  *   node pintarDisponibilidad.js [ID_O_URL ...]          (pinta solo los IDs pasados sin mutar config.json)
  *   node pintarDisponibilidad.js [ID_O_URL] --save       (pinta y guarda como spreadsheetId principal)
+ *   node pintarDisponibilidad.js --dry-run               (simula diff sin escribir en Sheets)
+ *   node pintarDisponibilidad.js --force                 (ignora colores actuales y repinta todo)
  * ============================================================================
  */
 
@@ -26,6 +28,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const args = process.argv.slice(2);
 const saveFlag = args.includes('--save');
+const dryRunFlag = args.includes('--dry-run');
+const forceFlag = args.includes('--force');
 const customIds = [];
 
 for (const arg of args) {
@@ -63,9 +67,13 @@ if (targetIds.length === 0) {
     console.log(`${'─'.repeat(72)}`);
 
     try {
-      const res = await ejecutarPintado({ spreadsheetId });
+      const res = await ejecutarPintado({ spreadsheetId, dryRun: dryRunFlag, force: forceFlag });
       resultados.push({ spreadsheetId, ok: true, ...res });
-      console.log(`✅ [${idx + 1}/${targetIds.length}] Finalizado en ${res.duracionSegundos}s: ${res.title} | ${res.unidadesProcesadas} unidades | 🔴 ${res.alertas.rojos} rojos + 🔵 ${res.alertas.azules} azules (${res.alertas.total} bloques).`);
+      const tag = res.dryRun ? '[DRY-RUN] ' : '';
+      const detalle = res.alertas.total === 0
+        ? 'Sin cambios (0 ops)'
+        : `🔴 ${res.alertas.rojos} rojos + 🔵 ${res.alertas.azules} azules + ⬜ ${res.alertas.base || 0} base (${res.alertas.total} bloques)`;
+      console.log(`✅ ${tag}[${idx + 1}/${targetIds.length}] Finalizado en ${res.duracionSegundos}s: ${res.title} | ${res.unidadesProcesadas} unidades | ${detalle}.`);
     } catch (err) {
       errores++;
       resultados.push({ spreadsheetId, ok: false, error: err.message });

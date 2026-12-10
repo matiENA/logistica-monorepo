@@ -1460,7 +1460,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <div className="rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-4 space-y-3">
               <p className="text-sm font-semibold text-slate-900 dark:text-white text-center">
                 {confirmAction.type === 'pasar_reservado'
-                  ? '¿Confirmás recibir esta unidad en Reservados?'
+                  ? 'Confirmar llegada a zona'
                   : confirmAction.type === 'change_box'
                   ? `¿Confirmás ingresar directo a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
                   : ''}

@@ -5,8 +5,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Loader2,
-  LogIn,
-  MapPin,
   Send,
   XCircle,
 } from 'lucide-react';
@@ -140,6 +138,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   const displayDominio = resolved.dominio_registrado || resolved.dominio_normalizado;
   const hasSemiAsset = Boolean(resolved.found && (resolved.semi_id || resolved.semi_dominio));
   const miZona = resolved.mi_zona;
+  const userZoneLabel = miZona?.zone_name || zoneLabel;
 
   if (!resolved.found) {
     return (
@@ -220,8 +219,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <div className="text-center space-y-3">
             <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
               {registrarLlegadaZona
-                ? `Ingreso a Base + Llegada a ${zoneLabel}`
-                : 'Solo Ingreso a Base'}
+                ? `Ingreso a base y llegada a ${userZoneLabel}`
+                : 'Ingreso a base'}
             </p>
 
             <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
@@ -372,37 +371,43 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setRegistrarLlegadaZona(true);
-              setStep('ot_form');
-            }}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
-          >
-            <MapPin className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
-            <span>Ingreso a Base + Llegada a {zoneLabel}</span>
-          </button>
-
+        <div className="flex flex-col gap-3" role="group" aria-label="Acciones de ingreso">
           <button
             type="button"
             onClick={() => {
               setRegistrarLlegadaZona(false);
               setStep('ot_form');
             }}
-            className="w-full h-[52px] px-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#065F46] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            <LogIn className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
-            <span>Solo Ingreso a Base</span>
+            <span>Ingreso a base</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setRegistrarLlegadaZona(true);
+              setStep('ot_form');
+            }}
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#065F46] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+          >
+            <span>Ingreso a base y llegada a {userZoneLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 font-semibold text-base flex items-center justify-start text-left cursor-not-allowed"
+          >
+            <span>Estacionar</span>
           </button>
 
           <button
             type="button"
             onClick={onResetScan}
-            className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-600 dark:text-slate-300 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-700 dark:text-slate-300 text-base font-medium flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            Cancelar y re-escanear
+            <span>Cancelar y re-escanear</span>
           </button>
         </div>
       </div>
