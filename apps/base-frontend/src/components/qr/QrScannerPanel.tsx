@@ -35,8 +35,10 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scannerRef = useRef<QrCameraScannerController | null>(null);
+  const bootSeqRef = useRef(0);
 
   const stopCamera = useCallback(() => {
+    bootSeqRef.current += 1;
     if (scannerRef.current) {
       scannerRef.current.stop();
       scannerRef.current = null;
@@ -63,6 +65,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
   const bootCamera = useCallback(async () => {
     stopCamera();
+    const seq = bootSeqRef.current;
     setCameraError(null);
 
     const videoEl = videoRef.current;
@@ -74,14 +77,19 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
         scanIntervalMs: 300,
         onDecodedRaw: handleRawDecoded,
       });
+      if (seq !== bootSeqRef.current || document.visibilityState === 'hidden') {
+        controller.stop();
+        return;
+      }
       scannerRef.current = controller;
       setCameraActive(true);
     } catch (err) {
+      if (seq !== bootSeqRef.current) return;
       setCameraActive(false);
       setCameraError(
         err instanceof Error
           ? err.message
-          : 'No se pudo iniciar la cámara. Usá el ingreso manual.'
+          : 'No se pudo iniciar la cámara. Usá el modo "Manual".'
       );
     }
   }, [handleRawDecoded, stopCamera]);
@@ -190,7 +198,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
       {mode === 'camera' ? (
         <>
-          <div className="relative w-full aspect-square max-h-[320px] rounded-2xl overflow-hidden bg-slate-900 dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 flex items-center justify-center shadow-xs">
+          <div className="relative w-full aspect-square max-h-[min(320px,42dvh)] rounded-2xl overflow-hidden bg-slate-900 dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 flex items-center justify-center shadow-xs">
             <video
               ref={videoRef}
               playsInline

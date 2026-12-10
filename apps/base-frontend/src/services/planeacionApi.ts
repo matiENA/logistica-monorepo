@@ -2,10 +2,12 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   BoardResponse,
   CircuitoAbierto,
+  CircuitoCierreMotivo,
   CircuitoTimelineStep,
   EstadoBox,
   PlaneacionCard,
   PlaneacionUnidadDetalle,
+  ProcesoAlcance,
   ProcesoNota,
   QuitarOperarioProcesoResponse,
   ReasignarOperarioBoxResponse,
@@ -441,6 +443,8 @@ function buildSessionHeaders(extra?: Record<string, string>): Record<string, str
 
 export async function registrarLlegadaBox(payload: {
   boxId: string;
+  circuitoId?: string | null;
+  alcance?: ProcesoAlcance;
   unidadId?: string | null;
   tractorId?: string | null;
   semiId?: string | null;
@@ -526,6 +530,7 @@ export async function crearHold(payload: {
   zoneId: string;
   boxId?: string | null;
   circuitoId?: string | null;
+  alcance?: ProcesoAlcance;
   unidadId?: string | null;
   tractorId?: string | null;
   semiId?: string | null;
@@ -581,6 +586,86 @@ export async function bajaCircuito(circuitoId: string) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
       typeof err.error === 'string' ? err.error : 'Error dando de baja el circuito',
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
+export async function desengancharCircuito(circuitoId: string): Promise<{
+  success: boolean;
+  circuito_id: string;
+  desenganchado: boolean;
+  desunion_at: string | null;
+  pasos_conjunto_pausados: number;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/circuitos/${circuitoId}/desenganchar`,
+    {
+      method: 'POST',
+      headers: buildSessionHeaders(),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error desenganchando el circuito'),
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
+export async function reengancharCircuito(circuitoId: string): Promise<{
+  success: boolean;
+  circuito_id: string;
+  desenganchado: boolean;
+  reenganche_at: string | null;
+  pasos_conjunto_reactivados: number;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/circuitos/${circuitoId}/reenganchar`,
+    {
+      method: 'POST',
+      headers: buildSessionHeaders(),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error reenganchando el circuito'),
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
+export async function cerrarCircuitoDirectoCold(
+  circuitoId: string,
+  motivo: CircuitoCierreMotivo = 'NUEVO_ENGANCHE'
+): Promise<{
+  success: boolean;
+  circuito_id: string;
+  egreso_at: string | null;
+  archived_at: string | null;
+  archived_rows: number;
+  cierre_motivo: CircuitoCierreMotivo;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/circuitos/${circuitoId}/cerrar-cold`,
+    {
+      method: 'POST',
+      headers: buildSessionHeaders(),
+      body: JSON.stringify({ motivo }),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error cerrando circuito a cold'),
       res.status
     );
   }
@@ -665,7 +750,14 @@ export interface NotaMutationResponse {
 
 export async function agregarNotaProceso(
   procesoId: string,
-  payload: { usuarioId?: string | null; usuario_id?: string | null; usuario?: string; location?: string; texto: string }
+  payload: {
+    usuarioId?: string | null;
+    usuario_id?: string | null;
+    usuario?: string;
+    location?: string;
+    alcance?: ProcesoAlcance;
+    texto: string;
+  }
 ): Promise<NotaMutationResponse> {
   const isTaller = isTallerPathname();
   const tallerUser = isTaller ? getSavedTallerUser() : null;
@@ -704,6 +796,7 @@ export async function agregarNotaProceso(
       usuarioId,
       usuario: usuario ?? undefined,
       location: location ?? undefined,
+      alcance: payload.alcance ?? undefined,
     }),
   });
   if (!res.ok) {

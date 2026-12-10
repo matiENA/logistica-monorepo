@@ -2,6 +2,10 @@ export type EstadoProceso = 'PREASIGNADO' | 'EN_ESPERA' | 'EN_PROCESO' | 'FINALI
 
 export type EstadoBox = 'adentro' | 'afuera';
 
+export type ProcesoAlcance = 'CONJUNTO' | 'TRACTOR' | 'SEMI';
+
+export type CircuitoCierreMotivo = 'EGRESO' | 'NUEVO_ENGANCHE';
+
 export type UbicacionActualEstado = 'TRABAJANDO' | 'RESERVADO' | 'FINALIZADO' | 'INTERRUMPIDO';
 
 export type IdleHierarchyTier =
@@ -15,6 +19,8 @@ export interface ProcesoNota {
   usuario_id: string | null;
   usuario?: string | null;
   location?: string | null;
+  alcance?: ProcesoAlcance;
+  en_desunion?: boolean;
   texto: string;
   timestamp: string;
   edited_at?: string | null;
@@ -67,6 +73,10 @@ export interface ZoneAsignacionItem {
 export interface PlaneacionHold {
   hold_id: string;
   circuito_id?: string;
+  alcance?: ProcesoAlcance;
+  desenganchado?: boolean;
+  desunion_at?: string | null;
+  reenganche_at?: string | null;
   unidad_id: string | null;
   n_ute: string;
   tractor_id: string | null;
@@ -121,6 +131,11 @@ export interface PlaneacionHold {
 export interface PlaneacionCard {
   proceso_id: string;
   circuito_id?: string;
+  alcance?: ProcesoAlcance;
+  desenganchado?: boolean;
+  desunion_at?: string | null;
+  reenganche_at?: string | null;
+  cierre_motivo?: CircuitoCierreMotivo | null;
   unidad_id: string | null;
   n_ute: string;
   tractor_id: string | null;
@@ -273,6 +288,10 @@ export interface CircuitoAbierto {
   tractor_n: string | null;
   semi_n: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
+  desenganchado?: boolean;
+  desunion_at?: string | null;
+  reenganche_at?: string | null;
+  pasos_conjunto_pausados?: number;
   es_desunido: boolean;
   patente_cruzada: string | null;
   grupo_render: string;
@@ -303,6 +322,10 @@ export interface CircuitoTerminado {
   tractor_n?: string | null;
   semi_n?: string | null;
   modalidad_tracking: 'EQUIPO_ACOPLADO' | 'SOLO_TRACTOR' | 'SOLO_SEMI' | 'UNIDAD';
+  desenganchado?: boolean;
+  desunion_at?: string | null;
+  reenganche_at?: string | null;
+  cierre_motivo?: CircuitoCierreMotivo | null;
   es_desunido: boolean;
   patente_cruzada: string | null;
   ingreso_at: string;
@@ -362,6 +385,7 @@ export type ProcesoTimelineStatus = 'TERMINADO' | 'INTERRUMPIDO' | 'EN_CURSO' | 
 
 export interface CircuitoTimelineStep {
   proceso_id: string;
+  alcance?: ProcesoAlcance;
   zone_id: string;
   zone_name: string;
   status: ProcesoTimelineStatus;

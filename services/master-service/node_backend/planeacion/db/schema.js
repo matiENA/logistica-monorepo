@@ -76,8 +76,11 @@ exports.circuitos = exports.baseSchema.table('circuitos', {
     tractorN: (0, pg_core_1.text)('tractor_n'),
     semiN: (0, pg_core_1.text)('semi_n'),
     ingresoAt: (0, pg_core_1.timestamp)('ingreso_at', { withTimezone: true }).notNull().defaultNow(),
+    desenganchado: (0, pg_core_1.boolean)('desenganchado').notNull().default(false),
     desunionAt: (0, pg_core_1.timestamp)('desunion_at', { withTimezone: true }),
+    reengancheAt: (0, pg_core_1.timestamp)('reenganche_at', { withTimezone: true }),
     egresoAt: (0, pg_core_1.timestamp)('egreso_at', { withTimezone: true }),
+    cierreMotivo: (0, pg_core_1.text)('cierre_motivo').$type(),
     altaCoordId: (0, pg_core_1.uuid)('alta_coord_id').references(() => exports.userCoordinacion.id, { onDelete: 'set null' }),
     altaEncargadoId: (0, pg_core_1.uuid)('alta_encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     bajaCoordId: (0, pg_core_1.uuid)('baja_coord_id').references(() => exports.userCoordinacion.id, { onDelete: 'set null' }),
@@ -92,6 +95,7 @@ exports.procesos = exports.baseSchema.table('procesos', {
     circuitoId: (0, pg_core_1.uuid)('circuito_id')
         .notNull()
         .references(() => exports.circuitos.id, { onDelete: 'restrict' }),
+    alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
     zoneId: (0, pg_core_1.uuid)('zone_id')
         .notNull()
         .references(() => exports.zones.id, { onDelete: 'restrict' }),
@@ -122,6 +126,8 @@ exports.procesosNotas = exports.baseSchema.table('procesos_notas', {
         .notNull()
         .references(() => exports.circuitos.id, { onDelete: 'cascade' }),
     procesoId: (0, pg_core_1.uuid)('proceso_id').references(() => exports.procesos.id, { onDelete: 'set null' }),
+    alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
+    enDesunion: (0, pg_core_1.boolean)('en_desunion').notNull().default(false),
     usuarioId: (0, pg_core_1.uuid)('usuario_id'),
     location: (0, pg_core_1.text)('location').notNull().default('Coordinación'),
     texto: (0, pg_core_1.text)('texto').notNull(),
@@ -135,6 +141,7 @@ exports.procesosCold = exports.baseSchema.table('procesos_cold', {
     circuitoId: (0, pg_core_1.uuid)('circuito_id')
         .notNull()
         .references(() => exports.circuitos.id, { onDelete: 'restrict' }),
+    alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
     zoneId: (0, pg_core_1.uuid)('zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
     orden: (0, pg_core_1.smallint)('orden'),
     pendienteAt: (0, pg_core_1.timestamp)('pendiente_at', { withTimezone: true }).notNull(),

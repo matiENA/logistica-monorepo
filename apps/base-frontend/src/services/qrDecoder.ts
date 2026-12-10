@@ -91,7 +91,7 @@ export async function startQrCameraScanner(
 
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
     throw new Error(
-      'Este navegador no habilita cámara en vivo (requiere HTTPS). Usá "Foto cámara nativa" o ingreso manual.'
+      'Este navegador no habilita cámara en vivo (requiere HTTPS). Usá el modo "Manual".'
     );
   }
 
@@ -108,12 +108,12 @@ export async function startQrCameraScanner(
   } catch (err) {
     const name = err instanceof DOMException ? err.name : '';
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      throw new Error('Permiso de cámara denegado. Habilitalo en Chrome o usá "Foto cámara nativa".');
+      throw new Error('Permiso de cámara denegado. Habilitalo en Chrome o usá el modo "Manual".');
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
       throw new Error('No se detectó cámara trasera disponible en este dispositivo.');
     }
-    throw new Error('No se pudo abrir la cámara en vivo. Probá con "Foto cámara nativa".');
+    throw new Error('No se pudo abrir la cámara en vivo. Probá con el modo "Manual".');
   }
 
   let stopped = false;

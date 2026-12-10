@@ -6,6 +6,75 @@ const zod_1 = require("zod");
 const hotRamBaseService_js_1 = require("../services/hotRamBaseService.js");
 const sessionTokenService_js_1 = require("../services/sessionTokenService.js");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_TRACKED_KEYS = 2000;
+function createLoginRateLimiter() {
+    const attempts = new Map();
+    const prune = (now) => {
+        for (const [k, entry] of attempts.entries()) {
+            if (entry.resetAt <= now)
+                attempts.delete(k);
+        }
+        if (attempts.size > LOGIN_MAX_TRACKED_KEYS) {
+            const overflow = attempts.size - LOGIN_MAX_TRACKED_KEYS;
+            let removed = 0;
+            for (const k of attempts.keys()) {
+                attempts.delete(k);
+                removed++;
+                if (removed >= overflow)
+                    break;
+            }
+        }
+    };
+    const getKey = (req, scope, username) => {
+        const forwarded = req.headers['x-forwarded-for'];
+        const rawIp = Array.isArray(forwarded)
+            ? forwarded[0]
+            : typeof forwarded === 'string'
+                ? forwarded.split(',')[0]
+                : req.ip || req.socket?.remoteAddress || 'unknown';
+        const ip = String(rawIp || 'unknown').trim().toLowerCase();
+        const user = String(username || '').trim().toLowerCase().slice(0, 64);
+        return `${scope}:${ip}:${user}`;
+    };
+    return {
+        check(req, scope, username) {
+            const now = Date.now();
+            const key = getKey(req, scope, username);
+            const entry = attempts.get(key);
+            if (!entry || entry.resetAt <= now) {
+                if (entry)
+                    attempts.delete(key);
+                return { blocked: false, retryAfterSeconds: 0 };
+            }
+            if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+                return {
+                    blocked: true,
+                    retryAfterSeconds: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+                };
+            }
+            return { blocked: false, retryAfterSeconds: 0 };
+        },
+        recordFailure(req, scope, username) {
+            const now = Date.now();
+            if (attempts.size >= LOGIN_MAX_TRACKED_KEYS)
+                prune(now);
+            const key = getKey(req, scope, username);
+            const entry = attempts.get(key);
+            if (!entry || entry.resetAt <= now) {
+                attempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+            }
+            else {
+                entry.count += 1;
+            }
+        },
+        reset(req, scope, username) {
+            attempts.delete(getKey(req, scope, username));
+        },
+    };
+}
+const loginRateLimiter = createLoginRateLimiter();
 function extractActorContext(req) {
     // Identidad estrictamente derivada del token HMAC firmado (Bearer o Cookie HttpOnly).
     // Jamás confiar en headers planos sin firma (x-taller-user-id / x-coordinacion-user-id).
@@ -174,9 +243,11 @@ function sendRouteError(res, err, fallbackMessage) {
         error: msg,
     });
 }
+const procesoAlcanceSchema = zod_1.z.enum(['CONJUNTO', 'TRACTOR', 'SEMI']);
 const llegadaSchema = zod_1.z.object({
     boxId: zod_1.z.string().uuid(),
     circuitoId: zod_1.z.string().uuid().nullable().optional(),
+    alcance: procesoAlcanceSchema.optional(),
     unidadId: zod_1.z.string().uuid().nullable().optional(),
     tractorId: zod_1.z.string().uuid().nullable().optional(),
     semiId: zod_1.z.string().uuid().nullable().optional(),
@@ -208,12 +279,14 @@ const notaSchema = zod_1.z.object({
     usuario_id: zod_1.z.string().uuid().nullable().optional(),
     usuario: zod_1.z.string().nullable().optional(),
     location: zod_1.z.string().nullable().optional(),
+    alcance: procesoAlcanceSchema.optional(),
     texto: zod_1.z.string().trim().min(1).max(1000),
 });
 const createHoldSchema = zod_1.z.object({
     zoneId: zod_1.z.string().uuid(),
     boxId: zod_1.z.string().uuid().nullable().optional(),
     circuitoId: zod_1.z.string().uuid().nullable().optional(),
+    alcance: procesoAlcanceSchema.optional(),
     unidadId: zod_1.z.string().uuid().nullable().optional(),
     tractorId: zod_1.z.string().uuid().nullable().optional(),
     semiId: zod_1.z.string().uuid().nullable().optional(),
@@ -244,6 +317,9 @@ const patchCircuitoNumerosSchema = zod_1.z
     .refine((data) => data.tractorN !== undefined || data.semiN !== undefined, 'Debe indicar tractorN o semiN.');
 const desunirCircuitoSchema = zod_1.z.object({
     mantenerEn: zod_1.z.enum(['TRACTOR', 'SEMI']).optional(),
+});
+const cerrarCircuitoColdSchema = zod_1.z.object({
+    motivo: zod_1.z.enum(['NUEVO_ENGANCHE', 'EGRESO']).optional().default('NUEVO_ENGANCHE'),
 });
 const reordenarProcesosCircuitoSchema = zod_1.z.object({
     procesoIds: zod_1.z.array(zod_1.z.string().uuid()).min(1).max(50),
@@ -331,9 +407,20 @@ function createPlaneacionRouter(io) {
             });
             return;
         }
+        const rateCheck = loginRateLimiter.check(req, 'taller', parsed.data.nombre_usuario);
+        if (rateCheck.blocked) {
+            res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+            res.status(429).json({
+                success: false,
+                authenticated: false,
+                error: 'Demasiados intentos de inicio de sesión. Esperá unos minutos e intentá nuevamente.',
+            });
+            return;
+        }
         try {
             const result = await hotRamBaseService_js_1.hotRamBaseService.loginUsuarioTaller(parsed.data.nombre_usuario, parsed.data.password);
             if (!result.authenticated || !result.user) {
+                loginRateLimiter.recordFailure(req, 'taller', parsed.data.nombre_usuario);
                 res.status(401).json({
                     success: false,
                     authenticated: false,
@@ -341,6 +428,7 @@ function createPlaneacionRouter(io) {
                 });
                 return;
             }
+            loginRateLimiter.reset(req, 'taller', parsed.data.nombre_usuario);
             const sessionToken = (0, sessionTokenService_js_1.signSessionToken)(result.user.id, 'taller');
             (0, sessionTokenService_js_1.setPersistentSessionCookie)(res, req, 'taller', sessionToken);
             res.json({
@@ -419,9 +507,20 @@ function createPlaneacionRouter(io) {
             });
             return;
         }
+        const rateCheck = loginRateLimiter.check(req, 'coordinacion', parsed.data.nombre_usuario);
+        if (rateCheck.blocked) {
+            res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+            res.status(429).json({
+                success: false,
+                authenticated: false,
+                error: 'Demasiados intentos de inicio de sesión. Esperá unos minutos e intentá nuevamente.',
+            });
+            return;
+        }
         try {
             const result = await hotRamBaseService_js_1.hotRamBaseService.loginUserCoordinacion(parsed.data.nombre_usuario, parsed.data.password);
             if (!result.authenticated || !result.user) {
+                loginRateLimiter.recordFailure(req, 'coordinacion', parsed.data.nombre_usuario);
                 res.status(401).json({
                     success: false,
                     authenticated: false,
@@ -429,6 +528,7 @@ function createPlaneacionRouter(io) {
                 });
                 return;
             }
+            loginRateLimiter.reset(req, 'coordinacion', parsed.data.nombre_usuario);
             const sessionToken = (0, sessionTokenService_js_1.signSessionToken)(result.user.id, 'coordinacion');
             (0, sessionTokenService_js_1.setPersistentSessionCookie)(res, req, 'coordinacion', sessionToken);
             res.json({
@@ -861,8 +961,83 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error dando de baja el circuito');
         }
     });
+    router.post('/circuitos/:id/desenganchar', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'desenganchar un circuito');
+        if (!coordId)
+            return;
+        const circuitoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(circuitoId)) {
+            res.status(400).json({ success: false, error: 'ID de circuito inválido.' });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.desengancharCircuito(circuitoId, coordId);
+            io.emit('planeacion_board_updated', {
+                action: 'CIRCUITO_DESENGANCHADO',
+                circuitoId,
+                ...result,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error desenganchando el circuito');
+        }
+    });
+    router.post('/circuitos/:id/reenganchar', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'reenganchar un circuito');
+        if (!coordId)
+            return;
+        const circuitoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(circuitoId)) {
+            res.status(400).json({ success: false, error: 'ID de circuito inválido.' });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.reengancharCircuito(circuitoId, coordId);
+            io.emit('planeacion_board_updated', {
+                action: 'CIRCUITO_REENGANCHADO',
+                circuitoId,
+                ...result,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error reenganchando el circuito');
+        }
+    });
+    router.post('/circuitos/:id/cerrar-cold', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'cerrar y archivar circuito a cold');
+        if (!coordId)
+            return;
+        const circuitoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(circuitoId)) {
+            res.status(400).json({ success: false, error: 'ID de circuito inválido.' });
+            return;
+        }
+        const parsed = cerrarCircuitoColdSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            res.status(400).json({ success: false, error: parsed.error.flatten() });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.cerrarCircuitoDirectoCold(circuitoId, coordId, parsed.data.motivo);
+            io.emit('planeacion_board_updated', {
+                action: 'CIRCUITO_CERRADO_COLD',
+                circuitoId,
+                ...result,
+                updatedAt: Date.now(),
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error cerrando circuito directamente a cold');
+        }
+    });
+    // Alias retrocompatible hacia desengancharCircuito
     router.post('/circuitos/:id/desunir', async (req, res) => {
-        const coordId = await requireCoordinacionAuth(req, res, 'desunir un circuito');
+        const coordId = await requireCoordinacionAuth(req, res, 'desenganchar un circuito');
         if (!coordId)
             return;
         const circuitoId = String(req.params.id || '').trim();
@@ -876,9 +1051,9 @@ function createPlaneacionRouter(io) {
             return;
         }
         try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.desunirCircuito(circuitoId, parsed.data.mantenerEn || 'TRACTOR', coordId);
+            const result = await hotRamBaseService_js_1.hotRamBaseService.desengancharCircuito(circuitoId, coordId);
             io.emit('planeacion_board_updated', {
-                action: 'CIRCUITO_DESUNIDO',
+                action: 'CIRCUITO_DESENGANCHADO',
                 circuitoId,
                 ...result,
                 updatedAt: Date.now(),
@@ -886,7 +1061,7 @@ function createPlaneacionRouter(io) {
             res.json({ success: true, ...result });
         }
         catch (err) {
-            sendRouteError(res, err, 'Error desuniendo el circuito');
+            sendRouteError(res, err, 'Error desenganchando el circuito');
         }
     });
     router.patch('/circuitos/:id/numeros', async (req, res) => {
@@ -1088,9 +1263,15 @@ function createPlaneacionRouter(io) {
             });
             const updatedRecord = (updated || {});
             const updatedProcesoId = updatedRecord.proceso_id || procesoId;
+            const isLocalZoneAction =
+                parsed.data.action !== 'FINALIZAR' &&
+                parsed.data.action !== 'DESHACER' &&
+                parsed.data.action !== 'ARCHIVAR' &&
+                parsed.data.action !== 'REABRIR';
             io.emit('planeacion_board_updated', {
                 action: parsed.data.action || 'UPDATED',
                 procesoId: updatedProcesoId,
+                ...(isLocalZoneAction && updatedRecord.zone_id ? { zoneId: updatedRecord.zone_id } : {}),
                 ...(parsed.data.action === 'DESHACER'
                     ? {
                         circuitoId: updatedRecord.circuito_id || null,
@@ -1136,6 +1317,7 @@ function createPlaneacionRouter(io) {
             io.emit('planeacion_board_updated', {
                 action: 'ASIGNACION_COMPLETADA',
                 procesoId: result.completedProcesoId,
+                ...(result.zone_id || result.zoneId ? { zoneId: result.zone_id || result.zoneId } : {}),
                 delegatedToProcesoId: result.delegatedTo?.proceso_id ?? null,
                 updatedAt: Date.now(),
             });
@@ -1223,7 +1405,7 @@ function createPlaneacionRouter(io) {
             const isCoordinacion = auth.role === 'coordinacion';
             const usuarioId = isCoordinacion ? null : auth.userId;
             const location = isCoordinacion ? 'Coordinación' : (parsed.data.location || null);
-            const result = await hotRamBaseService_js_1.hotRamBaseService.agregarNota(procesoId, usuarioId, parsed.data.texto, location);
+            const result = await hotRamBaseService_js_1.hotRamBaseService.agregarNota(procesoId, usuarioId, parsed.data.texto, location, parsed.data.alcance);
             io.emit('planeacion_board_updated', {
                 action: 'NOTA_AGREGADA',
                 procesoId,

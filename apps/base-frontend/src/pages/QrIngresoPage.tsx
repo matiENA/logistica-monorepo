@@ -415,7 +415,7 @@ export const QrIngresoPage: React.FC = () => {
   // Pantalla Login (Light Default + Toggle + WCAG 2.2 · inputs 16px)
   if (!sessionUser) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#070A0F] text-slate-900 dark:text-[#F8FAFC] flex flex-col justify-center px-5 py-8">
+      <div className="min-h-[100dvh] bg-[#F8FAFC] dark:bg-[#070A0F] text-slate-900 dark:text-[#F8FAFC] flex flex-col justify-center px-5 py-8 pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <div className="w-full max-w-sm mx-auto bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-5">
             <div

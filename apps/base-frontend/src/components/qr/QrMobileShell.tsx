@@ -56,9 +56,9 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
   children,
 }) => {
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex flex-col transition-colors duration-150">
-      {/* Header compacto (56px, targets >= 44px, Light Default + Toggle Dark) */}
-      <header className="sticky top-0 z-20 h-14 bg-white dark:bg-[#11161F] border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex flex-col transition-colors duration-150">
+      {/* Header compacto (56px + safe-area-inset-top, targets >= 44px, Light Default + Toggle Dark) */}
+      <header className="sticky top-0 z-20 min-h-[3.5rem] pt-[env(safe-area-inset-top)] bg-white dark:bg-[#11161F] border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <GerLogo className="w-7 h-7" />
@@ -104,8 +104,8 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
 
       {/* Área de contenido principal */}
       <main
-        className={`flex-1 flex flex-col px-4 pt-4 pb-24 max-w-md w-full mx-auto ${
-          activeTab === 'scanner' ? 'justify-center' : 'justify-start'
+        className={`flex-1 flex flex-col px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-w-md w-full mx-auto ${
+          activeTab === 'scanner' ? 'pt-3 justify-center' : 'pt-4 justify-start'
         }`}
       >
         {children}

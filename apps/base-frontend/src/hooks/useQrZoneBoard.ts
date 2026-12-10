@@ -100,7 +100,7 @@ export function useQrZoneBoard(
       }, 250);
     };
 
-    const unsubscribe = subscribeQrZoneSocket(scheduleSync);
+    const unsubscribe = subscribeQrZoneSocket(zoneId, scheduleSync);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {

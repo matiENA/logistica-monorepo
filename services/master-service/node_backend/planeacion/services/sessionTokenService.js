@@ -21,11 +21,10 @@ function getSigningKey() {
     const rawSecret = process.env.SESSION_SECRET ||
         process.env.SYSTEM_AUTH_SECRET ||
         process.env.JWT_SECRET ||
-        (process.env.NODE_ENV === 'production' ? process.env.DATABASE_URL : '') ||
         '';
     if (!rawSecret) {
         if (process.env.NODE_ENV === 'production') {
-            throw new Error('Falta SESSION_SECRET o SYSTEM_AUTH_SECRET en variables de entorno de producción.');
+            throw new Error('Falta SESSION_SECRET, SYSTEM_AUTH_SECRET o JWT_SECRET en variables de entorno de producción.');
         }
         return node_crypto_1.default
             .createHash('sha256')

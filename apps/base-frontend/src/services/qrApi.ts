@@ -127,62 +127,13 @@ const API_BASE = import.meta.env.VITE_API_URL || '';
 const REQUEST_TIMEOUT_MS = 50_000; // Poka-Yoke Cold Start (Render)
 const TALLER_AUTH_STORAGE_KEY = 'base_taller_user';
 const TALLER_TOKEN_STORAGE_KEY = 'base_taller_session_token';
-const DEVICE_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 días
-
-function readDeviceCookie(name: string): string | null {
-  if (typeof document === 'undefined') return null;
-  try {
-    const prefix = `${name}=`;
-    const parts = document.cookie.split(';');
-    for (const part of parts) {
-      const trimmed = part.trim();
-      if (trimmed.startsWith(prefix)) {
-        return decodeURIComponent(trimmed.slice(prefix.length));
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function writeDeviceCookie(name: string, value: string): void {
-  if (typeof document === 'undefined') return;
-  try {
-    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${DEVICE_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${secureAttr}`;
-  } catch {
-    // ignore
-  }
-}
-
-function deleteDeviceCookie(name: string): void {
-  if (typeof document === 'undefined') return;
-  try {
-    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
-  } catch {
-    // ignore
-  }
-}
 
 function getSavedTallerToken(): string | null {
   try {
-    const ls = localStorage.getItem(TALLER_TOKEN_STORAGE_KEY);
-    if (ls) return ls;
+    return localStorage.getItem(TALLER_TOKEN_STORAGE_KEY);
   } catch {
-    // ignore
+    return null;
   }
-  const ck = readDeviceCookie(TALLER_TOKEN_STORAGE_KEY);
-  if (ck) {
-    try {
-      localStorage.setItem(TALLER_TOKEN_STORAGE_KEY, ck);
-    } catch {
-      // ignore
-    }
-    return ck;
-  }
-  return null;
 }
 
 function saveTallerToken(token: string | null | undefined): void {
@@ -192,7 +143,6 @@ function saveTallerToken(token: string | null | undefined): void {
   } catch {
     // ignore
   }
-  writeDeviceCookie(TALLER_TOKEN_STORAGE_KEY, token);
 }
 
 function clearTallerSessionStorage(): void {
@@ -202,8 +152,6 @@ function clearTallerSessionStorage(): void {
   } catch {
     // ignore
   }
-  deleteDeviceCookie(TALLER_TOKEN_STORAGE_KEY);
-  deleteDeviceCookie(TALLER_AUTH_STORAGE_KEY);
 }
 
 function saveTallerUser(user: EncargadoZonaSession): void {
@@ -837,14 +785,9 @@ export async function agregarNotaProcesoQr(
 ): Promise<ProcesoNota[]> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}/notas`, {
     method: 'POST',
-    headers: buildAuthHeaders({
-      'x-user-id': user.id,
-      'x-usuario-nombre': user.nombre_usuario,
-    }),
+    headers: buildAuthHeaders(),
     body: JSON.stringify({
       texto,
-      usuarioId: user.id,
-      usuario: user.nombre_usuario,
       location: user.zone_name || user.box_name || 'Zona',
     }),
   });
@@ -860,13 +803,33 @@ export async function agregarNotaProcesoQr(
   return Array.isArray(result?.notes) ? result.notes : [];
 }
 
-export function subscribeQrZoneSocket(onUpdate: () => void): () => void {
+export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () => void {
   const socket: Socket = io(API_BASE || window.location.origin, {
     transports: ['websocket', 'polling'],
   });
-  socket.on('planeacion_board_updated', onUpdate);
+  const handleUpdate = (payload?: {
+    zoneId?: string | null;
+    destinoZoneId?: string | null;
+    zoneIds?: string[];
+  }) => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    if (payload && typeof payload === 'object') {
+      const targets = [
+        payload.zoneId,
+        payload.destinoZoneId,
+        ...(Array.isArray(payload.zoneIds) ? payload.zoneIds : []),
+      ].filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+      if (targets.length > 0 && !targets.includes(zoneId)) {
+        return;
+      }
+    }
+    onUpdate();
+  };
+  socket.on('planeacion_board_updated', handleUpdate);
   return () => {
-    socket.off('planeacion_board_updated', onUpdate);
+    socket.off('planeacion_board_updated', handleUpdate);
     socket.disconnect();
   };
 }
