@@ -1,0 +1,81 @@
+name: Build Base QR Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/base-android/**'
+      - '.github/workflows/build-base-android-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Prepare signing keystore
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="/tmp/baseqr-release.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-baseqr}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASS:-$KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "Using production keystore from GitHub Secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias baseqr \
+              -storepass baseqr123 \
+              -keypass baseqr123 \
+              -dname "CN=Base QR, OU=Logistica, O=Transer SRL, L=Buenos Aires, C=AR"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=baseqr123" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=baseqr" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=baseqr123" >> "$GITHUB_ENV"
+            echo "Generated ephemeral signing keystore (configure ANDROID_KEYSTORE_BASE64 secret for stable upgrades)."
+          fi
+
+      - name: Build Release APK
+        working-directory: apps/base-android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Rename and verify APK
+        shell: bash
+        run: |
+          APK_SRC="apps/base-android/app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="apps/base-android/BaseQR-com.transer.baseqr-release.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          ls -lh "$APK_OUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BaseQR-Android-APK
+          path: apps/base-android/BaseQR-com.transer.baseqr-release.apk
+          retention-days: 30

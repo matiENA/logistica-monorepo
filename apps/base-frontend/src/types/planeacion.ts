@@ -58,12 +58,15 @@ export interface SiguienteDestinoStep {
 }
 
 export interface ZoneAsignacionItem {
+  intervencion_id?: string;
   proceso_id: string;
   encargado_id: string | null;
   encargado_nombre: string | null;
   estado: 'PENDIENTE' | 'ACTIVO' | 'TERMINADO';
   es_titular_box: boolean;
   pendiente_at: string;
+  empezo_at?: string | null;
+  termino_at?: string | null;
   llegada_at: string | null;
   inicio_at: string | null;
   salida_at: string | null;
@@ -125,8 +128,7 @@ export interface PlaneacionHold {
   entregado_por_nombre?: string | null;
   entregado_desde_zone_name?: string | null;
   es_siguiente_en_timeline?: boolean;
-  es_reingreso_pendientes?: boolean;
-  tareas_pendientes_count?: number;
+  vista_pendiente_taller?: boolean;
   asignaciones_zona?: ZoneAsignacionItem[];
 }
 
@@ -156,8 +158,7 @@ export interface PlaneacionCard {
   llegada_at: string;
   inicio_at: string | null;
   salida_at: string | null;
-  salio_con_pendientes?: boolean;
-  tareas_pendientes_count?: number;
+  vista_pendiente_taller?: boolean;
   created_at?: string | null;
   anulado_at?: string | null;
   anulado_origen?: 'coordinacion' | 'taller' | null;
@@ -197,7 +198,6 @@ export interface PlaneacionCard {
   etapa_ciclo?: 'HISTORICO_COLD' | 'ACTIVO_HOT' | 'PLANIFICADO_HOLD';
   hold_id?: string;
   orden?: number;
-  es_reingreso_pendientes?: boolean;
   asignaciones_zona?: ZoneAsignacionItem[];
 }
 
@@ -378,9 +378,6 @@ export interface IdleDockItem {
   salida_origen_responsable?: string | null;
   created_at?: string | null;
   timestamp: string | null;
-  salio_con_pendientes?: boolean;
-  es_reingreso_pendientes?: boolean;
-  tareas_pendientes_count?: number;
   notes: ProcesoNota[];
   notes_count: number;
   ultima_tarea?: string | null;
@@ -391,7 +388,6 @@ export interface IdleDockItem {
 
 export type ProcesoTimelineStatus =
   | 'TERMINADO'
-  | 'SALIDA_CON_PENDIENTES'
   | 'INTERRUMPIDO'
   | 'EN_CURSO'
   | 'PREASIGNADO';
@@ -462,12 +458,24 @@ export interface ProcesoEvento {
   evento_at: string;
 }
 
+export interface TrayectoriaIntervencion {
+  circuito_ingreso_at: string | null;
+  alcance: ProcesoAlcance;
+  zone_name: string;
+  encargado_nombre: string;
+  created_at: string;
+  empezo_at: string | null;
+  termino_at: string | null;
+  anulado_at: string | null;
+}
+
 export interface TrayectoriaResponse {
   success: boolean;
   historial: PlaneacionCard[];
   ubicacion_actual: PlaneacionCard[];
   recorrido_programado: PlaneacionHold[];
   timeline: TrayectoriaStep[];
+  intervenciones?: TrayectoriaIntervencion[];
   eventos?: ProcesoEvento[];
   queryMs: number;
 }

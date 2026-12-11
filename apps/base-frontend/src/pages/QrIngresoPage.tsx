@@ -345,23 +345,15 @@ export const QrIngresoPage: React.FC = () => {
       const res = await confirmarSalidaZonaQr(dominioToSubmit);
       await refreshBoard(true);
       setDoneFeedback({
-        title: res.salio_con_pendientes
-          ? 'Salida registrada con tareas pendientes'
-          : 'Salida de Zona registrada',
-        subtitle: res.salio_con_pendientes
-          ? `Faltantes devueltos a Pendientes en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`
-          : `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
+        title: 'Salida de Zona registrada',
+        subtitle: `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
         semiN: resolved.semi_n,
         nextTabHint: 'terminados',
       });
-      toast.success(
-        res.salio_con_pendientes
-          ? `Salida parcial registrada (faltantes a Pendientes): ${dominioToSubmit}`
-          : `Salida registrada: ${dominioToSubmit}`
-      );
+      toast.success(`Salida registrada: ${dominioToSubmit}`);
     } catch (err) {
       if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
         handleUnauthorized(err.message);

@@ -226,7 +226,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               title={timestampMeta.tooltip}
             />
 
-            {!(card.asignaciones_zona && card.asignaciones_zona.length > 1) &&
+            {!(card.asignaciones_zona && card.asignaciones_zona.length > 0) &&
               card.encargado_nombre && (
                 <CardEncargadoBadge
                   name={card.encargado_nombre}
@@ -250,7 +250,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           </span>
         </div>
 
-        {card.asignaciones_zona && card.asignaciones_zona.length > 1 && (
+        {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
           <ZoneAsignacionesChecklist
             asignaciones={card.asignaciones_zona}
             currentUserId={currentUserId}

@@ -270,8 +270,6 @@ export function usePlaneacionKanban(enabled = true) {
         entregado_por_nombre: h.entregado_por_nombre ?? null,
         entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
         es_siguiente_en_timeline: Boolean(h.es_siguiente_en_timeline),
-        es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
-        tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
         asignaciones_zona: h.asignaciones_zona,
       };
     });
@@ -463,8 +461,6 @@ export function usePlaneacionKanban(enabled = true) {
             ubicacionResponsable: a.ubicacion_responsable,
           }),
           timestamp: a.salida_at,
-          salio_con_pendientes: Boolean(a.salio_con_pendientes),
-          tareas_pendientes_count: a.tareas_pendientes_count ?? 0,
           notes: a.notes || [],
           notes_count: a.notes_count ?? a.notes?.length ?? 0,
           ultima_tarea: a.ultima_tarea || lastNote?.texto || null,
@@ -587,8 +583,6 @@ export function usePlaneacionKanban(enabled = true) {
           salida_origen_zone: h.salida_origen_zone || null,
           created_at: h.created_at,
           timestamp: h.salida_previa_at || h.created_at,
-          es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
-          tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
           notes: h.notes || [],
           notes_count: h.notes_count ?? h.notes?.length ?? 0,
           ultima_tarea: h.ultima_tarea || lastNote?.texto || h.nota_planificacion || null,
@@ -708,7 +702,7 @@ export function usePlaneacionKanban(enabled = true) {
   // Desde FINALIZÓ: conserva la card en FINALIZÓ hasta que el usuario del siguiente destino confirme recepción (llegada_zona_at)
   // y desprende el PREASIGNADO (hold) en la zona destino con su última ubicación (Zona · Box)
   const optimisticMoveFinalizadoToHold = useCallback(
-    (procesoId: string, targetZoneId: string, encargado?: { id: string; nombre: string } | null) => {
+    (procesoId: string, targetZoneId: string, _encargado?: { id: string; nombre: string } | null) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
       if (!prev) return undefined;
 
@@ -723,7 +717,7 @@ export function usePlaneacionKanban(enabled = true) {
           : null;
 
       const newHold: PlaneacionHold = {
-        hold_id: `temp_hold_${procesoId}_${encargado?.id || 'none'}`,
+        hold_id: `temp_hold_${procesoId}_${targetZoneId}`,
         circuito_id: sourceCard.circuito_id,
         unidad_id: sourceCard.unidad_id,
         n_ute: sourceCard.n_ute,
@@ -741,8 +735,8 @@ export function usePlaneacionKanban(enabled = true) {
         orden: 1,
         usuarios_ids: [],
         usuarios_nombres: [],
-        encargado_id: encargado?.id ?? null,
-        encargado_nombre: encargado?.nombre ?? null,
+        encargado_id: null,
+        encargado_nombre: null,
         nota_planificacion: lastNote?.texto || null,
         notes: sourceCard.notes || [],
         notes_count: sourceCard.notes_count ?? sourceCard.notes?.length ?? 0,
@@ -768,17 +762,24 @@ export function usePlaneacionKanban(enabled = true) {
         }),
       };
 
-      // Multi-PREASIGNADO: solo reemplaza si ya había un PREASIGNADO en la MISMA targetZoneId + mismo encargado
-      const targetEncId = encargado?.id ?? null;
+      const matchesSameScope = (item: {
+        circuito_id?: string | null;
+        unidad_id?: string | null;
+        tractor_id?: string | null;
+        semi_id?: string | null;
+      }) =>
+        item.circuito_id === sourceCard.circuito_id &&
+        ((sourceCard.unidad_id && item.unidad_id === sourceCard.unidad_id) ||
+          (sourceCard.tractor_id && item.tractor_id === sourceCard.tractor_id) ||
+          (sourceCard.semi_id && item.semi_id === sourceCard.semi_id));
+
+      if ((prev.activos || []).some((a) => !a.salida_at && a.zone_id === targetZoneId && matchesSameScope(a))) {
+        return prev;
+      }
+
+      // 1 única card PREASIGNADO por zona en holds[] (encargado_id = null; tareas en asignaciones_zona)
       const filteredHolds = (prev.holds || []).filter(
-        (h) =>
-          !(
-            h.zone_id === targetZoneId &&
-            (h.encargado_id ?? null) === targetEncId &&
-            ((sourceCard.unidad_id && h.unidad_id === sourceCard.unidad_id) ||
-              (sourceCard.tractor_id && h.tractor_id === sourceCard.tractor_id) ||
-              (sourceCard.semi_id && h.semi_id === sourceCard.semi_id))
-          )
+        (h) => !(h.zone_id === targetZoneId && matchesSameScope(h))
       );
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
@@ -808,12 +809,27 @@ export function usePlaneacionKanban(enabled = true) {
 
   // Desde otra instancia (TRABAJANDO / ESPERANDO A SER INGRESADO A BOX): mantiene carta activa y desprende PREASIGNADO amarillo
   const optimisticCloneActiveToHold = useCallback(
-    (procesoId: string, targetZoneId: string, encargado?: { id: string; nombre: string } | null) => {
+    (procesoId: string, targetZoneId: string, _encargado?: { id: string; nombre: string } | null) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
       if (!prev) return undefined;
 
       const sourceCard = (prev.activos || []).find((a) => a.proceso_id === procesoId);
       if (!sourceCard) return prev;
+
+      const matchesSameScope = (item: {
+        circuito_id?: string | null;
+        unidad_id?: string | null;
+        tractor_id?: string | null;
+        semi_id?: string | null;
+      }) =>
+        item.circuito_id === sourceCard.circuito_id &&
+        ((sourceCard.unidad_id && item.unidad_id === sourceCard.unidad_id) ||
+          (sourceCard.tractor_id && item.tractor_id === sourceCard.tractor_id) ||
+          (sourceCard.semi_id && item.semi_id === sourceCard.semi_id));
+
+      if ((prev.activos || []).some((a) => !a.salida_at && a.zone_id === targetZoneId && matchesSameScope(a))) {
+        return prev;
+      }
 
       const targetZone = (prev.catalog?.zones || []).find((z) => z.id === targetZoneId);
       const nowIso = new Date().toISOString();
@@ -823,7 +839,7 @@ export function usePlaneacionKanban(enabled = true) {
           : null;
 
       const newHold: PlaneacionHold = {
-        hold_id: `temp_hold_${procesoId}_${targetZoneId}_${encargado?.id || 'none'}`,
+        hold_id: `temp_hold_${procesoId}_${targetZoneId}`,
         circuito_id: sourceCard.circuito_id,
         unidad_id: sourceCard.unidad_id,
         n_ute: sourceCard.n_ute,
@@ -841,8 +857,8 @@ export function usePlaneacionKanban(enabled = true) {
         orden: 1,
         usuarios_ids: [],
         usuarios_nombres: [],
-        encargado_id: encargado?.id ?? null,
-        encargado_nombre: encargado?.nombre ?? null,
+        encargado_id: null,
+        encargado_nombre: null,
         nota_planificacion: lastNote?.texto || null,
         notes: sourceCard.notes || [],
         notes_count: sourceCard.notes_count ?? sourceCard.notes?.length ?? 0,
@@ -868,17 +884,9 @@ export function usePlaneacionKanban(enabled = true) {
         }),
       };
 
-      // Multi-PREASIGNADO: conserva las otras cards PREASIGNADO en otras zonas o de otros encargados en TALLER (0 blink)
-      const targetEncId = encargado?.id ?? null;
+      // 1 única card PREASIGNADO por zona (0 duplicados por encargado)
       const filteredHolds = (prev.holds || []).filter(
-        (h) =>
-          !(
-            h.zone_id === targetZoneId &&
-            (h.encargado_id ?? null) === targetEncId &&
-            ((sourceCard.unidad_id && h.unidad_id === sourceCard.unidad_id) ||
-              (sourceCard.tractor_id && h.tractor_id === sourceCard.tractor_id) ||
-              (sourceCard.semi_id && h.semi_id === sourceCard.semi_id))
-          )
+        (h) => !(h.zone_id === targetZoneId && matchesSameScope(h))
       );
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
@@ -893,13 +901,27 @@ export function usePlaneacionKanban(enabled = true) {
 
   // Desde otro PREASIGNADO: conserva el origen y desprende un nuevo PREASIGNADO en targetZoneId (0 blink)
   const optimisticCloneHoldToZone = useCallback(
-    (sourceHoldId: string, targetZoneId: string, encargado?: { id: string; nombre: string } | null) => {
+    (sourceHoldId: string, targetZoneId: string, _encargado?: { id: string; nombre: string } | null) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
       if (!prev) return undefined;
 
       const sourceHold = (prev.holds || []).find((h) => h.hold_id === sourceHoldId);
-      const targetEncId = encargado?.id ?? null;
-      if (!sourceHold || (sourceHold.zone_id === targetZoneId && (sourceHold.encargado_id ?? null) === targetEncId)) {
+      if (!sourceHold || sourceHold.zone_id === targetZoneId) {
+        return prev;
+      }
+
+      const matchesSameScope = (item: {
+        circuito_id?: string | null;
+        unidad_id?: string | null;
+        tractor_id?: string | null;
+        semi_id?: string | null;
+      }) =>
+        item.circuito_id === sourceHold.circuito_id &&
+        ((sourceHold.unidad_id && item.unidad_id === sourceHold.unidad_id) ||
+          (sourceHold.tractor_id && item.tractor_id === sourceHold.tractor_id) ||
+          (sourceHold.semi_id && item.semi_id === sourceHold.semi_id));
+
+      if ((prev.activos || []).some((a) => !a.salida_at && a.zone_id === targetZoneId && matchesSameScope(a))) {
         return prev;
       }
 
@@ -908,13 +930,13 @@ export function usePlaneacionKanban(enabled = true) {
 
       const newHold: PlaneacionHold = {
         ...sourceHold,
-        hold_id: `temp_hold_${sourceHoldId}_${targetZoneId}_${encargado?.id || 'none'}`,
+        hold_id: `temp_hold_${sourceHoldId}_${targetZoneId}`,
         zone_id: targetZoneId,
         zone_name: targetZone?.zone_name || sourceHold.zone_name,
         box_id: null,
         box_name: '',
-        encargado_id: encargado?.id ?? null,
-        encargado_nombre: encargado?.nombre ?? null,
+        encargado_id: null,
+        encargado_nombre: null,
         proceso_origen_id: sourceHoldId,
         created_at: nowIso,
         updated_at: nowIso,
@@ -924,14 +946,7 @@ export function usePlaneacionKanban(enabled = true) {
       };
 
       const filteredHolds = (prev.holds || []).filter(
-        (h) =>
-          !(
-            h.zone_id === targetZoneId &&
-            (h.encargado_id ?? null) === targetEncId &&
-            ((sourceHold.unidad_id && h.unidad_id === sourceHold.unidad_id) ||
-              (sourceHold.tractor_id && h.tractor_id === sourceHold.tractor_id) ||
-              (sourceHold.semi_id && h.semi_id === sourceHold.semi_id))
-          )
+        (h) => !(h.zone_id === targetZoneId && matchesSameScope(h))
       );
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
@@ -1024,12 +1039,17 @@ export function usePlaneacionKanban(enabled = true) {
   );
 
   const optimisticPromoteCircuitoToHold = useCallback(
-    (circuitoId: string, targetZoneId: string, encargado?: { id: string; nombre: string } | null) => {
+    (circuitoId: string, targetZoneId: string, _encargado?: { id: string; nombre: string } | null) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
       if (!prev) return undefined;
 
       const sourceCirc = (prev.circuitos_abiertos || []).find((c) => c.circuito_id === circuitoId);
       if (!sourceCirc) return prev;
+
+      const alreadyExistsInZone =
+        (prev.holds || []).some((h) => h.circuito_id === circuitoId && h.zone_id === targetZoneId) ||
+        (prev.activos || []).some((a) => !a.salida_at && a.circuito_id === circuitoId && a.zone_id === targetZoneId);
+      if (alreadyExistsInZone) return prev;
 
       const targetZone = (prev.catalog?.zones || []).find((z) => z.id === targetZoneId);
       const nowIso = new Date().toISOString();
@@ -1039,7 +1059,7 @@ export function usePlaneacionKanban(enabled = true) {
           : null;
 
       const newHold: PlaneacionHold = {
-        hold_id: `temp_hold_${circuitoId}_${targetZoneId}_${encargado?.id || 'none'}`,
+        hold_id: `temp_hold_${circuitoId}_${targetZoneId}`,
         circuito_id: circuitoId,
         unidad_id: sourceCirc.unidad_id,
         n_ute: sourceCirc.n_ute,
@@ -1057,8 +1077,8 @@ export function usePlaneacionKanban(enabled = true) {
         orden: 1,
         usuarios_ids: [],
         usuarios_nombres: [],
-        encargado_id: encargado?.id ?? null,
-        encargado_nombre: encargado?.nombre ?? null,
+        encargado_id: null,
+        encargado_nombre: null,
         nota_planificacion: lastNote?.texto || null,
         notes: sourceCirc.notes || [],
         notes_count: sourceCirc.notes_count ?? sourceCirc.notes?.length ?? 0,

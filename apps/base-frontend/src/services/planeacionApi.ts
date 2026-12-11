@@ -258,8 +258,9 @@ export async function actualizarProceso(
     zoneId?: string;
     estado?: EstadoBox | null;
     usuariosIds?: string[];
-    targetEstado?: 'LLEGADA' | 'INICIO';
+    targetEstado?: 'LLEGADA' | 'INICIO' | 'PENDIENTE';
     encargadoId?: string | null;
+    encargadosIds?: string[];
     action?:
       | 'INICIAR'
       | 'FINALIZAR'
@@ -267,6 +268,7 @@ export async function actualizarProceso(
       | 'DESHACER_INICIO'
       | 'DESHACER'
       | 'REVERTIR_A_HOLD'
+      | 'MOVER_A_PENDIENTE_TALLER'
       | 'VOLVER_A_RESERVADO'
       | 'REINTEGRAR_A_PREASIGNADO'
       | 'ARCHIVAR';
@@ -323,6 +325,7 @@ export async function crearHold(payload: {
   orden?: number;
   usuariosIds?: string[];
   encargadoId?: string | null;
+  encargadosIds?: string[];
   notaPlanificacion?: string | null;
   procesoOrigenId?: string | null;
 }) {

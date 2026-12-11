@@ -137,7 +137,6 @@ export function resolveCardTimestampMeta(params: {
   isReservado: boolean;
   isTrabajando: boolean;
   isFinalizado: boolean;
-  salioConPendientes?: boolean;
   enProcesoActivo?: boolean;
   liberadoCircuito?: boolean;
   inicioAt?: string | null;
@@ -150,15 +149,6 @@ export function resolveCardTimestampMeta(params: {
   fallbackTimestamp?: string | null;
 }): CardTimestampMeta {
   if (params.isFinalizado) {
-    if (params.salioConPendientes) {
-      return {
-        iso: params.salidaAt || null,
-        label: 'SALIDA PARCIAL',
-        tooltip: 'Horario de salida con tareas pendientes',
-        tone: 'warning',
-        icon: 'check',
-      };
-    }
     return {
       iso: params.salidaAt || null,
       label: 'TERMINADO',
@@ -171,7 +161,7 @@ export function resolveCardTimestampMeta(params: {
   if (params.isTrabajando) {
     return {
       iso: params.inicioAt || params.llegadaAt || null,
-      label: 'INICIO',
+      label: 'DESDE',
       tooltip: 'Horario de inicio de trabajo en box',
       tone: 'success',
       icon: 'clock',
@@ -195,7 +185,7 @@ export function resolveCardTimestampMeta(params: {
       const isOtherZoneWaiting = params.ubicacionActualEstado === 'RESERVADO';
       return {
         iso: activeIso,
-        label: isOtherZoneWaiting ? 'EN ZONA' : 'INICIO',
+        label: isOtherZoneWaiting ? 'EN ZONA' : 'DESDE',
         tooltip: isOtherZoneWaiting
           ? 'En espera en otra zona desde'
           : 'Trabajando en otra zona desde',
@@ -309,7 +299,6 @@ export function resolveCardGeneralStatus(params: {
   isReservado: boolean;
   isTrabajando: boolean;
   isFinalizado: boolean;
-  salioConPendientes?: boolean;
   enProcesoActivo?: boolean;
   liberadoCircuito?: boolean;
   entregaEnCamino?: boolean;
@@ -460,20 +449,7 @@ export function isCardEncargadoConfirmed(params: {
  */
 export function resolveFinalizadoBadgeAccent(params: {
   isEntregado?: boolean;
-  salioConPendientes?: boolean;
-}): 'sky' | 'amber' | 'neutral' {
+}): 'sky' | 'neutral' {
   if (params.isEntregado) return 'sky';
-  if (params.salioConPendientes) return 'amber';
   return 'neutral';
-}
-
-export function formatPendientesPillLabel(
-  kind: 'salida' | 'faltantes',
-  count?: number | null
-): string {
-  const n = typeof count === 'number' && count > 0 ? count : 0;
-  if (kind === 'salida') {
-    return n > 0 ? `CON PENDIENTES · ${n}` : 'CON PENDIENTES';
-  }
-  return n > 0 ? `FALTANTES · ${n}` : 'FALTANTES';
 }

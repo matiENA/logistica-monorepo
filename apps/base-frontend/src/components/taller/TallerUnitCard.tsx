@@ -37,7 +37,6 @@ import type {
   ZoneAsignacionItem,
 } from '../../types/planeacion';
 import {
-  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardGeneralStatus,
   resolveCardResponsable,
@@ -73,9 +72,6 @@ export interface TallerCardItem {
   llegada_at?: string | null;
   inicio_at?: string | null;
   salida_at?: string | null;
-  salio_con_pendientes?: boolean;
-  es_reingreso_pendientes?: boolean;
-  tareas_pendientes_count?: number;
   usuarios_ids?: string[];
   usuarios_nombres: string[];
   encargado_id?: string | null;
@@ -676,7 +672,6 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     isReservado: isReservadoCol,
     isTrabajando: isZoneMatrixCard,
     isFinalizado: isFinalizadoCol,
-    salioConPendientes: Boolean(item.salio_con_pendientes),
     isInterrumpido: Boolean(item.ubicacion_interrumpida),
     enProcesoActivo: item.en_proceso_activo,
     liberadoCircuito: isHoldFreed,
@@ -730,13 +725,12 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   });
   const finalizadoBadgeAccent = resolveFinalizadoBadgeAccent({
     isEntregado,
-    salioConPendientes: Boolean(item.salio_con_pendientes),
   });
 
   const showBoxBadge =
     !compact && item.col !== 'INICIO' && !isFinalizadoCol && Boolean(item.box_name);
   const hasMergedAsignaciones = Boolean(
-    item.asignaciones_zona && item.asignaciones_zona.length > 1
+    item.asignaciones_zona && item.asignaciones_zona.length > 0
   );
   const hasEncargadoBadge = Boolean(
     item.encargado_nombre || item.encargado_id || item.encargado_at
@@ -1221,30 +1215,17 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               </div>
 
-              {/* Pill ámbar de faltantes en 1 · PENDIENTE */}
-              {isHoldCol && item.es_reingreso_pendientes && (
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-amber-400/50 bg-amber-500/20 text-amber-200 text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {formatPendientesPillLabel(
-                        'faltantes',
-                        item.tareas_pendientes_count || item.asignaciones_zona?.length
-                      )}
-                    </span>
-                  </span>
-                </div>
-              )}
-
-              {/* Encargado asignado o checklist mergeada de zona */}
+              {/* Checklist unificado de intervenciones de la zona (>= 1 encargado) */}
               {hasMergedAsignaciones ? (
                 <ZoneAsignacionesChecklist
                   asignaciones={item.asignaciones_zona!}
                   currentUserId={currentUserId}
-                  interactive={false}
+                  interactive={Boolean(onCompleteAsignacion)}
                   isZoneActive={false}
+                  busyProcesoId={busyAsignacionProcesoId}
                   theme="dark"
                   compact
+                  onCompleteOwn={onCompleteAsignacion}
                 />
               ) : (
                 hasEncargadoBadge && (
@@ -1564,17 +1545,6 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 </div>
               )}
 
-              {isFinalizadoCol && item.salio_con_pendientes && (
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-amber-400/50 bg-amber-500/20 text-amber-200 text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {formatPendientesPillLabel('salida', item.tareas_pendientes_count)}
-                    </span>
-                  </span>
-                </div>
-              )}
-
               <CardInterventionBadge
                 theme="dark"
                 accent={finalizadoBadgeAccent}
@@ -1841,7 +1811,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             {!isZoneMatrixCard && (item.llegada_at || item.inicio_at || item.salida_at) && (
               <div className="font-numeric tabular-nums text-[10px] font-medium text-zinc-300 flex flex-wrap gap-x-2.5 gap-y-0.5">
                 {item.llegada_at && <span>Llegada: {formatDateTimeShort(item.llegada_at)}</span>}
-                {item.inicio_at && <span>Inicio: {formatDateTimeShort(item.inicio_at)}</span>}
+                {item.inicio_at && <span>Desde: {formatDateTimeShort(item.inicio_at)}</span>}
                 {item.salida_at && <span>Salida: {formatDateTimeShort(item.salida_at)}</span>}
                 {salidaDurationMin !== null && (
                   <span className="text-emerald-400 font-semibold">

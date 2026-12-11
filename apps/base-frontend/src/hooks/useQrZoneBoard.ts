@@ -181,7 +181,7 @@ export function useQrZoneBoard(
   const terminados = useMemo<PlaneacionCard[]>(() => {
     if (!board || !zoneId) return [];
     return board.activos
-      .filter((c) => c.zone_id === zoneId && Boolean(c.salida_at))
+      .filter((c) => Boolean(c.salida_at))
       .sort((a, b) => {
         const tA = a.salida_at ? new Date(a.salida_at).getTime() : 0;
         const tB = b.salida_at ? new Date(b.salida_at).getTime() : 0;

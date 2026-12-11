@@ -420,7 +420,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   const isFinishedInMyZone = miZona?.estado_en_zona === 'TERMINADO';
   const hasPendientesEnZona = Boolean(
     isFinishedInMyZone &&
-      (miZona?.salio_con_pendientes || (miZona?.pendientes_en_zona_count ?? 0) > 0)
+      (miZona?.hold_pendiente_id ||
+        (miZona?.asignaciones_zona?.some((a) => a.estado !== 'TERMINADO') ?? false))
   );
   const siguienteDestino = miZona?.siguiente_destino ?? null;
   const deliveredDestinoName =
@@ -478,16 +479,6 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
             Terminado en {miZona?.box_name || zoneLabel}
           </p>
-          {hasPendientesEnZona && (
-            <div className="flex justify-center pt-0.5">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
-                CON PENDIENTES
-                {(miZona?.pendientes_en_zona_count ?? 0) > 0
-                  ? ` · ${miZona!.pendientes_en_zona_count}`
-                  : ''}
-              </span>
-            </div>
-          )}
           {isAlreadyDelivered ? (
             <p className="text-xs text-sky-900 dark:text-sky-200">
               Entregada a <strong>{deliveredDestinoName || 'siguiente zona'}</strong>
@@ -531,8 +522,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             </p>
           )}
           {miZona?.en_otra_zona && (
-            <p className="text-xs text-amber-800 dark:text-amber-200">
-              Nota: cerrará su estadía previa activa en {miZona.en_otra_zona}.
+            <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+              Bloqueado: la unidad continúa activa en {miZona.en_otra_zona}. Debe pasar a TERMINADO antes de tomarla.
             </p>
           )}
         </div>
@@ -703,7 +694,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             {hasPendientesEnZona && (
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || Boolean(miZona?.en_otra_zona)}
                 onClick={() => void onConfirmLlegada()}
                 className="w-full h-[52px] rounded-xl border border-amber-600/60 dark:border-amber-500/60 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 active:scale-[0.98] disabled:opacity-50 text-amber-950 dark:text-amber-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-transform"
               >
@@ -725,7 +716,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
         <div className="flex flex-col gap-3">
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || Boolean(miZona?.en_otra_zona)}
             onClick={() => void onConfirmLlegada()}
             className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
           >

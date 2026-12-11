@@ -22,14 +22,12 @@ const STEP_STYLE_BY_THEME: Record<
 > = {
   light: {
     TERMINADO: 'bg-emerald-700 text-white font-bold',
-    SALIDA_CON_PENDIENTES: 'bg-amber-600 text-white font-bold',
     INTERRUMPIDO: 'bg-[#DC2626] text-white font-bold',
     EN_CURSO: 'bg-blue-700 text-white font-semibold',
     PREASIGNADO: 'bg-zinc-700 text-white font-medium',
   },
   dark: {
     TERMINADO: 'bg-emerald-800 text-emerald-50 font-bold ring-1 ring-inset ring-emerald-400/30',
-    SALIDA_CON_PENDIENTES: 'bg-amber-700 text-amber-50 font-bold ring-1 ring-inset ring-amber-300/40',
     INTERRUMPIDO: 'bg-[#991B1B] text-red-50 font-bold ring-1 ring-inset ring-red-400/35',
     EN_CURSO: 'bg-blue-800 text-blue-50 font-semibold ring-1 ring-inset ring-blue-400/35',
     PREASIGNADO: 'bg-zinc-700 text-zinc-100 font-medium ring-1 ring-inset ring-white/15',
@@ -38,7 +36,6 @@ const STEP_STYLE_BY_THEME: Record<
 
 const STATUS_LABEL: Record<ProcesoTimelineStatus, string> = {
   TERMINADO: 'Terminado',
-  SALIDA_CON_PENDIENTES: 'Salió con pendientes',
   INTERRUMPIDO: 'Interrumpido',
   EN_CURSO: 'En curso',
   PREASIGNADO: 'Preasignado',
@@ -56,13 +53,7 @@ function buildStepMeta(step: CircuitoTimelineStep, isStepDraggable: boolean) {
           .join(' · ')
       : '';
 
-  const baseZoneLabel = step.zone_name || 'Zona';
-  const rawZoneLabel =
-    step.encargado_nombre && baseZoneLabel.trim().toUpperCase() === 'TALLER'
-      ? `${baseZoneLabel} · ${step.encargado_nombre}`
-      : baseZoneLabel;
-  const zoneLabel =
-    step.status === 'SALIDA_CON_PENDIENTES' ? `${rawZoneLabel} · Parcial` : rawZoneLabel;
+  const zoneLabel = step.zone_name || 'Zona';
   const stepTitle = isStepDraggable
     ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (Arrastrar o ←/→ para reordenar)`
     : interruptedDetails

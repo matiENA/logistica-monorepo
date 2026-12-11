@@ -5,7 +5,6 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { splitHourAndDate } from '../common/CardTimestamp';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
-  formatPendientesPillLabel,
   resolveCardResponsable,
   resolveCardTimestampMeta,
   resolveFinalizadoBadgeAccent,
@@ -67,7 +66,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
           isReservado: false,
           isTrabajando: false,
           isFinalizado: true,
-          salioConPendientes: Boolean(card.salio_con_pendientes),
           salidaAt: card.salida_at,
         });
         const responsableLabel = resolveCardResponsable({
@@ -77,7 +75,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
         });
         const badgeAccent = resolveFinalizadoBadgeAccent({
           isEntregado,
-          salioConPendientes: Boolean(card.salio_con_pendientes),
         });
 
         return (
@@ -99,12 +96,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                   <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                   <span>{card.box_name || 'Terminado'}</span>
                 </span>
-
-                {card.salio_con_pendientes && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
-                    {formatPendientesPillLabel('salida', card.tareas_pendientes_count)}
-                  </span>
-                )}
 
                 {isEntregado && nextDestName ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">

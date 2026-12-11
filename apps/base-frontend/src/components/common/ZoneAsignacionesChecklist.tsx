@@ -17,17 +17,18 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
   asignaciones,
   currentUserId = null,
   interactive = false,
-  isZoneActive = false,
+  isZoneActive: _isZoneActive = false,
   busyProcesoId = null,
   theme = 'dark',
   compact = false,
   onCompleteOwn,
 }) => {
-  if (!asignaciones || asignaciones.length <= 1) return null;
+  const validAsignaciones = (asignaciones || []).filter((a) => Boolean(a.encargado_id));
+  if (validAsignaciones.length === 0) return null;
 
-  const openItems = asignaciones.filter((a) => a.estado !== 'TERMINADO');
+  const openItems = validAsignaciones.filter((a) => a.estado !== 'TERMINADO');
   const openCount = openItems.length;
-  const doneCount = asignaciones.length - openCount;
+  const doneCount = validAsignaciones.length - openCount;
 
   const containerCls =
     theme === 'light'
@@ -73,27 +74,25 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
         >
           {openCount === 0
             ? theme === 'light'
-              ? <span className="text-emerald-700">{doneCount}/{asignaciones.length}</span>
+              ? <span className="text-emerald-700">{doneCount}/{validAsignaciones.length}</span>
               : theme === 'auto'
-              ? <span className="text-emerald-700 dark:text-emerald-300">{doneCount}/{asignaciones.length}</span>
-              : <span className="text-emerald-300">{doneCount}/{asignaciones.length}</span>
+              ? <span className="text-emerald-700 dark:text-emerald-300">{doneCount}/{validAsignaciones.length}</span>
+              : <span className="text-emerald-300">{doneCount}/{validAsignaciones.length}</span>
             : theme === 'light'
-            ? <span className="text-slate-700">{doneCount}/{asignaciones.length}</span>
+            ? <span className="text-slate-700">{doneCount}/{validAsignaciones.length}</span>
             : theme === 'auto'
-            ? <span className="text-slate-700 dark:text-slate-200">{doneCount}/{asignaciones.length}</span>
-            : <span className="text-zinc-300">{doneCount}/{asignaciones.length}</span>}
+            ? <span className="text-slate-700 dark:text-slate-200">{doneCount}/{validAsignaciones.length}</span>
+            : <span className="text-zinc-300">{doneCount}/{validAsignaciones.length}</span>}
         </span>
       </div>
 
       <ul className={compact ? 'space-y-1' : 'space-y-1.5'}>
-        {asignaciones.map((item) => {
-          const isDone = item.estado === 'TERMINADO';
+        {validAsignaciones.map((item) => {
+          const isDone = item.estado === 'TERMINADO' || Boolean(item.termino_at);
+          const itemId = item.intervencion_id || item.proceso_id;
           const isOwn = Boolean(currentUserId && item.encargado_id === currentUserId);
-          const isBusy = busyProcesoId === item.proceso_id;
-          const isLastOpen = !isDone && openCount === 1;
-          const canCheckOwn = Boolean(
-            interactive && isZoneActive && isOwn && !isDone && openCount > 1 && onCompleteOwn
-          );
+          const isBusy = busyProcesoId === itemId;
+          const canCheckOwn = Boolean(interactive && isOwn && !isDone && onCompleteOwn);
 
           const rowBg = isDone
             ? theme === 'light'
@@ -115,7 +114,7 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
 
           return (
             <li
-              key={item.proceso_id}
+              key={itemId}
               className={`flex items-center justify-between gap-2 text-[11px] leading-tight ${rowBg}`}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -127,30 +126,20 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                       isDone
                         ? `${item.encargado_nombre || 'Encargado'} terminado`
                         : canCheckOwn
-                        ? `Marcar tarea de ${item.encargado_nombre || 'Encargado'} como terminada`
-                        : isLastOpen && isOwn
-                        ? 'Último pendiente: mover a Terminado'
-                        : `Asignación de ${item.encargado_nombre || 'Encargado'}`
+                        ? `Marcar intervención de ${item.encargado_nombre || 'Encargado'} como terminada`
+                        : `Intervención de ${item.encargado_nombre || 'Encargado'}`
                     }
                     title={
                       isDone
-                        ? 'Tarea terminada'
+                        ? 'Intervención terminada'
                         : canCheckOwn
-                        ? item.es_titular_box
-                          ? 'Marcar terminado y delegar box al siguiente encargado'
-                          : 'Marcar mi tarea como terminada'
-                        : isLastOpen && isOwn
-                        ? 'Sos el último pendiente: arrastrá o deslizá a Terminado'
-                        : !isZoneActive
-                        ? 'Ingresá la unidad a la zona/box para tildar'
-                        : isOwn
-                        ? 'Pendiente'
+                        ? 'Marcar mi intervención como terminada'
                         : 'Solo el encargado asignado puede tildar'
                     }
                     onClick={(e) => {
                       e.stopPropagation();
                       if (canCheckOwn && onCompleteOwn) {
-                        onCompleteOwn(item.proceso_id);
+                        onCompleteOwn(itemId);
                       }
                     }}
                     className={`shrink-0 flex items-center justify-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${

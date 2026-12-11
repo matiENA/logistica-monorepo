@@ -41,9 +41,8 @@ export interface QrResolveZoneState {
   entregado_destino_zone_id?: string | null;
   entregado_destino_zone_name?: string | null;
   siguiente_destino?: SiguienteDestinoStep | null;
-  salio_con_pendientes?: boolean;
-  pendientes_en_zona_count?: number;
   hold_pendiente_id?: string | null;
+  asignaciones_zona?: import('../types/planeacion').ZoneAsignacionItem[];
 }
 
 export interface QrEntregaEntrante {
@@ -122,8 +121,6 @@ export interface QrSalidaZonaResult {
   zone_id: string;
   zone_name: string;
   salida_at: string;
-  salio_con_pendientes?: boolean;
-  tareas_pendientes_count?: number;
 }
 
 export class QrApiError extends Error {
@@ -649,8 +646,8 @@ export async function actualizarProcesoQr(
     boxId?: string;
     estado?: EstadoBox | null;
     usuariosIds?: string[];
-    action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO' | 'REABRIR';
-    targetEstado?: 'LLEGADA' | 'INICIO';
+    action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO' | 'MOVER_A_PENDIENTE_TALLER' | 'REABRIR';
+    targetEstado?: 'LLEGADA' | 'INICIO' | 'PENDIENTE';
   }
 ): Promise<void> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}`, {

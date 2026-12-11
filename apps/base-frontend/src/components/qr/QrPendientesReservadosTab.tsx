@@ -7,7 +7,6 @@ import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
-  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardTimestampMeta,
   resolveLocationMeta,
@@ -174,8 +173,8 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       />
                     )}
 
-                  {/* Encargado asignado o checklist mergeada de zona */}
-                  {card.asignaciones_zona && card.asignaciones_zona.length > 1 ? (
+                  {/* Checklist unificado de intervenciones de la zona (>= 1 encargado) */}
+                  {card.asignaciones_zona && card.asignaciones_zona.length > 0 ? (
                     <ZoneAsignacionesChecklist
                       asignaciones={card.asignaciones_zona}
                       currentUserId={currentUserId}
@@ -359,19 +358,12 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                           {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
                         </span>
                       </span>
-                    ) : hold.es_reingreso_pendientes ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
-                        {formatPendientesPillLabel(
-                          'faltantes',
-                          hold.tareas_pendientes_count || hold.asignaciones_zona?.length
-                        )}
-                      </span>
                     ) : (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
                         Preasignado
                       </span>
                     )}
-                    {!(hold.asignaciones_zona && hold.asignaciones_zona.length > 1) &&
+                    {!(hold.asignaciones_zona && hold.asignaciones_zona.length > 0) &&
                       hold.encargado_nombre && (
                         <CardEncargadoBadge
                           name={hold.encargado_nombre}
@@ -385,14 +377,16 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       )}
                   </div>
 
-                  {hold.asignaciones_zona && hold.asignaciones_zona.length > 1 && (
+                  {hold.asignaciones_zona && hold.asignaciones_zona.length > 0 && (
                     <ZoneAsignacionesChecklist
                       asignaciones={hold.asignaciones_zona}
                       currentUserId={currentUserId}
-                      interactive={false}
+                      interactive={Boolean(onCompleteAsignacion)}
                       isZoneActive={false}
+                      busyProcesoId={busyAsignacionProcesoId}
                       theme="auto"
                       compact
+                      onCompleteOwn={onCompleteAsignacion}
                     />
                   )}
 

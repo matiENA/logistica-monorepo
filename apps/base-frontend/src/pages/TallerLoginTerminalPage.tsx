@@ -169,10 +169,12 @@ function playNotificationTone() {
   }
 }
 
-function canDropTarget(source: DragPayload, target: DropTarget): boolean {
-  if (source.sourceCol === 'HOLD' && target.col === 'SALIDA') return false;
-  if (source.sourceCol === 'SALIDA' && target.col === 'HOLD') return false;
-  if (source.sourceCol === 'INICIO' && target.col === 'HOLD') return false;
+function canDropTarget(source: DragPayload, target: DropTarget, isEncargado = false): boolean {
+  if (!isEncargado) {
+    if (source.sourceCol === 'HOLD' && target.col === 'SALIDA') return false;
+    if (source.sourceCol === 'SALIDA' && target.col === 'HOLD') return false;
+    if (source.sourceCol === 'INICIO' && target.col === 'HOLD') return false;
+  }
   if (source.sourceCol === 'INICIO' && target.col === 'INICIO') {
     if (!target.estado) return false;
     const srcEstado: EstadoBox = source.sourceEstado === 'afuera' ? 'afuera' : 'adentro';
@@ -543,7 +545,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
     const filteredActivos = activosRaw.filter((c) => {
       if (!user) return false;
-      if (user.zone_id && c.zone_id !== user.zone_id) return false;
+      if (user.zone_id && c.zone_id !== user.zone_id && !c.salida_at) return false;
       return true;
     });
 
@@ -598,8 +600,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         entregado_at: h.entregado_at ?? null,
         entregado_por_nombre: h.entregado_por_nombre ?? null,
         entregado_desde_zone_name: h.entregado_desde_zone_name ?? null,
-        es_reingreso_pendientes: Boolean(h.es_reingreso_pendientes),
-        tareas_pendientes_count: h.tareas_pendientes_count ?? 0,
         asignaciones_zona: h.asignaciones_zona,
       });
     }
@@ -641,8 +641,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         llegada_at: c.llegada_at,
         inicio_at: c.inicio_at,
         salida_at: c.salida_at,
-        salio_con_pendientes: Boolean(c.salio_con_pendientes),
-        tareas_pendientes_count: c.tareas_pendientes_count ?? 0,
         usuarios_ids: c.usuarios_ids || [],
         usuarios_nombres: c.usuarios_nombres,
         encargado_id: c.encargado_id ?? null,
@@ -777,10 +775,19 @@ export const TallerLoginTerminalPage: React.FC = () => {
       boxId: targetOptions?.boxId,
       estado: targetOptions?.estado,
     };
-    if (!user || !canDropTarget(sourcePayload, dropTarget) || busyIds[item.id]) return;
+    if (!user || !canDropTarget(sourcePayload, dropTarget, isEncargado) || busyIds[item.id]) return;
 
     const prevBoard = board;
     const nowIso = new Date().toISOString();
+    if (item.col === 'HOLD' && item.en_proceso_activo && (targetCol === 'LLEGADA' || targetCol === 'INICIO')) {
+      toast.error(
+        `Bloqueado: la unidad continúa activa en ${item.ubicacion_actual_zone || 'otra zona'} y debe pasar a TERMINADO antes de tomarla.`
+      );
+      return;
+    }
+
+    const itemZoneBoxId = item.zone_id === user.zone_id ? item.box_id : null;
+    const itemZoneBoxName = item.zone_id === user.zone_id ? item.box_name : null;
     const operarioAutoBoxId =
       !isEncargado && user.box_id && item.col !== 'INICIO' ? user.box_id : null;
     const explicitBoxId =
@@ -790,15 +797,15 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const targetBoxId =
       explicitBoxId ||
       (isEncargado
-        ? item.box_id || user.box_id || sectorBoxes[0]?.id || null
-        : user.box_id || item.box_id || sectorBoxes[0]?.id || null);
+        ? itemZoneBoxId || user.box_id || sectorBoxes[0]?.id || null
+        : user.box_id || itemZoneBoxId || sectorBoxes[0]?.id || null);
     const targetBoxObj = targetBoxId
       ? sectorBoxes.find((b) => b.id === targetBoxId) || null
       : null;
     const targetBoxOperarios = targetBoxObj?.operarios || [];
     const targetBoxName =
       targetBoxObj?.box_name ||
-      item.box_name ||
+      itemZoneBoxName ||
       user.box_name ||
       'Box';
     const targetEstado: EstadoBox | undefined =
@@ -1169,8 +1176,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         return;
       }
 
-      // 4. LLEGADA -> HOLD (Revertir in-place preservando todas las notas)
-      if (item.col === 'LLEGADA' && targetCol === 'HOLD') {
+      // 4. LLEGADA / INICIO / SALIDA -> HOLD (j2: vista_pendiente_taller sin alterar tz; cierra box si venía de INICIO)
+      if ((item.col === 'LLEGADA' || item.col === 'INICIO' || item.col === 'SALIDA') && targetCol === 'HOLD') {
         const tempHoldId = item.id;
         const restoredHold: PlaneacionHold = {
           hold_id: tempHoldId,
@@ -1186,31 +1193,28 @@ export const TallerLoginTerminalPage: React.FC = () => {
           modalidad_tracking: 'EQUIPO_ACOPLADO',
           zone_id: user.zone_id || item.zone_id || '',
           zone_name: user.zone_name || item.zone_name || 'Zona',
-          box_id: targetBoxId,
-          box_name: user.box_name || item.box_name || '',
+          box_id: null,
+          box_name: '',
           estado: null,
           orden: 1.0,
           usuarios_ids: [],
-          usuarios_nombres: item.usuarios_nombres || [],
+          usuarios_nombres: [],
           nota_planificacion: null,
           notes: item.notes || [],
           proceso_origen_id: item.id,
-          created_at: item.created_at || nowIso,
+          created_at: item.llegada_at || item.created_at || nowIso,
           updated_at: nowIso,
           salida_previa_at: item.salida_previa_at ?? null,
           salida_origen_zone: item.salida_origen_zone ?? null,
           salida_origen_box: item.salida_origen_box ?? null,
           ubicacion_actual_zone: item.salida_origen_zone ?? null,
           ubicacion_actual_box: item.salida_origen_box ?? null,
-          ubicacion_actual_at: item.salida_previa_at ?? null,
-          ubicacion_actual_estado: item.salida_previa_at ? 'FINALIZADO' : null,
+          ubicacion_actual_at: item.llegada_at ?? item.salida_previa_at ?? null,
+          ubicacion_actual_estado: 'RESERVADO',
           en_proceso_activo: false,
-          liberado_circuito: Boolean(
-            item.salida_previa_at &&
-              (item.created_at || nowIso) &&
-              new Date(item.salida_previa_at).getTime() >=
-                new Date(item.created_at || nowIso).getTime()
-          ),
+          liberado_circuito: Boolean(item.salida_previa_at),
+          vista_pendiente_taller: true,
+          asignaciones_zona: item.asignaciones_zona,
         };
 
         setBoard((prev) => {
@@ -1223,36 +1227,23 @@ export const TallerLoginTerminalPage: React.FC = () => {
         });
 
         try {
-          const res = await actualizarProceso(item.id, { action: 'REVERTIR_A_HOLD' });
-          const realHoldId = res?.proceso?.revertedToHold?.id
-            ? String(res.proceso.revertedToHold.id)
-            : null;
-          if (realHoldId) {
-            setBoard((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                holds: (prev.holds || []).map((h) =>
-                  h.hold_id === tempHoldId ? { ...h, hold_id: realHoldId } : h
-                ),
-              };
-            });
-          }
+          await actualizarProceso(item.id, { action: 'MOVER_A_PENDIENTE_TALLER' });
+          await refreshBoard();
         } catch (err) {
-          console.error('Error revirtiendo a hold:', err);
+          console.error('Error moviendo a Pendiente:', err);
+          toast.error(err instanceof Error ? err.message : 'No se pudo mover a Pendiente');
           setBoard(prevBoard);
         }
         return;
       }
 
-      // 5. LLEGADA / INICIO -> SALIDA
-      // Regla: permanece en TERMINADO con su siguiente destino visible hasta que otra zona confirme recibido.
-      if ((item.col === 'LLEGADA' || item.col === 'INICIO') && targetCol === 'SALIDA') {
+      // 5. HOLD / LLEGADA / INICIO -> SALIDA (fin de intervención física en zona; si quedan checkboxes sin tildar agenda 1 PREASIGNADO gris al final)
+      if ((item.col === 'HOLD' || item.col === 'LLEGADA' || item.col === 'INICIO') && targetCol === 'SALIDA') {
         setBoard((prev) => {
           if (!prev) return prev;
           const nextStepFromTimeline = item.circuito_id
             ? (prev.circuitos_timelines?.[item.circuito_id] || []).find(
-                (s) => s.status === 'PREASIGNADO'
+                (s) => s.status === 'PREASIGNADO' && s.zone_id !== item.zone_id
               ) || null
             : null;
           const nextDestino = nextStepFromTimeline
@@ -1265,28 +1256,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
             : null;
           return {
             ...prev,
-            holds: (prev.holds || []).map((h) => {
-              const matchesHold =
-                (item.circuito_id && h.circuito_id === item.circuito_id) ||
-                (item.unidad_id && h.unidad_id === item.unidad_id) ||
-                (item.tractor_id && h.tractor_id === item.tractor_id) ||
-                (item.semi_id && h.semi_id === item.semi_id);
-              if (!matchesHold) return h;
-              const wasActive = Boolean(h.en_proceso_activo);
-              return {
-                ...h,
-                en_proceso_activo: false,
-                salida_previa_at: nowIso,
-                ubicacion_actual_at: nowIso,
-                ubicacion_actual_estado: 'FINALIZADO',
-                liberado_circuito:
-                  wasActive ||
-                  Boolean(
-                    h.created_at &&
-                      new Date(nowIso).getTime() >= new Date(h.created_at).getTime()
-                  ),
-              };
-            }),
+            holds: (prev.holds || []).filter((h) => h.hold_id !== item.id),
             activos: (prev.activos || []).map((a) =>
               a.proceso_id === item.id
                 ? {
@@ -1301,16 +1271,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
           };
         });
 
-        const pendingOpenCount =
-          item.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
         try {
           await actualizarProceso(item.id, { action: 'FINALIZAR' });
-          if (pendingOpenCount > 1) {
-            toast.info(
-              `Salió con ${pendingOpenCount} tareas pendientes · Faltantes devueltos a Pendientes`
-            );
-            await refreshBoard();
-          }
+          await refreshBoard();
         } catch (err) {
           console.error('Error finalizando salida:', err);
           toast.error(err instanceof Error ? err.message : 'Error finalizando proceso');
@@ -1333,18 +1296,20 @@ export const TallerLoginTerminalPage: React.FC = () => {
             entregado_destino_zone_id: null,
             entregado_destino_zone_name: null,
             pendiente_handoff: false,
+            zone_id: user.zone_id || sourceCard.zone_id,
+            zone_name: user.zone_name || sourceCard.zone_name,
             inicio_at: targetCol === 'INICIO' ? sourceCard.inicio_at || nowIso : null,
             estado_proceso: targetCol === 'INICIO' ? 'EN_PROCESO' : 'EN_ESPERA',
             estado: targetCol === 'INICIO' ? targetEstado ?? 'adentro' : null,
-            box_id: targetBoxId || sourceCard.box_id,
-            box_name: targetBoxName || sourceCard.box_name,
+            box_id: targetCol === 'INICIO' ? targetBoxId || '' : '',
+            box_name: targetCol === 'INICIO' ? targetBoxName : '',
             ...(autoUsersOnReopenInBox
               ? {
                   usuarios_ids: targetBoxOperarios.map((o) => o.id),
                   usuarios_nombres: targetBoxOperarios.map((o) => o.nombre_usuario),
-                  encargado_id: user.id,
-                  encargado_nombre: user.nombre_usuario,
-                  encargado_at: nowIso,
+                  encargado_id: null,
+                  encargado_nombre: null,
+                  encargado_at: null,
                 }
               : {}),
           };
@@ -1404,7 +1369,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
   const handleTargetDragOver = (e: React.DragEvent<HTMLElement>, target: DropTarget) => {
     if (Array.from(e.dataTransfer.types || []).includes(CARD_OPERARIO_DRAG_MIME)) return;
-    if (!dragging || !canDropTarget(dragging, target)) return;
+    if (!dragging || !canDropTarget(dragging, target, isEncargado)) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
@@ -1450,6 +1415,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
         estadoAplicar: 'TERMINADO',
         rowEffectNote: 'Registra el cierre (TERMINADO) de la etapa actual.',
       };
+    }
+
+    if (item.col === 'HOLD' && item.en_proceso_activo && (target.col === 'LLEGADA' || target.col === 'INICIO')) {
+      toast.error(
+        `Bloqueado: la unidad continúa activa en ${item.ubicacion_actual_zone || 'otra zona'} y debe pasar a TERMINADO antes de tomarla.`
+      );
+      return null;
     }
 
     if (item.col === 'HOLD' && target.col === 'LLEGADA') {
@@ -1501,14 +1473,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
     if (target.col === 'INICIO') {
       const nextEstado: EstadoBox = target.estado ?? 'adentro';
       const nextEstadoLabel = nextEstado === 'afuera' ? 'AFUERA' : 'ADENTRO';
+      const itemZoneBoxId = item.zone_id === user.zone_id ? item.box_id : null;
+      const itemZoneBoxName = item.zone_id === user.zone_id ? item.box_name : null;
       const operarioAutoBoxId =
         !isEncargado && user.box_id && item.col !== 'INICIO' ? user.box_id : null;
       const explicitBoxId = operarioAutoBoxId || target.boxId || null;
       const resolvedBoxId =
         explicitBoxId ||
         (isEncargado
-          ? item.box_id || user.box_id || sectorBoxes[0]?.id || null
-          : user.box_id || item.box_id || sectorBoxes[0]?.id || null);
+          ? itemZoneBoxId || user.box_id || sectorBoxes[0]?.id || null
+          : user.box_id || itemZoneBoxId || sectorBoxes[0]?.id || null);
 
       if (item.col === 'HOLD' && !resolvedBoxId) {
         toast.error('Asigná un box antes de ingresar la unidad desde Pendiente.');
@@ -1520,7 +1494,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         : null;
       const targetBoxOperarios = targetBoxObj?.operarios || [];
       const resolvedTargetBoxName =
-        targetBoxObj?.box_name || item.box_name || user.box_name || 'Box';
+        targetBoxObj?.box_name || itemZoneBoxName || user.box_name || 'Box';
 
       if (item.col === 'INICIO') {
         const boxChanged = Boolean(resolvedBoxId && resolvedBoxId !== item.box_id);
@@ -1652,27 +1626,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
     }
     setDragging(null);
 
-    if (!payload || !canDropTarget(payload, target)) return;
+    if (!payload || !canDropTarget(payload, target, isEncargado)) return;
 
     const sourceList = columnsData[payload.sourceCol];
     const item = sourceList.find((x) => x.id === payload.id);
     if (!item) return;
-
-    if (item.encargado_id && user) {
-      const isTallerZone = (user.zone_name || '').trim().toUpperCase() === 'TALLER';
-      if (isEncargado && item.encargado_id !== user.id) {
-        toast.error(
-          `Esta parada está preasignada a ${item.encargado_nombre || 'otro encargado'}; solo ese encargado puede confirmar este movimiento.`
-        );
-        return;
-      }
-      if (isTallerZone && !isEncargado) {
-        toast.error(
-          `En Taller, esta parada está preasignada a ${item.encargado_nombre || 'un encargado'}; requiere confirmación de ese encargado.`
-        );
-        return;
-      }
-    }
 
     const requiresConfirm =
       target.col === 'SALIDA' ||
@@ -2092,7 +2050,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
             hoveredCol === sideCol ||
             (dragOverTarget?.col === sideCol &&
               dragging !== null &&
-              canDropTarget(dragging, { col: sideCol })) ||
+              canDropTarget(dragging, { col: sideCol }, isEncargado)) ||
             dragging?.sourceCol === sideCol ||
             Object.keys(deployedCardIds[sideCol]).length > 0;
 
@@ -2140,7 +2098,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       isDragging={dragging !== null}
                       dragOverTarget={dragOverTarget}
                       canDropOnTarget={(target: ZoneDropTarget) => {
-                        if (dragging === null || !canDropTarget(dragging, target)) return false;
+                        if (dragging === null || !canDropTarget(dragging, target, isEncargado)) return false;
                         if (target.col === 'INICIO' && target.boxId && target.estado) {
                           const targetBox = sectorBoxes.find((b) => b.id === target.boxId);
                           if (targetBox) {
@@ -2178,7 +2136,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 const isOver =
                   dragOverTarget?.col === col.id &&
                   dragging !== null &&
-                  canDropTarget(dragging, colTarget);
+                  canDropTarget(dragging, colTarget, isEncargado);
                 const isColExpanded = sideCol === 'LLEGADA' ? isReservadoExpanded : isTerminadoExpanded;
 
                 const sideSubtitle =
@@ -2310,7 +2268,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           const isOverHold =
             dragOverTarget?.col === 'HOLD' &&
             dragging !== null &&
-            canDropTarget(dragging, holdTarget);
+            canDropTarget(dragging, holdTarget, isEncargado);
           const hasDeployedHold = Object.keys(deployedCardIds.HOLD).length > 0;
           const isHoldExpanded =
             isHoldHovered ||

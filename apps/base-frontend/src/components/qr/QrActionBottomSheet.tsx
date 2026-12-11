@@ -41,7 +41,6 @@ import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
-  formatPendientesPillLabel,
   isCardEncargadoConfirmed,
   resolveCardResponsable,
   resolveCardTimestampMeta,
@@ -515,16 +514,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <p className="text-xs text-slate-600 dark:text-slate-300">
               Se registrará la salida del proceso en tu zona.
             </p>
-            {(() => {
-              const openCount =
-                card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
-              if (openCount <= 1) return null;
-              return (
-                <p className="mt-2 rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-                  Quedan {openCount} tareas pendientes: saldrá con pendientes y los faltantes volverán a Pendientes.
-                </p>
-              );
-            })()}
           </div>
 
           <div className="flex flex-wrap items-end justify-center gap-2.5">
@@ -578,6 +567,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   // MODO 0c: Acciones desde Tab Terminados (QR Traspaso Mobile x Mobile + Confirmar Entrega + Reabrir + Notas C2)
   if (sheet.kind === 'unit_terminado') {
     const { card } = sheet;
+    const isFromMyZone = card.zone_id === user.zone_id;
     const notesCount = card.notes_count ?? card.notes?.length ?? 0;
     const siguienteDestino = card.siguiente_destino ?? null;
     const nextDestName =
@@ -635,11 +625,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
                 Terminado · {card.box_name || 'Zona'}
               </span>
-              {card.salio_con_pendientes && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full border border-amber-700/40 bg-amber-100 text-[#78350F] dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200">
-                  {formatPendientesPillLabel('salida', card.tareas_pendientes_count)}
-                </span>
-              )}
               {nextDestName && (
                 <span
                   className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
@@ -880,7 +865,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              {!isEntregado && siguienteDestino && (
+              {isFromMyZone && !isEntregado && siguienteDestino && (
                 <button
                   type="button"
                   onClick={() =>
@@ -897,24 +882,26 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setShowDeliveryZonePicker(true)}
-                className={`w-full h-[52px] rounded-xl border font-semibold text-base inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
-                  !isEntregado && !siguienteDestino
-                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white'
-                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
-                }`}
-              >
-                <Send className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>
-                  {isEntregado
-                    ? 'Reasignar entrega a otra zona...'
-                    : siguienteDestino
-                    ? 'Entregar a otra zona...'
-                    : 'Confirmar entrega a zona...'}
-                </span>
-              </button>
+              {isFromMyZone && (
+                <button
+                  type="button"
+                  onClick={() => setShowDeliveryZonePicker(true)}
+                  className={`w-full h-[52px] rounded-xl border font-semibold text-base inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                    !isEntregado && !siguienteDestino
+                      ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white'
+                      : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+                  }`}
+                >
+                  <Send className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {isEntregado
+                      ? 'Reasignar entrega a otra zona...'
+                      : siguienteDestino
+                      ? 'Entregar a otra zona...'
+                      : 'Confirmar entrega a zona...'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -922,9 +909,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className={`w-full h-12 rounded-xl border font-medium text-base ${
+                  !isFromMyZone
+                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white font-semibold'
+                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+                }`}
               >
-                Reabrir en Box
+                {isFromMyZone ? 'Reabrir en Box' : 'Ingresar en Box'}
               </button>
               <button
                 type="button"
@@ -932,7 +923,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base inline-flex items-center justify-center gap-2"
               >
                 <RotateCcw className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
-                <span>Reabrir en En Zona</span>
+                <span>{isFromMyZone ? 'Reabrir en En Zona' : 'Ingresar en En Zona'}</span>
               </button>
               <button
                 type="button"
@@ -1102,13 +1093,14 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   {pendientes.map((hold) => {
                     const key = `hold:${hold.hold_id}`;
                     const active = selectedUnitKey === key;
+                    const lockedOtherZone = Boolean(hold.en_proceso_activo);
                     const holdTz = resolveCardTimestampMeta({
                       isHold: true,
                       isReservado: false,
                       isTrabajando: false,
                       isFinalizado: false,
                       isInterrumpido: Boolean(hold.ubicacion_interrumpida),
-                      enProcesoActivo: Boolean(hold.en_proceso_activo),
+                      enProcesoActivo: lockedOtherZone,
                       liberadoCircuito: !hold.en_proceso_activo && Boolean(hold.liberado_circuito),
                       salidaPreviaAt: hold.salida_previa_at,
                       ubicacionActualAt: hold.ubicacion_actual_at,
@@ -1119,8 +1111,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       <button
                         key={key}
                         type="button"
+                        disabled={lockedOtherZone}
                         onClick={() => setSelectedUnitKey(key)}
-                        className={`w-full rounded-xl border p-2.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                        className={`w-full rounded-xl border p-2.5 flex items-center justify-between gap-2 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                           active
                             ? 'border-slate-900 bg-slate-100 dark:border-emerald-400 dark:bg-emerald-950/30'
                             : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -1554,20 +1547,27 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
+              {Boolean(hold.en_proceso_activo) && (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2.5 text-xs font-medium text-amber-950 dark:text-amber-100">
+                  Bloqueada en {hold.ubicacion_actual_zone || 'otra zona'}: la unidad debe pasar a TERMINADO antes de poder recibirla.
+                </div>
+              )}
               <button
                 type="button"
+                disabled={Boolean(hold.en_proceso_activo)}
                 onClick={() => setConfirmAction({ type: 'pasar_reservado' })}
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 text-white font-semibold text-base"
+                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-base"
               >
                 Confirmar recepción
               </button>
               <button
                 type="button"
+                disabled={Boolean(hold.en_proceso_activo)}
                 onClick={() => {
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold text-base"
+                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-slate-900 dark:text-slate-100 font-semibold text-base"
               >
                 Ingresar directo a Box
               </button>
@@ -1766,12 +1766,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {confirmAction.type === 'finalizar' &&
                 `¿Confirmás Finalizar / Salida de Zona para ${card.tractor_plate || card.semi_plate}?`}
             </p>
-            {confirmAction.type === 'finalizar' &&
-              (card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0) > 1 && (
-                <p className="rounded-lg border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-200 text-center">
-                  Quedan {card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length} tareas pendientes: saldrá con pendientes y los faltantes volverán a Pendientes.
-                </p>
-              )}
 
             <div className="flex flex-col gap-2.5">
               <button
@@ -1913,7 +1907,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
             {renderNotesDrawer()}
 
-            {card.asignaciones_zona && card.asignaciones_zona.length > 1 && (
+            {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
               <ZoneAsignacionesChecklist
                 asignaciones={card.asignaciones_zona}
                 currentUserId={user.id}
@@ -1921,23 +1915,17 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 isZoneActive
                 busyProcesoId={busyAsignacionId}
                 theme="auto"
-                onCompleteOwn={async (procesoId) => {
+                onCompleteOwn={async (intervencionId) => {
                   if (busyAsignacionId) return;
-                  setBusyAsignacionId(procesoId);
+                  setBusyAsignacionId(intervencionId);
                   try {
-                    const res = await completarAsignacionProcesoQr(procesoId);
-                    if (res.delegatedTo?.encargado_nombre) {
-                      toast.success(
-                        `Tarea finalizada · Box delegado a ${res.delegatedTo.encargado_nombre}`
-                      );
-                    } else {
-                      toast.success('Tu tarea en la zona fue marcada como terminada.');
-                    }
+                    await completarAsignacionProcesoQr(intervencionId);
+                    toast.success('Tu intervención en la zona fue marcada como terminada.');
                     await onMutationSuccess();
                     onClose();
                   } catch (err) {
                     toast.error(
-                      err instanceof Error ? err.message : 'No se pudo completar tu asignación.'
+                      err instanceof Error ? err.message : 'No se pudo completar tu intervención.'
                     );
                   } finally {
                     setBusyAsignacionId(null);
@@ -1946,21 +1934,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               />
             )}
 
-            {(() => {
-              const openCount =
-                card.asignaciones_zona?.filter((a) => a.estado !== 'TERMINADO').length ?? 0;
-              return (
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction({ type: 'finalizar' })}
-                  className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
-                >
-                  {openCount > 1
-                    ? `Salir con pendientes (${openCount})`
-                    : 'Finalizar / Salida de Zona'}
-                </button>
-              );
-            })()}
+            <button
+              type="button"
+              onClick={() => setConfirmAction({ type: 'finalizar' })}
+              className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
+            >
+              Finalizar / Salida de Zona
+            </button>
           </div>
         )}
       </div>
