@@ -9,6 +9,7 @@
 
 const express = require('express');
 const db = require('../utils/db');
+const reactivityHub = require('../utils/reactivityHub');
 const { 
     fetchRango, 
     ID_SHEET_KILOMETROS,
@@ -521,6 +522,7 @@ async function sincronizarKmDesdeSheets(cacheDatosGlobales = null, io = null, io
             `, [JSON.stringify(chunk)]);
         }
         console.log(`✅ [Partición 7] Upsert completado en Supabase: ${itemsParaUpsert.length} buckets actualizados (${omitidosCount} omitidos idénticos) en ${Date.now() - t0}ms.`);
+        reactivityHub.emitInvalidation({ scope: 'km' });
     } else {
         console.log(`✅ [Partición 7] Sin cambios pendientes. Todos los ${omitidosCount} buckets idénticos (Diffing O(1) Zero Egress).`);
     }

@@ -1,11 +1,13 @@
+import { getArgentinaDateParts } from './dateCycleUtils.js';
+
 const MESES_ABREV = [
   'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
   'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
 ];
 
-export function getCurrentMesTab() {
-  const now = new Date();
-  return `${MESES_ABREV[now.getMonth()]}-${String(now.getFullYear()).slice(-2)}`;
+export function getCurrentMesTab(refDate = new Date()) {
+  const { year, monthIndex } = getArgentinaDateParts(refDate);
+  return `${MESES_ABREV[monthIndex]}-${String(year).slice(-2)}`;
 }
 
 export function parseMesTab(tabKey) {

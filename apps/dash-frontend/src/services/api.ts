@@ -24,6 +24,7 @@ function getAuthHeaders(): Record<string, string> {
       const sesion: SesionUsuario = JSON.parse(raw);
       if (sesion.rol) headers['x-user-role'] = sesion.rol;
       if (sesion.id) headers['x-user-id'] = sesion.id;
+      if (sesion.token) headers['Authorization'] = `Bearer ${sesion.token}`;
     }
   } catch {}
   return headers;
@@ -297,7 +298,8 @@ export const api = {
     return {
       id: data.id,
       usuario: (data.usuario || '').toUpperCase(),
-      rol: data.rol || 'operador'
+      rol: data.rol || 'operador',
+      token: data.token || undefined,
     };
   }
 };

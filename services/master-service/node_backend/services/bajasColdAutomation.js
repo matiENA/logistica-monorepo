@@ -8,6 +8,7 @@ const express = require('express');
 const { JWT } = require('google-auth-library');
 
 const db = require('../utils/db');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
 const {
     fetchRango,
     getFechaArgentina,
@@ -497,7 +498,7 @@ function createBajasColdRouter() {
         }
     });
 
-    router.post('/archivar', async (req, res) => {
+    router.post('/archivar', requireOperatorAuth, async (req, res) => {
         try {
             const dryRun = req.query.dryRun !== 'false' && req.body?.dryRun !== false;
             const { prevTab, currTab, periodoBaja, motivo } = { ...req.query, ...req.body };
@@ -508,7 +509,7 @@ function createBajasColdRouter() {
         }
     });
 
-    router.post('/export-wipe', async (req, res) => {
+    router.post('/export-wipe', requireOperatorAuth, async (req, res) => {
         try {
             const dryRun = req.query.dryRun !== 'false' && req.body?.dryRun !== false;
             const skipWipe = req.query.skipWipe === 'true' || req.body?.skipWipe === true;

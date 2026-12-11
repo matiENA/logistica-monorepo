@@ -31,7 +31,6 @@ const {
     parseHeaderDateToYMD
 } = require('../utils/shared');
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const { pool: dbPool } = require('../utils/db');
 
 const cleanDbUrl = process.env.DATABASE_URL

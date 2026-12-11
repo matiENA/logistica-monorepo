@@ -1,57 +1,95 @@
 /**
  * backend/routes/syncQueue.js
  * Router integrado en eor-backend para consumo de public.eor_sync_queue hacia Google Sheets
+ * Incluye flush reactivo inmediato post-mutación + respaldo periódico cada 90s.
  */
 
 const express = require('express');
 const { processSyncQueue } = require('../sync/syncQueueConsumer');
 const { query } = require('../utils/db');
 
-module.exports = function createSyncQueueRouter() {
-    const router = express.Router();
-    let isProcessing = false;
-    let lastSyncReport = {
-        timestamp: null,
-        totalPending: 0,
-        completed: 0,
-        failed: 0,
-        batchRequestsSent: 0,
-        egressBytes: 0,
-        executionTimeMs: 0
-    };
+let isProcessing = false;
+let pendingFollowUpFlush = false;
+let immediateFlushTimer = null;
+let lastSyncReport = {
+    timestamp: null,
+    totalPending: 0,
+    completed: 0,
+    failed: 0,
+    batchRequestsSent: 0,
+    egressBytes: 0,
+    executionTimeMs: 0
+};
 
-    const MONITOR_TOKEN = process.env.UPTIMEROBOT_MONITOR_TOKEN || 'eor-sync-robot-mon-v1';
+async function executeSync({ batchLimit = 50, dryRun = false } = {}) {
+    if (isProcessing) {
+        if (!dryRun) pendingFollowUpFlush = true;
+        return {
+            status: 'ALREADY_RUNNING',
+            message: 'Una sincronización de cola ya está en ejecución',
+            lastSync: lastSyncReport
+        };
+    }
 
-    async function executeSync({ batchLimit = 50, dryRun = false } = {}) {
-        if (isProcessing) {
-            return {
-                status: 'ALREADY_RUNNING',
-                message: 'Una sincronización de cola ya está en ejecución',
-                lastSync: lastSyncReport
-            };
-        }
-
-        isProcessing = true;
-        try {
-            const stats = await processSyncQueue({ batchLimit, dryRun });
-            lastSyncReport = {
-                timestamp: new Date().toISOString(),
-                ...stats
-            };
-            return {
-                status: 'SUCCESS',
-                stats
-            };
-        } catch (err) {
-            lastSyncReport = {
-                timestamp: new Date().toISOString(),
-                error: err.message
-            };
-            throw err;
-        } finally {
-            isProcessing = false;
+    isProcessing = true;
+    try {
+        const stats = await processSyncQueue({ batchLimit, dryRun });
+        lastSyncReport = {
+            timestamp: new Date().toISOString(),
+            ...stats
+        };
+        return {
+            status: 'SUCCESS',
+            stats
+        };
+    } catch (err) {
+        lastSyncReport = {
+            timestamp: new Date().toISOString(),
+            error: err.message
+        };
+        throw err;
+    } finally {
+        isProcessing = false;
+        if (pendingFollowUpFlush) {
+            pendingFollowUpFlush = false;
+            triggerQueueFlushSoon(1000);
         }
     }
+}
+
+/**
+ * Dispara el consumo de public.eor_sync_queue hacia Google Sheets de forma asíncrona
+ * pocos milisegundos después de una mutación del frontend (sin esperar al ciclo de 90s).
+ */
+function triggerQueueFlushSoon(delayMs = 800) {
+    if (process.env.ENABLE_QUEUE_RUNNER === 'false') return;
+    if (immediateFlushTimer) return;
+
+    immediateFlushTimer = setTimeout(async () => {
+        immediateFlushTimer = null;
+        if (isProcessing) {
+            pendingFollowUpFlush = true;
+            return;
+        }
+        try {
+            const r = await query(
+                "SELECT count(*) AS total FROM public.eor_sync_queue WHERE estado_sync = 'PENDIENTE' OR (estado_sync = 'EN_PROCESO' AND creado_el < NOW() - INTERVAL '5 minutes')"
+            );
+            const count = parseInt(r.rows[0]?.total || 0, 10);
+            if (count > 0) {
+                await executeSync({ batchLimit: 50, dryRun: false });
+            }
+        } catch (err) {
+            console.warn('⚠️ [SyncQueue Immediate Flush] Advertencia no bloqueante:', err.message);
+        }
+    }, delayMs);
+
+    if (immediateFlushTimer.unref) immediateFlushTimer.unref();
+}
+
+function createSyncQueueRouter() {
+    const router = express.Router();
+    const MONITOR_TOKEN = process.env.UPTIMEROBOT_MONITOR_TOKEN || 'eor-sync-robot-mon-v1';
 
     // 1. GET /api/sync/queue o /api/sync/queue/status -> Estado de la cola
     router.get(['/', '/status'], async (req, res) => {
@@ -68,11 +106,10 @@ module.exports = function createSyncQueueRouter() {
             pendingMutations: pendingCount,
             isProcessing,
             lastSync: lastSyncReport,
-            monitorToken: MONITOR_TOKEN,
             uptimeSeconds: Math.floor(process.uptime()),
             endpoints: {
                 run: 'GET|POST /api/sync/queue/run?limit=50',
-                uptimerobot: `/api/sync/queue/uptimerobot?token=${MONITOR_TOKEN}`,
+                uptimerobot: '/api/sync/queue/uptimerobot',
                 health: '/health'
             }
         });
@@ -98,7 +135,6 @@ module.exports = function createSyncQueueRouter() {
     });
 
     // 3. GET /api/sync/queue/uptimerobot -> Ping de UptimeRobot que mantiene despierto el backend
-    // y dispara la sincronización si hay mutaciones pendientes
     router.all('/uptimerobot', async (req, res) => {
         const token = req.query.token || req.headers['x-monitor-token'] || req.headers['authorization'];
         const tokenMatch = !token || token === MONITOR_TOKEN || token === `Bearer ${MONITOR_TOKEN}`;
@@ -112,43 +148,25 @@ module.exports = function createSyncQueueRouter() {
             timestamp: new Date().toISOString()
         });
 
-        // Procesar en segundo plano si hay pendientes o stale locks
-        if (!isProcessing) {
-            setImmediate(async () => {
-                try {
-                    const r = await query("SELECT count(*) AS total FROM public.eor_sync_queue WHERE estado_sync = 'PENDIENTE' OR (estado_sync = 'EN_PROCESO' AND creado_el < NOW() - INTERVAL '5 minutes')");
-                    const count = parseInt(r.rows[0]?.total || 0, 10);
-                    if (count > 0) {
-                        console.log(`⏰ [UptimeRobot Ping / eor-backend] ${count} mutaciones detectadas. Consumiendo...`);
-                        await executeSync({ batchLimit: 50, dryRun: false });
-                    }
-                } catch (bgErr) {
-                    console.warn('⚠️ [UptimeRobot Ping] Error en background runner:', bgErr.message);
-                }
-            });
-        }
+        triggerQueueFlushSoon(100);
     });
 
     // 4. Polling autónomo periódico en background (cada 90s)
     const ENABLE_QUEUE_RUNNER = process.env.ENABLE_QUEUE_RUNNER !== 'false';
     if (ENABLE_QUEUE_RUNNER) {
         const POLLING_INTERVAL_MS = 90 * 1000;
-        setInterval(async () => {
-            if (isProcessing) return;
-            try {
-                const r = await query("SELECT count(*) AS total FROM public.eor_sync_queue WHERE estado_sync = 'PENDIENTE' OR (estado_sync = 'EN_PROCESO' AND creado_el < NOW() - INTERVAL '5 minutes')");
-                const count = parseInt(r.rows[0]?.total || 0, 10);
-                if (count > 0) {
-                    console.log(`\n⚡ [Auto-Runner / eor-backend] ${count} registros pendientes en eor_sync_queue. Consumiendo...`);
-                    await executeSync({ batchLimit: 50, dryRun: false });
-                }
-            } catch (err) {
-                // Silencioso si la DB está temporalmente en reposo
-            }
+        const timer = setInterval(() => {
+            triggerQueueFlushSoon(50);
         }, POLLING_INTERVAL_MS);
+        if (timer.unref) timer.unref();
     } else {
         console.log('⚡ [eor-backend] Auto-Runner de sincronización Google Sheets deshabilitado (ENABLE_QUEUE_RUNNER=false).');
     }
 
     return router;
-};
+}
+
+createSyncQueueRouter.triggerQueueFlushSoon = triggerQueueFlushSoon;
+createSyncQueueRouter.executeSync = executeSync;
+
+module.exports = createSyncQueueRouter;

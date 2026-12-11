@@ -11,6 +11,9 @@
 const express = require('express');
 const db = require('../utils/db');
 const { supabase } = require('../utils/shared');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
+const { triggerQueueFlushSoon } = require('./syncQueue');
+const reactivityHub = require('../utils/reactivityHub');
 const {
     fetchRango,
     getTabName,
@@ -318,6 +321,7 @@ async function sincronizarMovimientosDesdeSheets(cacheDatosGlobales = null, io =
 
     const huboDelta = insertados > 0 || desunidosDeleted > 0;
     if (huboDelta) {
+        reactivityHub.emitInvalidation({ scope: 'movimientos' });
         console.log(`✅ [Partición 6] Supabase actualizado en ${Date.now() - t0} ms (${insertados} pareos modificados, ${desunidosDeleted} desuniones aplicadas).`);
     } else {
         console.log(`✅ [Partición 6] Sin cambios en pareos/desuniones (${pareos.length} pareos evaluados en ${Date.now() - t0} ms, Zero Write/Broadcast).`);
@@ -380,6 +384,109 @@ module.exports = function createMovimientosRouter(cacheDatosGlobales, io, ioDash
         } catch (err) {
             console.error('❌ Error en POST /api/movimientos/sync-supabase:', err.message);
             res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // 3. POST /api/movimientos/asignar — Asignación atómica Unidad <-> Chofer (PostgreSQL RPC + eor_sync_queue)
+    router.post('/asignar', requireOperatorAuth, async (req, res) => {
+        try {
+            const body = req.body || {};
+            const choferId = body.choferId || body.chofer_id;
+            const unidadId = body.unidadId || body.unidad_id;
+            const usuario = String(body.usuario || req.operatorSession?.rol || 'OPERADOR').trim();
+
+            if (!choferId || !unidadId) {
+                return res.status(400).json({ success: false, error: 'choferId y unidadId son requeridos.' });
+            }
+            if (!db.isConfigured()) {
+                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado.' });
+            }
+
+            let rpcData = null;
+            try {
+                const r = await db.query(
+                    'SELECT public.fn_asignar_unidad_chofer($1::uuid, $2::uuid, $3::text) AS data',
+                    [choferId, unidadId, usuario]
+                );
+                rpcData = r.rows[0]?.data || null;
+            } catch (rpcErr) {
+                const client = await db.getClient();
+                try {
+                    await client.query('BEGIN');
+                    await client.query('DELETE FROM public.movimientos WHERE id_chofer = $1::uuid OR id_unidad = $2::uuid', [choferId, unidadId]);
+                    await client.query('INSERT INTO public.movimientos (id, id_unidad, id_chofer) VALUES (gen_random_uuid(), $1::uuid, $2::uuid)', [unidadId, choferId]);
+                    await client.query("UPDATE public.choferes SET unidad_id = $1::uuid, estado = 'circulando', actualizado_el = NOW() WHERE id = $2::uuid", [unidadId, choferId]);
+                    await client.query("UPDATE public.unidades SET estado = 'circulando' WHERE id = $1::uuid", [unidadId]);
+                    await client.query('COMMIT');
+                } catch (txErr) {
+                    await client.query('ROLLBACK');
+                    throw txErr;
+                } finally {
+                    client.release();
+                }
+            }
+
+            triggerQueueFlushSoon();
+            reactivityHub.emitInvalidation({ scope: 'movimientos', choferId, unidadId });
+
+            return res.json({
+                success: true,
+                message: 'Unidad asignada exitosamente',
+                data: rpcData
+            });
+        } catch (err) {
+            console.error('❌ Error en POST /api/movimientos/asignar:', err.message);
+            return res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // 4. POST /api/movimientos/desunir — Desunión atómica de Unidad (PostgreSQL RPC + eor_sync_queue)
+    router.post('/desunir', requireOperatorAuth, async (req, res) => {
+        try {
+            const body = req.body || {};
+            const choferId = body.choferId || body.chofer_id;
+            const usuario = String(body.usuario || req.operatorSession?.rol || 'OPERADOR').trim();
+
+            if (!choferId) {
+                return res.status(400).json({ success: false, error: 'choferId es requerido.' });
+            }
+            if (!db.isConfigured()) {
+                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado.' });
+            }
+
+            let rpcData = null;
+            try {
+                const r = await db.query(
+                    'SELECT public.fn_desunir_unidad_chofer($1::uuid, $2::text) AS data',
+                    [choferId, usuario]
+                );
+                rpcData = r.rows[0]?.data || null;
+            } catch (rpcErr) {
+                const client = await db.getClient();
+                try {
+                    await client.query('BEGIN');
+                    await client.query('DELETE FROM public.movimientos WHERE id_chofer = $1::uuid', [choferId]);
+                    await client.query("UPDATE public.choferes SET unidad_id = NULL, estado = 'inactivo', actualizado_el = NOW() WHERE id = $1::uuid", [choferId]);
+                    await client.query('COMMIT');
+                } catch (txErr) {
+                    await client.query('ROLLBACK');
+                    throw txErr;
+                } finally {
+                    client.release();
+                }
+            }
+
+            triggerQueueFlushSoon();
+            reactivityHub.emitInvalidation({ scope: 'movimientos', choferId });
+
+            return res.json({
+                success: true,
+                message: 'Unidad desasignada exitosamente',
+                data: rpcData
+            });
+        } catch (err) {
+            console.error('❌ Error en POST /api/movimientos/desunir:', err.message);
+            return res.status(500).json({ success: false, error: err.message });
         }
     });
 

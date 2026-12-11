@@ -6,6 +6,7 @@ import {
   buildDiasMapFromArray,
   calcularContabilizador,
 } from '@/utils/diagramaUtils';
+import { getArgentinaTodayIso } from '@/utils/dateCycleUtils';
 
 const IS_RENDER_HOST =
   typeof window !== 'undefined' &&
@@ -22,7 +23,7 @@ function resolveApiUrl(url) {
   return IS_RENDER_HOST ? 'https://diaria-operativas.onrender.com' : '';
 }
 
-const BASE_API_URL = resolveApiUrl(import.meta.env.VITE_API_URL);
+export const BASE_API_URL = resolveApiUrl(import.meta.env.VITE_API_URL);
 
 /**
  * Cliente de transporte HTTP unificado.
@@ -35,36 +36,71 @@ class ApiClient {
     this.backendWarm = false;
   }
 
-  _handleSupabaseError(err, context, defaultValue) {
+  _handleSupabaseError(err, context, defaultValue, { rethrowNonQuota = false } = {}) {
     const msg = err?.message || String(err || '');
-    if (msg.includes('quota') || msg.includes('restricted') || err?.status === 402) {
+    const isQuotaError = msg.includes('quota') || msg.includes('restricted') || err?.status === 402;
+    if (isQuotaError) {
       console.warn(`⚠️ [ApiClient] Supabase no disponible para ${context} (cuota excedida 402). Usando valor seguro.`);
-    } else {
-      console.warn(`⚠️ [ApiClient] Advertencia en fallback Supabase para ${context}:`, msg);
+      return defaultValue;
+    }
+    console.error(`❌ [ApiClient] Falla en fallback Supabase para ${context}:`, msg);
+    if (rethrowNonQuota) {
+      throw new Error(`No se pudieron cargar datos de ${context}: ${msg}`);
     }
     return defaultValue;
   }
 
+  _getAuthHeader() {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      const token = localStorage.getItem('eor_session_token');
+      if (token && token.includes('.')) {
+        return { Authorization: `Bearer ${token}` };
+      }
+    } catch (_) {}
+    return {};
+  }
+
   async fetchJson(endpoint, options = {}) {
     const url = `${BASE_API_URL}${endpoint}`;
-    const defaultTimeout = this.backendWarm ? 8000 : (IS_RENDER_HOST ? 24000 : 8000);
-    const timeoutMs = options.timeoutMs || defaultTimeout;
+    const {
+      headers: customHeaders,
+      timeoutMs: customTimeoutMs,
+      signal: customSignal,
+      cache: customCache,
+      ...restOptions
+    } = options;
+
+    // Poka-Yoke Cold Start en Render (45s en primer arranque frío, 10s en caliente)
+    const defaultTimeout = this.backendWarm ? 10000 : (IS_RENDER_HOST ? 45000 : 10000);
+    const timeoutMs = customTimeoutMs || defaultTimeout;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+    const hasBody = restOptions.body !== undefined && restOptions.body !== null;
+    const mergedHeaders = {
+      Accept: 'application/json',
+      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...this._getAuthHeader(),
+      ...customHeaders,
+    };
+
     try {
       const res = await fetch(url, {
-        cache: options.cache || 'no-cache',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
-        signal: options.signal || controller.signal,
-        ...options,
+        ...restOptions,
+        cache: customCache || 'no-cache',
+        headers: mergedHeaders,
+        signal: customSignal || controller.signal,
       });
 
       clearTimeout(timeoutId);
+
+      if (res.status === 401 && !endpoint.startsWith('/api/auth/')) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('eor:unauthorized'));
+        }
+        throw new Error('HTTP error 401: Sesión requerida o expirada');
+      }
 
       if (!res.ok) {
         throw new Error(`HTTP error ${res.status}: ${res.statusText}`);
@@ -140,9 +176,9 @@ class ApiClient {
     }
   }
 
-  // 1.5. Kilómetros diarios para Vista Diaria
+  // 1.5. Kilómetros diarios para Vista Diaria (TZ Argentina UTC-3)
   async getDiariaKm(fecha) {
-    const fIso = (fecha || new Date().toISOString().split('T')[0]).split('T')[0];
+    const fIso = (fecha || getArgentinaTodayIso()).split('T')[0];
     try {
       const res = await this.fetchJson(`/api/views/diaria-km?fecha=${encodeURIComponent(fIso)}`);
       if (res && res.success && Array.isArray(res.data)) {
@@ -312,7 +348,7 @@ class ApiClient {
         tiempo_conduccion_horas: r.tiempo_conduccion_horas ? Number(r.tiempo_conduccion_horas) : 0
       }));
     } catch (sbErr) {
-      return this._handleSupabaseError(sbErr, 'view_calendario_diagrama_km', []);
+      return this._handleSupabaseError(sbErr, 'view_calendario_diagrama_km', [], { rethrowNonQuota: true });
     }
   }
 
@@ -361,26 +397,14 @@ class ApiClient {
     return { success: true, fuente: 'SUPABASE_UPSERT_FALLBACK' };
   }
 
-  async invalidateCalendario(choferId = null) {
+  async notifyPhotoUpdated({ dni, chofer_id, fotoUrl }) {
     try {
-      return await this.fetchJson('/api/views/invalidate-calendario', {
+      return await this.fetchJson('/api/subir-foto', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ choferId })
+        body: JSON.stringify({ dni, chofer_id, fotoUrl }),
       });
     } catch (err) {
-      console.warn('⚠️ [ApiClient] Error invalidando calendario en backend:', err.message);
-      return null;
-    }
-  }
-
-  async refreshSeguridadVial() {
-    try {
-      return await this.fetchJson('/api/views/refresh-seguridad-vial', {
-        method: 'POST'
-      });
-    } catch (err) {
-      console.warn('⚠️ [ApiClient] Error refrescando seguridad vial:', err.message);
+      console.warn('⚠️ [ApiClient] No se pudo notificar actualización de foto al backend:', err.message);
       return null;
     }
   }

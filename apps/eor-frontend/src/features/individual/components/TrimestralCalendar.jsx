@@ -1,20 +1,28 @@
 import React, { useState } from 'react';
 import { CalendarMonthCard } from './CalendarMonthCard';
 import { RangeActionBar } from './RangeActionBar';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw } from 'lucide-react';
 import { useCalendarDiagramaKm, useUpdateDiagramaRange } from '../hooks/useCalendarDiagramaKm';
 import { useAuth } from '@/context/AuthContext';
+import { getBaseState } from '@/utils/diagramaUtils';
+import { getArgentinaBaseDate, getArgentinaTodayIso } from '@/utils/dateCycleUtils';
 
 export const TrimestralCalendar = ({ choferId, choferNombre }) => {
   const { user } = useAuth();
   const [zoomLevel, setZoomLevel] = useState(3); // 3 (90 días / Trimestre) | 12 (Anual)
-  const [baseDate, setBaseDate] = useState(() => new Date()); // Mes actual dinámico
+  const [baseDate, setBaseDate] = useState(() => getArgentinaBaseDate()); // Mes actual en TZ Argentina
   const [selectedRange, setSelectedRange] = useState(null);
 
   const updateDiagrama = useUpdateDiagramaRange(choferId);
 
-  // Consulta optimizada a la vista public.view_calendario_diagrama_km (Egress < 3 KB en 90d / < 11 KB en 12m)
-  const { data: calData, isLoading: isLoadingCalendar } = useCalendarDiagramaKm(choferId, zoomLevel, baseDate);
+  // Consulta optimizada a la vista public.view_calendario_diagrama_km
+  const {
+    data: calData,
+    isLoading: isLoadingCalendar,
+    isError: isCalendarError,
+    error: calendarError,
+    refetch: refetchCalendar,
+  } = useCalendarDiagramaKm(choferId, zoomLevel, baseDate);
 
   const mesesNombres = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -136,67 +144,6 @@ export const TrimestralCalendar = ({ choferId, choferNombre }) => {
     };
   }, [selectedRange, tripsMap]);
 
-  // Helper canónico para contabilizar días de diagrama
-  const getBaseState = (val) => {
-    if (val === undefined || val === null) return '';
-    const str = String(val).trim().toUpperCase();
-    if (str.includes('+')) return str.split('+')[0].trim();
-    return str;
-  };
-
-  const calcularContabilizador = (diasArr) => {
-    let trabajados = 0;
-    let francos = 0;
-    let vacaciones = 0;
-    let ausencias = 0;
-    let inactivos = 0;
-    const desglose = {
-      enfermedad: 0,
-      art: 0,
-      indisposicion: 0,
-      suspension: 0,
-      ausencia: 0,
-      permiso: 0,
-      otros: 0,
-    };
-
-    for (const val of diasArr) {
-      if (!val || val === '-' || val === '0' || val === 'NULL' || val === 'UNDEFINED') {
-        inactivos++;
-        continue;
-      }
-      const base = getBaseState(val);
-      if ((!isNaN(base) && base !== '') || base === 'O' || base === 'OPERATIVO') {
-        trabajados++;
-      } else if (['F', 'FSF', 'FRANCO', 'RPT'].includes(base)) {
-        francos++;
-      } else if (['V', 'VSF', 'VACACIONES'].includes(base)) {
-        vacaciones++;
-      } else if (['E', 'ART', 'IND', 'IIND', 'A', 'S', 'P', 'MED', 'SUSP', 'LIC'].some((k) => base.includes(k))) {
-        ausencias++;
-        if (base === 'E' || base.startsWith('MED')) desglose.enfermedad++;
-        else if (base === 'ART') desglose.art++;
-        else if (base.startsWith('IND')) desglose.indisposicion++;
-        else if (base === 'S' || base.startsWith('SUSP')) desglose.suspension++;
-        else if (base === 'A') desglose.ausencia++;
-        else if (base === 'P') desglose.permiso++;
-        else desglose.otros++;
-      } else {
-        desglose.otros++;
-      }
-    }
-
-    return {
-      total_evaluados: diasArr.length,
-      trabajados,
-      francos,
-      vacaciones,
-      ausencias,
-      inactivos,
-      desglose,
-    };
-  };
-
   // Asignar estado en lote en el rango seleccionado
   const handleAssignStatus = async (nuevoEstado) => {
     if (!selectedRange || !choferId) return;
@@ -258,7 +205,7 @@ export const TrimestralCalendar = ({ choferId, choferNombre }) => {
     setBaseDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
   };
 
-  const todayIso = new Date().toISOString().substring(0, 10);
+  const todayIso = getArgentinaTodayIso();
 
   return (
     <section className="calendar-trimestre-section">
@@ -320,13 +267,62 @@ export const TrimestralCalendar = ({ choferId, choferNombre }) => {
         </div>
       </div>
 
-      {/* Loading state o Cuadrícula de Tarjetas Mensuales */}
+      {/* Loading state, Error state o Cuadrícula de Tarjetas Mensuales */}
       {isLoadingCalendar ? (
         <div style={{ padding: '3rem', textAlign: 'center' }}>
           <span className="spinner-pulse" style={{ width: '24px', height: '24px' }} />
           <p style={{ marginTop: '0.5rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
             Cargando diagrama y viajes de {choferNombre || 'conductor'}...
           </p>
+        </div>
+      ) : isCalendarError ? (
+        <div
+          role="alert"
+          style={{
+            margin: '1rem 0',
+            padding: '1.25rem 1.5rem',
+            borderRadius: 'var(--radius-md, 10px)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <AlertTriangle size={18} style={{ color: '#ef4444', flexShrink: 0 }} />
+            <div>
+              <strong style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                No se pudieron cargar los diagramas y kilómetros
+              </strong>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                {calendarError?.message || 'Verificá la conexión con el servidor e intentá nuevamente.'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => refetchCalendar()}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              height: '32px',
+              padding: '0 0.85rem',
+              borderRadius: '6px',
+              border: '1px solid var(--border-strong)',
+              backgroundColor: 'var(--bg-surface)',
+              color: 'var(--text-main)',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <RefreshCw size={14} />
+            <span>Reintentar</span>
+          </button>
         </div>
       ) : (
         <div className={`calendar-months-grid zoom-${zoomLevel}`}>

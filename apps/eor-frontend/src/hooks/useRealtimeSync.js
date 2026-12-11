@@ -1,31 +1,32 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/api/supabaseClient';
+import { BASE_API_URL } from '@/api/apiClient';
 import { queryKeys } from '@/api/queryKeys';
 
 /**
- * Hook de sincronización en tiempo real con Supabase Realtime (WebSockets)
- * Escucha cambios en las tablas 'movimientos', 'choferes' y 'unidades'
- * e invalida automáticamente las queries de React Query.
- * 
- * Incluye Circuit Breaker: si la cuota de Supabase está excedida (HTTP 402)
- * o VITE_ENABLE_REALTIME está en 'false', se desactiva de inmediato para evitar
- * el bucle infinito de reconexión y saturación de la consola del navegador.
+ * Hook de Reactividad Push Zero-Quota ("Listen on Event, Fetch from View" + "Pestaña Oculta = Tráfico Cero").
+ *
+ * 1. Conecta por defecto al stream nativo SSE del backend Node (`GET /api/events`),
+ *    recibiendo invalidaciones exactas cuando Google Sheets sincroniza cambios (Particiones 5, 6, 7)
+ *    o cuando otro operador edita diagramas, unidades, documentos u observaciones (0 cuota Realtime Supabase).
+ * 2. Al ocultar la pestaña (`document.hidden`), cierra la conexión para Tráfico Cero;
+ *    al regresar a primer plano, reconecta y revalida las vistas activas.
+ * 3. Conserva soporte opcional para Supabase Realtime únicamente si `VITE_ENABLE_REALTIME === 'true'`.
  */
-export function useRealtimeSync() {
+export function useRealtimeSync(isAuthenticated = true) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    // 🛡️ Circuit Breaker: Si Realtime está explícitamente desactivado por cuota o entorno
-    const isRealtimeEnabled = import.meta.env.VITE_ENABLE_REALTIME !== 'false';
-    if (!isRealtimeEnabled) {
-      console.info('ℹ️ [Realtime] Suscripción en vivo pausada (VITE_ENABLE_REALTIME=false). TanStack Query gestiona la reactividad.');
+    if (!isAuthenticated || typeof window === 'undefined' || typeof EventSource === 'undefined') {
       return;
     }
 
     const pendingInvalidations = new Map();
     let flushTimer = null;
-    let isChannelActive = true;
+    let eventSource = null;
+    let reconnectTimer = null;
+    let disposed = false;
 
     const scheduleInvalidate = (queryKey) => {
       if (!queryKey) return;
@@ -38,102 +39,155 @@ export function useRealtimeSync() {
         keysToFlush.forEach((key) => {
           queryClient.invalidateQueries({ queryKey: key });
         });
-      }, 500);
+      }, 400);
     };
 
-    const channel = supabase
-      .channel('schema-db-changes')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'movimientos' },
-        () => {
+    const handleInvalidatePayload = (payload = {}) => {
+      const { scope, choferId } = payload;
+      switch (scope) {
+        case 'diagramas':
+          scheduleInvalidate(queryKeys.diaria.all);
+          scheduleInvalidate(queryKeys.diagramas.all);
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.calendar(choferId));
+            scheduleInvalidate(queryKeys.individual.detail(choferId));
+          } else {
+            scheduleInvalidate(['calendario_diagrama_km']);
+          }
+          break;
+        case 'km':
+          scheduleInvalidate(['daily_km_feed']);
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.calendar(choferId));
+            scheduleInvalidate(queryKeys.individual.detail(choferId));
+          } else {
+            scheduleInvalidate(['calendario_diagrama_km']);
+            scheduleInvalidate(queryKeys.individual.all);
+          }
+          break;
+        case 'movimientos':
           scheduleInvalidate(queryKeys.diaria.all);
           scheduleInvalidate(queryKeys.flota.all);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'choferes' },
-        (payload) => {
+          scheduleInvalidate(queryKeys.movimientos.all);
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.detail(choferId));
+          } else {
+            scheduleInvalidate(queryKeys.individual.all);
+          }
+          break;
+        case 'docs':
           scheduleInvalidate(queryKeys.diaria.all);
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.docs(choferId));
+            scheduleInvalidate(queryKeys.individual.detail(choferId));
+          }
+          break;
+        case 'observaciones':
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.observations(choferId));
+          }
+          break;
+        case 'choferes':
           scheduleInvalidate(queryKeys.individual.catalog);
-          const chId = payload.new?.id || payload.old?.id;
-          if (chId) {
-            scheduleInvalidate(queryKeys.individual.detail(chId));
-          } else {
-            scheduleInvalidate(queryKeys.individual.all);
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'diagramas' },
-        (payload) => {
           scheduleInvalidate(queryKeys.diaria.all);
-          const chId = payload.new?.chofer_id || payload.old?.chofer_id;
-          if (chId) {
-            scheduleInvalidate(queryKeys.individual.calendar(chId));
-          } else {
-            scheduleInvalidate(queryKeys.individual.all);
+          if (choferId) {
+            scheduleInvalidate(queryKeys.individual.detail(choferId));
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'unidades' },
-        () => {
+          break;
+        case 'novedades':
+          scheduleInvalidate(queryKeys.auth.badge);
+          scheduleInvalidate(['cards_diarias_infinite']);
+          break;
+        default:
           scheduleInvalidate(queryKeys.diaria.all);
-          scheduleInvalidate(queryKeys.flota.all);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'choferes_km_mensual' },
-        (payload) => {
-          scheduleInvalidate(queryKeys.diaria.all);
-          const chId = payload.new?.chofer_id || payload.old?.chofer_id;
-          if (chId) {
-            scheduleInvalidate(queryKeys.individual.calendar(chId));
-            scheduleInvalidate(queryKeys.individual.detail(chId));
-          } else {
-            scheduleInvalidate(queryKeys.individual.all);
+          scheduleInvalidate(['calendario_diagrama_km']);
+          scheduleInvalidate(queryKeys.individual.all);
+          break;
+      }
+    };
+
+    const closeSse = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+
+    const connectSse = () => {
+      if (disposed || eventSource || document.visibilityState === 'hidden') return;
+      try {
+        const sseUrl = `${BASE_API_URL}/api/events`;
+        const es = new EventSource(sseUrl);
+        eventSource = es;
+
+        es.addEventListener('invalidate', (evt) => {
+          try {
+            const data = JSON.parse(evt.data || '{}');
+            handleInvalidatePayload(data);
+          } catch (_) {}
+        });
+
+        es.onerror = () => {
+          closeSse();
+          if (!disposed && document.visibilityState !== 'hidden') {
+            reconnectTimer = setTimeout(connectSse, 8000);
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'seguridad_vial' },
-        (payload) => {
-          const chId = payload.new?.chofer_id || payload.old?.chofer_id;
-          if (chId) {
-            scheduleInvalidate(queryKeys.individual.calendar(chId));
-            scheduleInvalidate(queryKeys.individual.detail(chId));
-          } else {
-            scheduleInvalidate(queryKeys.individual.all);
+        };
+      } catch (_) {}
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // Pestaña Oculta = Tráfico Cero
+        closeSse();
+      } else {
+        connectSse();
+        scheduleInvalidate(['calendario_diagrama_km']);
+        scheduleInvalidate(queryKeys.diaria.all);
+      }
+    };
+
+    connectSse();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Canal opcional Supabase Realtime (solo si se activa explícitamente VITE_ENABLE_REALTIME=true)
+    let sbChannel = null;
+    if (import.meta.env.VITE_ENABLE_REALTIME === 'true') {
+      sbChannel = supabase
+        .channel('schema-db-changes')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'diagramas' }, (p) =>
+          handleInvalidatePayload({ scope: 'diagramas', choferId: p.new?.chofer_id || p.old?.chofer_id })
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'choferes_km_mensual' }, (p) =>
+          handleInvalidatePayload({ scope: 'km', choferId: p.new?.chofer_id || p.old?.chofer_id })
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'movimientos' }, () =>
+          handleInvalidatePayload({ scope: 'movimientos' })
+        )
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            if (sbChannel) supabase.removeChannel(sbChannel);
+            sbChannel = null;
           }
-        }
-      )
-      .subscribe((status, err) => {
-        if (status === 'SUBSCRIBED') {
-          console.log('⚡ [Realtime] Conectado exitosamente al canal en vivo de Supabase');
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          // Desconectar inmediatamente el canal para detener el loop de reconexión de WebSockets
-          if (isChannelActive) {
-            isChannelActive = false;
-            console.warn('⚠️ [Realtime] Conexión rechazada (cuota de Supabase excedida o servicio no disponible). Desactivando canal para evitar bucle de reconexión.');
-            supabase.removeChannel(channel);
-          }
-        }
-      });
+        });
+    }
 
     return () => {
-      isChannelActive = false;
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      closeSse();
       if (flushTimer) {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
       pendingInvalidations.clear();
-      supabase.removeChannel(channel);
+      if (sbChannel) {
+        supabase.removeChannel(sbChannel);
+      }
     };
-  }, [queryClient]);
+  }, [queryClient, isAuthenticated]);
 }

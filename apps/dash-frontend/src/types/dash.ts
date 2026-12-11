@@ -144,6 +144,7 @@ export interface SesionUsuario {
   id?: string;
   usuario: string;
   rol: string;
+  token?: string;
 }
 
 export const ROLES_READ_ONLY = ['lector', 'viewer', 'consulta', 'readonly', 'solo_lectura'] as const;

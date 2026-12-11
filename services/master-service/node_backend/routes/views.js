@@ -18,16 +18,36 @@ const express = require('express');
 const db = require('../utils/db');
 const { getFechaArgentina, mesesAbrev } = require('../utils/shared');
 const { clasificarIcm, clasificarIsp } = require('../utils/seguridadVialClassifier');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
+const { triggerQueueFlushSoon } = require('./syncQueue');
+const reactivityHub = require('../utils/reactivityHub');
+
+function getFechaArgentinaIso() {
+    const d = getFechaArgentina();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function computeCicloWindow(refDate) {
+    const y = refDate.getFullYear();
+    const m = refDate.getMonth();
+    const day = refDate.getDate();
+    const dDesde = day >= 26 ? new Date(y, m, 26) : new Date(y, m - 1, 26);
+    const dHasta = day >= 26 ? new Date(y, m + 1, 25) : new Date(y, m, 25);
+    const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const desde = `${dDesde.getFullYear()}-${String(dDesde.getMonth() + 1).padStart(2, '0')}-26`;
+    const hasta = `${dHasta.getFullYear()}-${String(dHasta.getMonth() + 1).padStart(2, '0')}-25`;
+    const label = `${MESES[dDesde.getMonth()]} 26 - ${MESES[dHasta.getMonth()]} 25`;
+    return { dDesde, dHasta, desde, hasta, label };
+}
 
 module.exports = function createViewsRouter() {
     const router = express.Router();
 
-    // 0. GET /api/views/diaria-km — Kilómetros del día para la Vista Diaria (Hot RAM O(1) < 1ms)
+    // 0. GET /api/views/diaria-km — Kilómetros del día para la Vista Diaria (RPC SQL O(1) indexada)
     router.get('/diaria-km', async (req, res) => {
         const t0 = Date.now();
         try {
-            const fecha = req.query.fecha || new Date().toISOString().split('T')[0];
-            // 2. Fallback SQL O(1) indexado por (anio, mes_numero) + JSONB key lookup
+            const fecha = req.query.fecha || getFechaArgentinaIso();
             const r = await db.query('SELECT * FROM public.fn_km_por_fecha($1::date)', [fecha]);
             return res.json({
                 success: true,
@@ -573,7 +593,6 @@ module.exports = function createViewsRouter() {
         const t0 = Date.now();
         try {
             const { choferId } = req.params;
-            const forceFresh = req.query.fresh === '1' || req.query.fresh === 'true';
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
             }
@@ -596,24 +615,48 @@ module.exports = function createViewsRouter() {
             }
 
             const choferRow = dataRes.rows[0];
+            const hoyAr = getFechaArgentina();
             try {
-                const hoy = new Date();
-                const y = hoy.getFullYear(), m = hoy.getMonth(), d = hoy.getDate();
-                const dDesde = d >= 26 ? new Date(y, m, 26) : new Date(y, m - 1, 26);
-                const dHasta = d >= 26 ? new Date(y, m + 1, 25) : new Date(y, m, 25);
-                const fIni = `${dDesde.getFullYear()}-${String(dDesde.getMonth() + 1).padStart(2, '0')}-26`;
-                const fFin = `${dHasta.getFullYear()}-${String(dHasta.getMonth() + 1).padStart(2, '0')}-25`;
-                const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-                choferRow.ciclo_label = `${MESES[dDesde.getMonth()]} 26 - ${MESES[dHasta.getMonth()]} 25`;
-                choferRow.ciclo_desde = fIni;
-                choferRow.ciclo_hasta = fFin;
+                const actual = computeCicloWindow(hoyAr);
+                const dPrevRef = new Date(actual.dDesde.getFullYear(), actual.dDesde.getMonth(), 25);
+                const anterior = computeCicloWindow(dPrevRef);
+
+                choferRow.ciclo_label = actual.label;
+                choferRow.ciclo_desde = actual.desde;
+                choferRow.ciclo_hasta = actual.hasta;
+                choferRow.ciclo_anterior_label = anterior.label;
+                choferRow.ciclo_anterior_desde = anterior.desde;
+                choferRow.ciclo_anterior_hasta = anterior.hasta;
+
+                const minYear = anterior.dDesde.getFullYear();
+                const kmRes = await db.query(
+                    `SELECT dias_km
+                     FROM public.choferes_km_mensual
+                     WHERE chofer_id = $1::uuid AND anio >= $2`,
+                    [choferRow.chofer_id, minYear]
+                );
+                let kmActual = 0;
+                let kmAnterior = 0;
+                for (const r of kmRes.rows || []) {
+                    if (!r.dias_km || typeof r.dias_km !== 'object') continue;
+                    for (const [iso, info] of Object.entries(r.dias_km)) {
+                        const val = parseFloat(info?.km) || 0;
+                        if (val <= 0) continue;
+                        if (iso >= actual.desde && iso <= actual.hasta) kmActual += val;
+                        else if (iso >= anterior.desde && iso <= anterior.hasta) kmAnterior += val;
+                    }
+                }
+                choferRow.km_ciclo = Math.round(kmActual * 100) / 100;
+                choferRow.km_ciclo_anterior = Math.round(kmAnterior * 100) / 100;
             } catch (eCiclo) {
                 choferRow.km_ciclo = 0;
+                choferRow.km_ciclo_anterior = 0;
             }
 
-            // Fallback de Seguridad Vial Anual si la solicitud no fue servida por Hot RAM
+            // Métricas de Seguridad Vial Anual (año vigente en Argentina)
             if (!choferRow.seguridad_vial_anual) {
                 try {
+                    const anioAr = hoyAr.getFullYear();
                     const svRes = await db.query(`
                         SELECT ROUND(AVG(icm)::numeric, 2) AS icm_promedio,
                                ROUND(AVG(isp)::numeric, 2) AS isp_promedio,
@@ -621,13 +664,13 @@ module.exports = function createViewsRouter() {
                                COUNT(*)::int AS meses_evaluados
                         FROM public.seguridad_vial
                         WHERE chofer_id::text = $1 AND anio = $2
-                    `, [choferRow.chofer_id, new Date().getFullYear()]);
+                    `, [choferRow.chofer_id, anioAr]);
                     const sv = svRes.rows[0];
                     if (sv && (sv.icm_promedio !== null || sv.isp_promedio !== null)) {
                         const icmVal = sv.icm_promedio !== null ? Number(sv.icm_promedio) : null;
                         const ispVal = sv.isp_promedio !== null ? Number(sv.isp_promedio) : null;
                         choferRow.seguridad_vial_anual = {
-                            anio: new Date().getFullYear(),
+                            anio: anioAr,
                             icm_promedio: icmVal,
                             isp_promedio: ispVal,
                             total_infracciones: sv.total_infracciones || 0,
@@ -660,8 +703,7 @@ module.exports = function createViewsRouter() {
         const t0 = Date.now();
         try {
             const { choferId } = req.params;
-            const { zoom = '3', anio, tabs, fresh } = req.query;
-            const forceFresh = fresh === '1' || fresh === 'true';
+            const { zoom = '3', anio, tabs } = req.query;
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
             }
@@ -693,7 +735,7 @@ module.exports = function createViewsRouter() {
                 params = [choferId, targetAnio];
                 vistaNombre = "public.fn_calendario_diagrama_km";
             } else {
-                // Default: 2 Meses Operativos Activos (Sep-26 + Oct-26)
+                // Default: Ventana operativa dinámica (mes anterior, actual y siguiente en Argentina)
                 sql = `
                     SELECT diagrama_id, chofer_id, mes_tab, anio, mes_numero, tira_dias, contabilizador,
                            km_mes_total, cant_viajes_mes, dias_km,
@@ -820,11 +862,10 @@ module.exports = function createViewsRouter() {
         }
     });
 
-    // 11. GET /api/views/badge — Conteo liviano de novedades pendientes (reemplaza HEAD PostgREST anon)
+    // 11. GET /api/views/badge — Conteo liviano de novedades pendientes
     router.get('/badge', async (req, res) => {
         const t0 = Date.now();
         try {
-            const now = Date.now();
             if (!db.isConfigured()) {
                 return res.json({ success: true, novedades_pendientes: 0 });
             }
@@ -844,12 +885,11 @@ module.exports = function createViewsRouter() {
         }
     });
 
-    // 12. GET /api/views/chofer-docs/:choferId — Documentación de chofer (Hot RAM C1 + refresco bajo demanda)
+    // 12. GET /api/views/chofer-docs/:choferId — Documentación de chofer (PostgreSQL directo)
     router.get('/chofer-docs/:choferId', async (req, res) => {
         const t0 = Date.now();
         try {
             const chKey = String(req.params.choferId || '').trim();
-            const forceFresh = req.query.fresh === '1';
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
             }
@@ -872,13 +912,11 @@ module.exports = function createViewsRouter() {
         }
     });
 
-    // 13. GET /api/views/chofer-observaciones/:choferId — Observaciones de chofer con caché LRU C2 (TTL 5 min)
+    // 13. GET /api/views/chofer-observaciones/:choferId — Observaciones de chofer (PostgreSQL directo)
     router.get('/chofer-observaciones/:choferId', async (req, res) => {
         const t0 = Date.now();
         try {
             const chKey = String(req.params.choferId || '').trim();
-            const forceFresh = req.query.fresh === '1';
-            const now = Date.now();
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
             }
@@ -901,8 +939,8 @@ module.exports = function createViewsRouter() {
         }
     });
 
-    // 14. POST /api/views/chofer-docs — Mutación de documentación vía PostgreSQL directo
-    router.post('/chofer-docs', async (req, res) => {
+    // 14. POST /api/views/chofer-docs — Mutación de documentación vía PostgreSQL directo (+ eor_sync_queue)
+    router.post('/chofer-docs', requireOperatorAuth, async (req, res) => {
         try {
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
@@ -938,6 +976,9 @@ module.exports = function createViewsRouter() {
                 values.push(docId);
                 const sql = `UPDATE public.chofer_documentacion SET ${setClauses.join(', ')} WHERE id = $${values.length} RETURNING *`;
                 const r = await db.query(sql, values);
+                const targetChId = choferId || r.rows[0]?.chofer_id || null;
+                triggerQueueFlushSoon();
+                reactivityHub.emitInvalidation({ scope: 'docs', choferId: targetChId });
                 return res.json({ success: true, dato: r.rows[0] });
             } else {
                 const cols = ['chofer_id', ...entries.map(([k]) => `"${k}"`), 'actualizado_el', 'actualizado_por'];
@@ -953,6 +994,8 @@ module.exports = function createViewsRouter() {
                     RETURNING *
                 `;
                 const r = await db.query(sql, values);
+                triggerQueueFlushSoon();
+                reactivityHub.emitInvalidation({ scope: 'docs', choferId });
                 return res.json({ success: true, dato: r.rows[0] });
             }
         } catch (err) {
@@ -962,7 +1005,7 @@ module.exports = function createViewsRouter() {
     });
 
     // 15. POST /api/views/chofer-observaciones — Inserción de observación vía PostgreSQL directo
-    router.post('/chofer-observaciones', async (req, res) => {
+    router.post('/chofer-observaciones', requireOperatorAuth, async (req, res) => {
         try {
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: "PostgreSQL no configurado" });
@@ -980,7 +1023,7 @@ module.exports = function createViewsRouter() {
             const values = [
                 choferId,
                 unidadId || null,
-                fecha || new Date().toISOString().split('T')[0],
+                fecha || getFechaArgentinaIso(),
                 evento || null,
                 obsEvento || null,
                 estado || null,
@@ -988,16 +1031,13 @@ module.exports = function createViewsRouter() {
                 adminCarga || 'OPERADOR'
             ];
             const r = await db.query(sql, values);
+            triggerQueueFlushSoon();
+            reactivityHub.emitInvalidation({ scope: 'observaciones', choferId });
             return res.json({ success: true, dato: r.rows[0] });
         } catch (err) {
             console.error("❌ Error en POST /api/views/chofer-observaciones:", err.message);
             res.status(500).json({ success: false, error: err.message });
         }
-    });
-
-    // 13. POST /api/views/invalidate-calendario — Purgar caché de calendario y métricas
-    router.post(['/invalidate-calendario', '/refresh-seguridad-vial'], async (req, res) => {
-        res.json({ success: true, message: "Caché invalidado exitosamente" });
     });
 
     return router;

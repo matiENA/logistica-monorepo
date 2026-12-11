@@ -19,6 +19,7 @@ const queryClient = new QueryClient({
       staleTime: 1000 * 60 * 2, // 2 min en RAM por defecto
       gcTime: 1000 * 60 * 30,    // 30 min persistido en RAM
       refetchOnWindowFocus: true, // Auto-sincronización reactiva al volver a la ventana
+      refetchIntervalInBackground: false, // Pestaña Oculta = Tráfico Cero (db-perf-review)
       retry: 1,
     },
   },
@@ -27,7 +28,7 @@ const queryClient = new QueryClient({
 function AppContent() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const { activeTab, navigateToTab, navigateToDriver } = useNavigation();
-  useRealtimeSync(); // Sincronización en vivo vía WebSockets
+  useRealtimeSync(isAuthenticated); // Reactividad Push Zero-Quota vía SSE /api/events
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('theme') === 'dark';
   });

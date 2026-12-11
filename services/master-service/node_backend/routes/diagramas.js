@@ -1,6 +1,15 @@
 const express = require('express');
 const db = require('../utils/db');
 const { supabase, normalizar, mesesAbrev } = require('../utils/shared');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
+const { triggerQueueFlushSoon } = require('./syncQueue');
+const reactivityHub = require('../utils/reactivityHub');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizePostgrestValue(raw) {
+    return String(raw || '').replace(/[,()"'\\\r\n]/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
 function parseMesTab(mesTab) {
     const parts = String(mesTab || '').trim().split('-');
@@ -80,7 +89,7 @@ function contabilizarDias(diasMap) {
     };
 }
 
-module.exports = function createDiagramasRouter() {
+function createDiagramasRouter() {
     const router = express.Router();
 
     // 1. GET /api/diagramas/parametros — Diccionario de parámetros
@@ -404,11 +413,19 @@ module.exports = function createDiagramasRouter() {
                     diagramasMeses = resD.rows || [];
                 }
             } else {
-                const { data, error } = await supabase
+                const safeTerm = sanitizePostgrestValue(idOrNombre);
+                if (!safeTerm) {
+                    return res.status(400).json({ success: false, error: 'Parámetro de chofer inválido.' });
+                }
+                let chQuery = supabase
                     .from('choferes')
-                    .select('*, servicios_choferes(denominacion)')
-                    .or(`id.eq.${idOrNombre},legajo.eq.${idOrNombre},nombre.ilike.%${idOrNombre}%`)
-                    .limit(1);
+                    .select('*, servicios_choferes(denominacion)');
+                if (UUID_RE.test(safeTerm)) {
+                    chQuery = chQuery.eq('id', safeTerm);
+                } else {
+                    chQuery = chQuery.or(`legajo.eq.${safeTerm},nombre.ilike.%${safeTerm}%`);
+                }
+                const { data, error } = await chQuery.limit(1);
                 if (error) throw error;
                 chofer = data?.[0] || null;
                 if (chofer) {
@@ -447,7 +464,7 @@ module.exports = function createDiagramasRouter() {
     });
 
     // 5. POST /api/diagramas/upsert — Upsert atómico de días por mes (C2 BFF -> C3 PostgreSQL -> eor_sync_queue)
-    router.post('/upsert', async (req, res) => {
+    router.post('/upsert', requireOperatorAuth, async (req, res) => {
         try {
             const body = req.body || {};
             const choferId = body.choferId || body.chofer_id;
@@ -581,6 +598,13 @@ module.exports = function createDiagramasRouter() {
                 }
             }
 
+            triggerQueueFlushSoon();
+            reactivityHub.emitInvalidation({
+                scope: 'diagramas',
+                choferId,
+                mesTab: actualizados[0]?.mes_tab || null
+            });
+
             res.json({
                 success: true,
                 fuente: 'POSTGRES_UPSERT',
@@ -593,4 +617,7 @@ module.exports = function createDiagramasRouter() {
     });
 
     return router;
-};
+}
+
+createDiagramasRouter.sanitizePostgrestValue = sanitizePostgrestValue;
+module.exports = createDiagramasRouter;

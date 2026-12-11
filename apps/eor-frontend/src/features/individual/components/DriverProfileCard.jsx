@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { Camera, Check, Copy, Link as LinkIcon, MessageCircle, User } from 'lucide-react';
 import { supabase } from '@/api/supabaseClient';
+import { apiClient } from '@/api/apiClient';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { copyToClipboard } from '@/utils/clipboard';
@@ -97,17 +98,11 @@ export const DriverProfileCard = ({ chofer, tripsMap }) => {
       }
 
       // 6. Notificar al backend de forma asíncrona para actualizar caché RAM y respaldo en Sheets
-      try {
-        fetch('/api/subir-foto', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            dni: rawDni || chofer.dni,
-            chofer_id: choferId,
-            fotoUrl: publicUrl
-          })
-        }).catch(() => {});
-      } catch (_) {}
+      apiClient.notifyPhotoUpdated({
+        dni: rawDni || chofer.dni,
+        chofer_id: choferId,
+        fotoUrl: publicUrl,
+      });
 
       // 7. Invalidar queries para refrescar estado en React Query
       await Promise.all([
@@ -138,16 +133,23 @@ export const DriverProfileCard = ({ chofer, tripsMap }) => {
   const wspCorpLink = getWspLink(chofer.telef_corp);
   const totalKm = parseFloat(chofer.total_km) || 0;
 
-  // Cálculo reactivo de ciclos de liquidación (período actual y ciclo anterior sep 26 - oct 25)
+  // Cálculo reactivo de ciclos de liquidación (del 26 al 25 en zona horaria Argentina)
   const ciclosData = useMemo(() => {
+    const computed = calcularCiclosComparativos(tripsMap || {});
     if (tripsMap && Object.keys(tripsMap).length > 0) {
-      return calcularCiclosComparativos(tripsMap);
+      return computed;
     }
     return {
-      actual: { km: Number(chofer?.km_ciclo) || 0, label: chofer?.ciclo_label || 'oct 26 - nov 25' },
-      anterior: { km: 0, label: 'sep 26 - oct 25' }
+      actual: {
+        km: Number(chofer?.km_ciclo) || 0,
+        label: chofer?.ciclo_label || computed.actual.label,
+      },
+      anterior: {
+        km: Number(chofer?.km_ciclo_anterior) || 0,
+        label: chofer?.ciclo_anterior_label || computed.anterior.label,
+      },
     };
-  }, [tripsMap, chofer?.km_ciclo, chofer?.ciclo_label]);
+  }, [tripsMap, chofer?.km_ciclo, chofer?.km_ciclo_anterior, chofer?.ciclo_label, chofer?.ciclo_anterior_label]);
 
   const cicloActual = ciclosData.actual;
   const cicloAnterior = ciclosData.anterior;

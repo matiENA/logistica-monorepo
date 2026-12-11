@@ -27,6 +27,15 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setIsLoading(false);
     }
+
+    const handleUnauthorized = () => {
+      localStorage.removeItem('eor_session_token');
+      localStorage.removeItem('eor_session_role');
+      localStorage.removeItem('usuarioActivo');
+      setUser(null);
+    };
+    window.addEventListener('eor:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('eor:unauthorized', handleUnauthorized);
   }, []);
 
   /**

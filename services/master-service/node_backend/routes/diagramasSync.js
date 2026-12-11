@@ -8,6 +8,7 @@
 
 const express = require('express');
 const db = require('../utils/db');
+const reactivityHub = require('../utils/reactivityHub');
 const { 
     fetchRango, 
     getTabName, 
@@ -284,6 +285,7 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
           END $$;
         `;
         await db.query(sqlQuery);
+        reactivityHub.emitInvalidation({ scope: 'diagramas', mesTab });
         console.log(`✅ [Partición 5] Upsert completado en Supabase: ${deltaBatch.length} registros (${nuevosCount} nuevos, ${modificadosCount} modificados, ${omitidosCount} omitidos idénticos) en ${Date.now() - t0}ms.`);
     } else {
         console.log(`✅ [Partición 5] Sin cambios pendientes. Todos los ${omitidosCount} diagramas idénticos (Diffing O(1) Zero Egress).`);

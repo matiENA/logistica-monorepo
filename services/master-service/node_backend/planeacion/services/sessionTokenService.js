@@ -7,9 +7,11 @@ exports.SESSION_TTL_SECONDS = void 0;
 exports.assertSessionSecretConfigured = assertSessionSecretConfigured;
 exports.signSessionToken = signSessionToken;
 exports.signLegacyAuthToken = signLegacyAuthToken;
+exports.verifyLegacyAuthToken = verifyLegacyAuthToken;
 exports.verifySessionToken = verifySessionToken;
 exports.parseCookieHeader = parseCookieHeader;
 exports.extractSessionFromRequest = extractSessionFromRequest;
+exports.extractOperatorSession = extractOperatorSession;
 exports.setPersistentSessionCookie = setPersistentSessionCookie;
 exports.clearPersistentSessionCookie = clearPersistentSessionCookie;
 const node_crypto_1 = __importDefault(require("node:crypto"));
@@ -69,6 +71,52 @@ function signSessionToken(userId, rol, ttlSeconds = exports.SESSION_TTL_SECONDS)
     return `${encodedPayload}.${toBase64Url(sig)}`;
 }
 /**
+ * Verifica un token HMAC-SHA256 emitido para sesiones de operadores DASH / EOR (scope: 'legacy_auth').
+ */
+function verifyLegacyAuthToken(token) {
+    if (!token || typeof token !== 'string')
+        return null;
+    const trimmed = token.trim();
+    const dotIdx = trimmed.indexOf('.');
+    if (dotIdx <= 0 || dotIdx === trimmed.length - 1)
+        return null;
+    const encodedPayload = trimmed.slice(0, dotIdx);
+    const encodedSig = trimmed.slice(dotIdx + 1);
+    try {
+        const expectedSig = node_crypto_1.default
+            .createHmac('sha256', getSigningKey())
+            .update(encodedPayload)
+            .digest();
+        const providedSig = fromBase64Url(encodedSig);
+        if (expectedSig.length !== providedSig.length)
+            return null;
+        if (!node_crypto_1.default.timingSafeEqual(expectedSig, providedSig))
+            return null;
+        const decoded = JSON.parse(fromBase64Url(encodedPayload).toString('utf8'));
+        if (!decoded ||
+            decoded.scope !== 'legacy_auth' ||
+            (typeof decoded.sub !== 'string' && typeof decoded.sub !== 'number') ||
+            !String(decoded.sub).trim() ||
+            typeof decoded.exp !== 'number' ||
+            typeof decoded.iat !== 'number') {
+            return null;
+        }
+        const now = Math.floor(Date.now() / 1000);
+        if (decoded.exp <= now)
+            return null;
+        return {
+            sub: String(decoded.sub).trim(),
+            rol: String(decoded.rol || 'operador').trim().toLowerCase(),
+            scope: 'legacy_auth',
+            iat: decoded.iat,
+            exp: decoded.exp,
+        };
+    }
+    catch {
+        return null;
+    }
+}
+/**
  * Firma un token HMAC-SHA256 para sesiones legacy DASH/EOR (/api/auth/login).
  */
 function signLegacyAuthToken(userId, rol = 'operador', ttlSeconds = exports.SESSION_TTL_SECONDS) {
@@ -86,6 +134,52 @@ function signLegacyAuthToken(userId, rol = 'operador', ttlSeconds = exports.SESS
         .update(encodedPayload)
         .digest();
     return `${encodedPayload}.${toBase64Url(sig)}`;
+}
+/**
+ * Verifica un token HMAC-SHA256 emitido para sesiones de operadores DASH / EOR (scope: 'legacy_auth').
+ */
+function verifyLegacyAuthToken(token) {
+    if (!token || typeof token !== 'string')
+        return null;
+    const trimmed = token.trim();
+    const dotIdx = trimmed.indexOf('.');
+    if (dotIdx <= 0 || dotIdx === trimmed.length - 1)
+        return null;
+    const encodedPayload = trimmed.slice(0, dotIdx);
+    const encodedSig = trimmed.slice(dotIdx + 1);
+    try {
+        const expectedSig = node_crypto_1.default
+            .createHmac('sha256', getSigningKey())
+            .update(encodedPayload)
+            .digest();
+        const providedSig = fromBase64Url(encodedSig);
+        if (expectedSig.length !== providedSig.length)
+            return null;
+        if (!node_crypto_1.default.timingSafeEqual(expectedSig, providedSig))
+            return null;
+        const decoded = JSON.parse(fromBase64Url(encodedPayload).toString('utf8'));
+        if (!decoded ||
+            decoded.scope !== 'legacy_auth' ||
+            (typeof decoded.sub !== 'string' && typeof decoded.sub !== 'number') ||
+            !String(decoded.sub).trim() ||
+            typeof decoded.exp !== 'number' ||
+            typeof decoded.iat !== 'number') {
+            return null;
+        }
+        const now = Math.floor(Date.now() / 1000);
+        if (decoded.exp <= now)
+            return null;
+        return {
+            sub: String(decoded.sub).trim(),
+            rol: String(decoded.rol || 'operador').trim().toLowerCase(),
+            scope: 'legacy_auth',
+            iat: decoded.iat,
+            exp: decoded.exp,
+        };
+    }
+    catch {
+        return null;
+    }
 }
 /**
  * Verifica firma HMAC-SHA256, expiración y rol esperado en tiempo constante (O(1)).
@@ -183,6 +277,22 @@ function extractSessionFromRequest(req, expectedRol) {
             return verified;
     }
     return null;
+}
+/**
+ * Extrae cualquier sesión autenticada válida (EOR/DASH legacy_auth o Planeación coordinacion/taller).
+ */
+function extractOperatorSession(req) {
+    const authHeader = req.headers?.authorization;
+    if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+        const bearerToken = authHeader.slice(7).trim();
+        const legacy = verifyLegacyAuthToken(bearerToken);
+        if (legacy)
+            return legacy;
+        const planeacion = verifySessionToken(bearerToken);
+        if (planeacion)
+            return planeacion;
+    }
+    return extractSessionFromRequest(req);
 }
 function isSecureRequest(req) {
     if (req.secure)

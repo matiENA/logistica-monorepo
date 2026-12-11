@@ -8,9 +8,7 @@ if (typeof dns.setDefaultResultOrder === 'function') {
     dns.setDefaultResultOrder('ipv4first');
 }
 
-// Desactivar rechazo estricto de certificados intermedios para TLS de Supabase / Pooler
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
+// TLS con certificados autofirmados de Supavisor se configura exclusivamente en poolConfig.ssl
 const { Pool } = require('pg');
 
 const DATABASE_URL = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
@@ -42,8 +40,8 @@ const poolConfig = {
     // ⚡ 5. Reciclar conexiones periódicamente para forzar la recolección de basura del GC
     maxUses: parseInt(process.env.PG_MAX_USES || '7500', 10),
 
-    // ⚡ 6. Zona horaria oficial para Argentina (-03:00)
-    options: "-c timezone=America/Argentina/Buenos_Aires",
+    // ⚡ 6. Zona horaria oficial para Argentina (-03:00) y visibilidad de pgcrypto en esquema extensions
+    options: "-c timezone=America/Argentina/Buenos_Aires -c search_path=public,extensions",
 
     // SSL seguro para Supabase / Render / Neon / AWS RDS con rejectUnauthorized en false
     ssl: {

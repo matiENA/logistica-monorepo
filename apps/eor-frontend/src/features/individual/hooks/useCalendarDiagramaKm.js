@@ -6,6 +6,7 @@ import {
   buildUpdatedTira,
   calcularContabilizador,
 } from '@/utils/diagramaUtils';
+import { getArgentinaBaseDate } from '@/utils/dateCycleUtils';
 
 export { calcularContabilizador };
 
@@ -39,16 +40,16 @@ export function clasificarIsp(isp) {
  * Hook para consultar el calendario con diagramas y KMs pre-agregados
  * desde public.view_calendario_diagrama_km vía Node.js backend
  */
-export const useCalendarDiagramaKm = (choferId, zoomLevel = 3, baseDate = new Date()) => {
+export const useCalendarDiagramaKm = (choferId, zoomLevel = 3, baseDate = getArgentinaBaseDate()) => {
   const queryClient = useQueryClient();
 
-  // Construir las claves de pestañas objetivo
+  // Construir las claves de pestañas objetivo (incluye mes -2 en zoom 3 para cubrir del día 26 al 31 del ciclo anterior)
   const targetTabs = [];
   const year = baseDate.getFullYear();
   const monthIdx = baseDate.getMonth();
 
   if (zoomLevel === 3) {
-    [-1, 0, 1].forEach((offset) => {
+    [-2, -1, 0, 1].forEach((offset) => {
       const d = new Date(year, monthIdx + offset, 1);
       const m = d.getMonth();
       const yShort = String(d.getFullYear()).slice(-2);
