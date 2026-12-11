@@ -5,10 +5,38 @@ const assert = require("node:assert/strict");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
 const { pool } = require("../db/index.js");
-const { hotRamBaseService } = require("../services/hotRamBaseService.js");
+const { hotRamBaseService, ConflictError } = require("../services/hotRamBaseService.js");
 
-test("E2E multitask: salida con tareas pendientes -> regenera PREASIGNADOS -> retoma no-destructiva -> cold + timeline", async () => {
-  // 1. Buscar un tractor libre, una zona con >=2 encargados y >=2 boxes, y una segunda zona destino
+test("E2E 2 tablas: ubicacion + circuitos_intervenciones + bloqueo inter-zona + pool global TERMINADO + zonas 0 encargados + 0 v_circuito_timeline", async () => {
+  // 1. Verificar ausencia de v_circuito_timeline, procesos/procesos_cold y existencia de ubicacion sin salio_con_pendientes
+  const viewCheck = await pool.query(`
+    SELECT table_schema, table_name
+    FROM information_schema.views
+    WHERE table_name = 'v_circuito_timeline' AND table_schema IN ('base', 'public')
+  `);
+  assert.equal(viewCheck.rows.length, 0, "v_circuito_timeline debe estar eliminada");
+
+  const tableCheck = await pool.query(`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'base'
+      AND table_name IN ('ubicacion', 'procesos', 'procesos_cold')
+  `);
+  const tableNames = tableCheck.rows.map((r) => r.table_name);
+  assert.equal(tableNames.includes("ubicacion"), true, "base.ubicacion debe existir");
+  assert.equal(tableNames.includes("procesos"), false, "base.procesos no debe existir");
+  assert.equal(tableNames.includes("procesos_cold"), false, "base.procesos_cold debe estar eliminada");
+
+  const colCheck = await pool.query(`
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'base'
+      AND table_name = 'ubicacion'
+      AND column_name = 'salio_con_pendientes'
+  `);
+  assert.equal(colCheck.rows.length, 0, "salio_con_pendientes debe estar eliminada");
+
+  // 2. Buscar un tractor libre, una zona con >=2 encargados y >=2 boxes, y una zona con 1 encargado
   const assetRes = await pool.query(`
     SELECT t.id AS tractor_id, t.dominio AS tractor_dominio
     FROM base.tractores t
@@ -20,7 +48,7 @@ test("E2E multitask: salida con tareas pendientes -> regenera PREASIGNADOS -> re
   assert.equal(assetRes.rows.length, 1, "Debe existir al menos un tractor libre");
   const { tractor_id: tractorId, tractor_dominio: tractorDominio } = assetRes.rows[0];
 
-  const zoneEncRes = await pool.query(`
+  const zoneMultiRes = await pool.query(`
     SELECT z.id AS zone_id, z.zone_name,
            array_agg(DISTINCT ut.id) AS encargados_ids,
            array_agg(DISTINCT b.id) AS boxes_ids
@@ -31,200 +59,238 @@ test("E2E multitask: salida con tareas pendientes -> regenera PREASIGNADOS -> re
     HAVING count(DISTINCT ut.id) >= 2 AND count(DISTINCT b.id) >= 2
     LIMIT 1
   `);
-  assert.equal(
-    zoneEncRes.rows.length,
-    1,
-    "Debe existir una zona con >= 2 encargados_zona y >= 2 boxes para probar multitask"
-  );
-  const zoneA = zoneEncRes.rows[0].zone_id;
-  const encA = zoneEncRes.rows[0].encargados_ids[0];
-  const encB = zoneEncRes.rows[0].encargados_ids[1];
-  const box1 = zoneEncRes.rows[0].boxes_ids[0];
-  const box2 = zoneEncRes.rows[0].boxes_ids[1];
+  assert.equal(zoneMultiRes.rows.length, 1, "Debe existir una zona con >=2 encargados y >=2 boxes");
+  const zoneA = zoneMultiRes.rows[0].zone_id;
+  const encA = zoneMultiRes.rows[0].encargados_ids[0];
+  const encB = zoneMultiRes.rows[0].encargados_ids[1];
+  const box1 = zoneMultiRes.rows[0].boxes_ids[0];
+  const box2 = zoneMultiRes.rows[0].boxes_ids[1];
 
-  const zoneBRes = await pool.query(
-    `SELECT id FROM base.zones WHERE id <> $1::uuid ORDER BY zone_name ASC LIMIT 1`,
-    [zoneA]
-  );
-  assert.equal(zoneBRes.rows.length, 1, "Debe existir una segunda zona destino");
-  const zoneB = zoneBRes.rows[0].id;
+  const zoneSingleRes = await pool.query(`
+    SELECT z.id AS zone_id,
+           (array_agg(ut.id))[1] AS sole_enc_id
+    FROM base.zones z
+    JOIN base.usuarios_taller ut ON ut.zone_id = z.id AND ut.rol = 'encargado_zona'
+    WHERE z.id <> $1::uuid
+    GROUP BY z.id
+    HAVING count(DISTINCT ut.id) = 1
+    LIMIT 1
+  `, [zoneA]);
+  assert.equal(zoneSingleRes.rows.length, 1, "Debe existir una segunda zona con 1 encargado");
+  const zoneB = zoneSingleRes.rows[0].zone_id;
+  const soleEncB = zoneSingleRes.rows[0].sole_enc_id;
+
+  const zoneZeroRes = await pool.query(`
+    SELECT z.id AS zone_id
+    FROM base.zones z
+    LEFT JOIN base.usuarios_taller ut ON ut.zone_id = z.id AND ut.rol = 'encargado_zona'
+    WHERE z.id NOT IN ($1::uuid, $2::uuid)
+    GROUP BY z.id
+    HAVING count(ut.id) = 0
+    LIMIT 1
+  `, [zoneA, zoneB]);
+  const zoneZero = zoneZeroRes.rows[0]?.zone_id || null;
 
   let circuitoId = null;
   try {
-    // Alta de circuito + holds multitask en ZoneA (EncA + EncB) + hold siguiente en ZoneB
+    // Paso 1: Alta circuito + preasignación multi-encargado en ZoneA y directa (0 pop-up) en ZoneB (0 filas en base.ubicacion)
     const created = await hotRamBaseService.altaCircuito({
       tractorId,
-      tractorN: "555",
+      tractorN: "777",
     });
     circuitoId = created.circuito_id;
 
-    const holdEncA = await hotRamBaseService.crearHold({
+    const holdA = await hotRamBaseService.crearHold({
       circuitoId,
       zoneId: zoneA,
       tractorId,
-      encargadoId: encA,
+      encargadosIds: [encA, encB],
       orden: 1,
     });
-    const holdEncB = await hotRamBaseService.crearHold({
+    assert.equal(holdA.encargadoId, null, "Coordinación trabaja sobre circuitos_intervenciones, sin encargado_id en ubicacion");
+
+    // Re-dropear en la misma zona con los mismos encargados NO duplica card (1 única card PREASIGNADO en ZoneA)
+    const holdADup = await hotRamBaseService.crearHold({
       circuitoId,
       zoneId: zoneA,
       tractorId,
-      encargadoId: encB,
-      orden: 2,
+      encargadosIds: [encA, encB],
     });
-    const holdZoneB = await hotRamBaseService.crearHold({
+    assert.equal(holdADup.id, holdA.id, "Debe reutilizar la única card PREASIGNADO de ZoneA");
+
+    const holdB = await hotRamBaseService.crearHold({
       circuitoId,
       zoneId: zoneB,
       tractorId,
-      orden: 3,
+      orden: 2,
     });
+    assert.equal(holdB.encargadoId, null, "La card PREASIGNADO mantiene encargadoId = null (la intervención en DB resuelve soleEncB)");
 
-    // EncA ingresa a Box 1
-    console.log("[E2E] Paso 1: activarHold Box 1...");
-    await hotRamBaseService.activarHold(holdEncA.id, box1, true, encA, "adentro");
-
-    // CASO 1: EncB (otro encargado de la misma zona) ejecuta FINALIZAR -> salida con tareas pendientes
-    console.log("[E2E] Paso 2: FINALIZAR parcial por EncB...");
-    const exitRes = await hotRamBaseService.actualizarProceso(holdEncA.id, {
-      action: "FINALIZAR",
-      actorUsuarioId: encB,
-      origen: "taller",
-    });
-    assert.equal(exitRes.salio_con_pendientes, true);
-    assert.equal(exitRes.encargado_id, null, "No debe atribuir tz terminado a UUID de usuario pendiente");
-    assert.ok(exitRes.salida_at);
-
-    // Verificar estado físico en DB de P_stay y del hold regenerado para EncA
-    const dbRowsRes = await pool.query(
-      `SELECT id, zone_id, llegada_zona_at, ingreso_box_at, salida_at, anulado_at, salio_con_pendientes, encargado_id, encargado_confirmado_at
-       FROM base.procesos
-       WHERE circuito_id = $1::uuid
-       ORDER BY pendiente_at ASC`,
+    // Verificar 0 filas creadas en base.ubicacion al preasignar desde Coordinación
+    const ubiInit = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM base.ubicacion WHERE circuito_id = $1::uuid`,
       [circuitoId]
     );
-    const pStay = dbRowsRes.rows.find((r) => r.id === holdEncA.id);
-    assert.ok(pStay);
-    assert.equal(pStay.anulado_at, null, "No debe interrumpirse (anulado_at = NULL)");
-    assert.equal(pStay.encargado_id, null, "Titular desvinculado en fila saliente");
-    assert.equal(pStay.encargado_confirmado_at, null);
-    assert.equal(pStay.salio_con_pendientes, true);
+    assert.equal(ubiInit.rows[0].cnt, 0, "Coordinación no debe generar filas en base.ubicacion");
 
-    const regenHoldA = dbRowsRes.rows.find(
-      (r) => r.id !== holdEncA.id && r.zone_id === zoneA && r.encargado_id === encA && !r.salida_at && !r.llegada_zona_at
+    // Verificar tabla base.circuitos_intervenciones: 2 filas en ZoneA + 1 fila auto-creada en ZoneB (todas empezo_at=NULL, termino_at=NULL)
+    const ivInit = await pool.query(
+      `SELECT id, zone_id, encargado_id, empezo_at, termino_at
+       FROM base.circuitos_intervenciones
+       WHERE circuito_id = $1::uuid AND anulado_at IS NULL
+       ORDER BY asignado_at ASC, id ASC`,
+      [circuitoId]
     );
-    assert.ok(regenHoldA, "Debe regenerarse una fila PREASIGNADO para EncA en ZoneA");
+    assert.equal(ivInit.rows.length, 3);
+    assert.equal(ivInit.rows.every((r) => r.empezo_at === null && r.termino_at === null), true);
+    const ivEncA = ivInit.rows.find((r) => r.zone_id === zoneA && r.encargado_id === encA);
+    const ivEncB = ivInit.rows.find((r) => r.zone_id === zoneA && r.encargado_id === encB);
+    const ivZoneB = ivInit.rows.find((r) => r.zone_id === zoneB && r.encargado_id === soleEncB);
+    assert.ok(ivEncA && ivEncB && ivZoneB);
 
-    // Verificar proyección Hot RAM C1
-    let snap = await hotRamBaseService.getBoardSnapshot();
-    const termCard = snap.activos.find((a) => a.proceso_id === holdEncA.id);
-    assert.ok(termCard, "La card saliente debe aparecer en activos[] (TERMINADOS)");
-    assert.equal(termCard.salio_con_pendientes, true);
-    assert.equal(termCard.tareas_pendientes_count, 2);
-    assert.equal(termCard.siguiente_destino?.zone_id, zoneB, "siguiente_destino debe ignorar ZoneA y apuntar a ZoneB");
+    // Paso 2: EncB (cualquier encargado_zona de ZoneA) mueve libremente a Box 1 -> Box 2 -> PENDIENTE local
+    const startedBox1 = await hotRamBaseService.activarHold(holdA.id, box1, true, encB, "adentro");
+    assert.equal(startedBox1.encargado_id, null);
+    const originalArrivalIso = startedBox1.llegada_at;
 
-    const preHoldCard = snap.holds.find((h) => h.circuito_id === circuitoId && h.zone_id === zoneA);
-    assert.ok(preHoldCard, "Los faltantes deben aparecer agrupados en holds[] (PREASIGNADOS)");
-    assert.equal(preHoldCard.es_reingreso_pendientes, true);
-    assert.equal(preHoldCard.tareas_pendientes_count, 2);
-    assert.equal(preHoldCard.asignaciones_zona?.length, 2, "Solo deben figurar los 2 encargados faltantes");
+    // Bloqueo estricto inter-zona: mientras está activa en ZoneA, ZoneB NO puede tomar la unidad (ConflictError 409)
+    await assert.rejects(
+      () => hotRamBaseService.activarHold(holdB.id, null, false, soleEncB, null),
+      ConflictError,
+      "j2 de ZoneB no puede sacar una unidad activa en ZoneA"
+    );
 
-    const timeline = snap.circuitos_timelines[circuitoId] || [];
-    const stepStay = timeline.find((s) => s.proceso_id === holdEncA.id);
-    assert.equal(stepStay?.status, "SALIDA_CON_PENDIENTES");
-
-    // Verificar QR resolve mientras coexisten TERMINADO + PREASIGNADOS faltantes
-    const qrRes = await hotRamBaseService.resolveDominioTractorForQr(tractorDominio, zoneA, encB);
-    assert.equal(qrRes.mi_zona?.estado_en_zona, "TERMINADO");
-    assert.equal(qrRes.mi_zona?.salio_con_pendientes, true);
-    assert.equal(qrRes.mi_zona?.pendientes_en_zona_count, 2);
-    assert.ok(qrRes.mi_zona?.hold_pendiente_id);
-
-    // Verificar entrega sin destinoZoneId explícito -> debe elegir ZoneB (nunca ZoneA)
-    const entregaRes = await hotRamBaseService.confirmarEntregaProceso(holdEncA.id, {
-      actorUsuarioId: encB,
-      origen: "taller",
-      destinoZoneId: null,
-    });
-    assert.equal(entregaRes.destino_zone_id, zoneB);
-
-    // CASO 2: Retoma desde TERMINADO hacia Box 2 con EncB -> activa hold propio sin revertir P_stay
-    console.log("[E2E] Paso 3: REABRIR no-destructivo por EncB en Box 2...");
-    const reopenRes = await hotRamBaseService.actualizarProceso(holdEncA.id, {
-      action: "REABRIR",
-      targetEstado: "INICIO",
+    // Box 1 -> Box 2: cierra Box 1 (salida_at) y abre Box 2 (ingreso_box_at) preservando llegada_zona_at original
+    const movedBox2 = await hotRamBaseService.actualizarProceso(startedBox1.proceso_id, {
       boxId: box2,
-      estado: "adentro",
+      estado: "afuera",
+      actorUsuarioId: encA,
+      origen: "taller",
+    });
+    assert.notEqual(movedBox2.proceso_id, startedBox1.proceso_id, "Mover Box 1 -> Box 2 debe crear nueva fila cerrando Box 1");
+    assert.equal(movedBox2.encargado_id, null);
+    assert.equal(movedBox2.llegada_at, originalArrivalIso, "No debe falsificar llegada_zona_at al cambiar de box");
+
+    const box1Row = await pool.query(`SELECT ingreso_box_at, salida_at FROM base.ubicacion WHERE id = $1::uuid`, [startedBox1.proceso_id]);
+    assert.ok(box1Row.rows[0].ingreso_box_at && box1Row.rows[0].salida_at, "Box 1 debe conservar entrada y salida tz");
+
+    // En ProcesoTimelineBar, los movimientos contiguos de Box 1 -> Box 2 se colapsan en 1 solo paso EN_CURSO de ZoneA
+    let snap = await hotRamBaseService.getBoardSnapshot();
+    const tlDuringBoxes = (snap.circuitos_timelines[circuitoId] || []).filter((s) => s.zone_id === zoneA);
+    assert.equal(tlDuringBoxes.length, 1, "Los cambios de box contiguos en la misma zona deben colapsarse en 1 paso en timeline");
+    assert.equal(tlDuringBoxes[0].status, "EN_CURSO");
+
+    // Mover Box 2 -> PENDIENTE local (j2): cierra Box 2 (salida_at) y marca vista_pendiente_taller = true sin alterar llegada_zona_at
+    const movedPendingLocal = await hotRamBaseService.actualizarProceso(movedBox2.proceso_id, {
+      action: "MOVER_A_PENDIENTE_TALLER",
       actorUsuarioId: encB,
       origen: "taller",
     });
-    assert.equal(reopenRes.proceso_id, holdEncB.id, "Debe activar la fila PREASIGNADO propia de EncB");
+    assert.equal(movedPendingLocal.vista_pendiente_taller, true);
 
-    const pStayAfterReopen = await pool.query(
-      `SELECT salida_at, salio_con_pendientes FROM base.procesos WHERE id = $1::uuid`,
-      [holdEncA.id]
-    );
-    assert.ok(pStayAfterReopen.rows[0].salida_at, "P_stay NO debe revertirse");
-    assert.equal(pStayAfterReopen.rows[0].salio_con_pendientes, true);
+    const box2Row = await pool.query(`SELECT salida_at FROM base.ubicacion WHERE id = $1::uuid`, [movedBox2.proceso_id]);
+    assert.ok(box2Row.rows[0].salida_at, "Salir de Box 2 a PENDIENTE debe registrar salida_at del Box 2");
 
-    // Completar EncA (checkbox) y luego finalizar EncB en Box 2 (openCount = 1 -> cierre normal)
-    await hotRamBaseService.completarAsignacionZona(regenHoldA.id, encA);
-    const finalRes = await hotRamBaseService.actualizarProceso(holdEncB.id, {
+    // Verificar proyección diferenciada: /taller y /qr lo ven en PENDIENTE (holds), /coordinacion lo ve en RESERVADO (activos) sin el booleano
+    snap = await hotRamBaseService.getBoardSnapshot();
+    const liteTaller = hotRamBaseService.buildLiteTallerBoardPayload(snap, zoneA, true);
+    assert.ok(liteTaller.holds.some((h) => h.hold_id === movedPendingLocal.proceso_id), "Taller/QR debe ver la card en PENDIENTE");
+    assert.equal(liteTaller.activos.some((a) => a.proceso_id === movedPendingLocal.proceso_id), false);
+
+    const coordPayload = hotRamBaseService.buildCoordinacionBoardPayload(snap);
+    const coordCard = coordPayload.activos.find((a) => a.proceso_id === movedPendingLocal.proceso_id);
+    assert.ok(coordCard, "Coordinación debe seguir viéndola en activos (RESERVADO) leyendo los tz reales");
+    assert.equal(coordCard.llegada_at, originalArrivalIso, "llegada_zona_at permanece inmutable (0 falsificación)");
+    assert.equal("vista_pendiente_taller" in coordCard, false, "Coordinación no consume vista_pendiente_taller");
+
+    // Paso 3: EncA completa su checkbox (100% desacoplado de ubicación física), EncB queda sin tildar
+    const checkARes = await hotRamBaseService.completarAsignacionZona(ivEncA.id, encA);
+    assert.equal(checkARes.completedIntervencionId, ivEncA.id);
+    assert.ok(checkARes.termino_at);
+
+    // Paso 4: Pasar a TERMINADO en ZoneA quedando EncB con termino_at = NULL:
+    // - Cierra estadía como TERMINADO (verde en timeline, 0 pill naranja)
+    // - Agenda 1 único PREASIGNADO en ZoneA movido al final del orden (después de ZoneB)
+    // - Renderiza 1 ÚNICA card visible en ZoneA (TERMINADO durante handoff)
+    const finA = await hotRamBaseService.actualizarProceso(movedPendingLocal.proceso_id, {
       action: "FINALIZAR",
       actorUsuarioId: encB,
       origen: "taller",
     });
-    assert.equal(finalRes.salio_con_pendientes, false);
-    assert.equal(finalRes.encargado_id, encB);
+    assert.ok(finA.salida_at);
 
-    // CASO 3: Retoma desde TERMINADO normal por otro encargado/box sin hold previo -> inserta nueva fila sin revertir EncB
-    console.log("[E2E] Paso 4: REABRIR normal por EncA en Box 1...");
-    const spawnRes = await hotRamBaseService.actualizarProceso(holdEncB.id, {
-      action: "REABRIR",
-      targetEstado: "INICIO",
-      boxId: box1,
-      estado: "adentro",
-      actorUsuarioId: encA,
-      origen: "taller",
-    });
-    assert.notEqual(spawnRes.proceso_id, holdEncB.id, "Debe crear una fila nueva para EncA en Box 1");
-    assert.equal(spawnRes.encargado_id, encA);
+    snap = await hotRamBaseService.getBoardSnapshot();
+    const zoneAActivos = snap.activos.filter((a) => a.circuito_id === circuitoId && a.zone_id === zoneA);
+    const zoneAHolds = snap.holds.filter((h) => h.circuito_id === circuitoId && h.zone_id === zoneA);
+    assert.equal(zoneAActivos.length, 1, "ZoneA debe mostrar exactamente 1 card (TERMINADO)");
+    assert.equal(zoneAHolds.length, 0, "No deben coexistir 2 cards en ZoneA mientras TERMINADO espera handoff");
 
-    const pEncBAfter = await pool.query(
-      `SELECT salida_at FROM base.procesos WHERE id = $1::uuid`,
-      [holdEncB.id]
-    );
-    assert.ok(pEncBAfter.rows[0].salida_at, "El TERMINADO anterior de EncB debe permanecer intacto");
+    const tlAfterFinA = snap.circuitos_timelines[circuitoId] || [];
+    assert.equal(tlAfterFinA.some((s) => s.status === "SALIDA_CON_PENDIENTES"), false, "0 pill naranja en timeline");
+    const preSteps = tlAfterFinA.filter((s) => s.status === "PREASIGNADO");
+    assert.equal(preSteps.length, 2, "Debe haber 2 PREASIGNADOS grises: ZoneB primero, ZoneA al final");
+    assert.equal(preSteps[0].zone_id, zoneB, "ZoneB debe quedar antes en el orden");
+    assert.equal(preSteps[1].zone_id, zoneA, "ZoneA pendiente debe cambiar orden al final");
 
-    // CASO 4: Cierre directo a Cold y verificación en base.v_circuito_timeline (0 UUIDs y SALIDA_CON_PENDIENTES)
-    console.log("[E2E] Paso 5: Cold + v_circuito_timeline...");
-    await hotRamBaseService.actualizarProceso(spawnRes.proceso_id, {
+    // Global TERMINADO pool visible en zona libre (y excluido si ya está en PENDIENTE de ZoneB)
+    const liteZoneBWithTerminado = hotRamBaseService.buildLiteTallerBoardPayload(snap, zoneB, true);
+    assert.equal(liteZoneBWithTerminado.holds.some((h) => h.hold_id === holdB.id && h.liberado_circuito), true, "ZoneB ve la card liberada en PENDIENTE");
+    if (zoneZero) {
+      const liteZoneZero = hotRamBaseService.buildLiteTallerBoardPayload(snap, zoneZero, true);
+      assert.equal(liteZoneZero.activos.some((a) => a.proceso_id === finA.proceso_id && Boolean(a.salida_at)), true, "Pool global TERMINADO visible en otra zona sin hold");
+    }
+
+    // Cuando ZoneB recibe la unidad (ahora que está TERMINADO), TERMINADO desaparece de ZoneA y ZoneA muestra su única card PREASIGNADO
+    const zoneBAct = await hotRamBaseService.activarHold(holdB.id, null, false, soleEncB, null);
+    assert.ok(zoneBAct.proceso_id, "Activar holdB genera una nueva fila física en base.ubicacion para ZoneB");
+    snap = await hotRamBaseService.getBoardSnapshot();
+    assert.equal(snap.activos.filter((a) => a.circuito_id === circuitoId && a.zone_id === zoneA).length, 0);
+    assert.equal(snap.holds.filter((h) => h.circuito_id === circuitoId && h.zone_id === zoneA).length, 1);
+
+    // Finalizar ZoneB y probar zona de 0 encargados (encargado_id = NULL) si existe
+    await hotRamBaseService.completarAsignacionZona(ivZoneB.id, soleEncB);
+    const finB = await hotRamBaseService.actualizarProceso(zoneBAct.proceso_id, {
       action: "FINALIZAR",
-      actorUsuarioId: encA,
+      actorUsuarioId: soleEncB,
       origen: "taller",
     });
+    if (zoneZero) {
+      const holdZero = await hotRamBaseService.crearHold({
+        circuitoId,
+        zoneId: zoneZero,
+        tractorId,
+        orden: 3,
+      });
+      assert.equal(holdZero.encargadoId, null, "Zona de 0 encargados guarda encargado_id = NULL");
+      const zeroAct = await hotRamBaseService.activarHold(holdZero.id, null, false, null, null);
+      await hotRamBaseService.actualizarProceso(zeroAct.proceso_id, { action: "FINALIZAR", origen: "coordinacion" });
+      const zeroOpen = await pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM base.circuitos_intervenciones WHERE circuito_id = $1::uuid AND zone_id = $2::uuid AND termino_at IS NULL AND anulado_at IS NULL`,
+        [circuitoId, zoneZero]
+      );
+      assert.equal(zeroOpen.rows[0].cnt, 0, "FINALIZAR en zona de 0 encargados cierra su intervención genérica");
+    }
+    assert.ok(finB.salida_at);
+
+    // Paso 5: EncB (único pendiente restante en ZoneA) PUEDE tildar su propio checkbox (openCount === 1 permitido!)
+    const checkBRes = await hotRamBaseService.completarAsignacionZona(ivEncB.id, encB);
+    assert.equal(checkBRes.completedIntervencionId, ivEncB.id);
+
+    // Paso 6: Verificar /trayectoria (dónde estuvo por box + quién y cuándo terminó su intervención)
+    const tray = await hotRamBaseService.getTrayectoriaUnidad({ tractorId });
+    assert.ok(tray.timeline.length >= 3, "Trayectoria debe conservar el historial de cada box");
+    assert.ok(Array.isArray(tray.intervenciones) && tray.intervenciones.length >= 3);
+    const doneIntervs = tray.intervenciones.filter((i) => Boolean(i.termino_at));
+    assert.ok(doneIntervs.length >= 2, "EncA y EncB deben registrar su termino_at exacto en trayectoria");
+
+    // Paso 7: Cierre directo a Cold (sin salio_con_pendientes)
     const coldRes = await hotRamBaseService.cerrarCircuitoDirectoCold(circuitoId, null, "EGRESO");
-    assert.ok(coldRes.archived_rows >= 4);
-
-    const coldCheck = await pool.query(
-      `SELECT salio_con_pendientes FROM base.procesos_cold WHERE id = $1::uuid`,
-      [holdEncA.id]
-    );
-    assert.equal(coldCheck.rows[0]?.salio_con_pendientes, true, "salio_con_pendientes debe trasladarse a Cold");
-
-    const tlRow = await pool.query(
-      `SELECT estado_paso, salio_con_pendientes
-       FROM base.v_circuito_timeline
-       WHERE tractor = $1 AND estado_paso = 'SALIDA_CON_PENDIENTES'
-       LIMIT 1`,
-      [tractorDominio]
-    );
-    assert.equal(tlRow.rows.length, 1);
-    assert.equal(tlRow.rows[0].salio_con_pendientes, true);
+    assert.ok(coldRes.archived_rows >= 3);
   } finally {
     if (circuitoId) {
+      await pool.query(`DELETE FROM base.circuitos_intervenciones WHERE circuito_id = $1::uuid`, [circuitoId]);
       await pool.query(`DELETE FROM base.procesos_notas WHERE circuito_id = $1::uuid`, [circuitoId]);
-      await pool.query(`DELETE FROM base.procesos_cold WHERE circuito_id = $1::uuid`, [circuitoId]);
-      await pool.query(`DELETE FROM base.procesos WHERE circuito_id = $1::uuid`, [circuitoId]);
+      await pool.query(`DELETE FROM base.ubicacion WHERE circuito_id = $1::uuid`, [circuitoId]);
       await pool.query(`DELETE FROM base.circuitos WHERE id = $1::uuid`, [circuitoId]);
       hotRamBaseService.invalidate(false);
     }

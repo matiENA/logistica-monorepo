@@ -8,6 +8,8 @@ const {
     serviceAccountAuth, 
     ID_SPREADSHEET_MASTER,
     ID_SPREADSHEET_DIAGRAMAS,
+    getDiagramasSpreadsheetId,
+    getDiagramasSpreadsheetsMap,
     ID_SHEET_OBSERVACIONES,
     ID_SHEET_APTOS_MEDICOS,
     ID_SHEET_KILOMETROS,
@@ -731,8 +733,9 @@ async function actualizarCacheDesdeGoogle(cacheDatosGlobales, io, ioDash) {
             let hoyAr = getFechaArgentina();
             let anio = hoyAr.getFullYear(); 
             let nombreHojaActual = mesesAbrev[hoyAr.getMonth()] + "-" + String(anio).slice(-2);
+            const diagSheetActualId = getDiagramasSpreadsheetId({ anio, mesTab: nombreHojaActual }) || ID_SPREADSHEET_DIAGRAMAS;
             
-            (await fetchRango(ID_SPREADSHEET_DIAGRAMAS, `'${nombreHojaActual}'!A6:C1000`)).forEach(row => {
+            (await fetchRango(diagSheetActualId, `'${nombreHojaActual}'!A6:C1000`)).forEach(row => {
                 if (row[1] && !["APELLIDO Y NOMBRE", "Personal Activo"].includes(row[1])) {
                     let norm = normalizar(row[1]);
                     if (!resDiagGAS.flota[norm]) { 
@@ -1268,8 +1271,9 @@ async function actualizarCacheDesdeGoogle(cacheDatosGlobales, io, ioDash) {
             let targetMonthNum = d.getMonth() + 1;
             let mesStr = String(targetMonthNum).padStart(2, '0');
             let nombreHoja = mesesAbrev[d.getMonth()] + "-" + String(anio).slice(-2); 
+            const diagSheetId = getDiagramasSpreadsheetId({ anio, mesTab: nombreHoja }) || ID_SPREADSHEET_DIAGRAMAS;
 
-            const rowsSheet = await fetchRango(ID_SPREADSHEET_DIAGRAMAS, `'${nombreHoja}'!A1:AL1000`);
+            const rowsSheet = await fetchRango(diagSheetId, `'${nombreHoja}'!A1:AL1000`);
             if (rowsSheet.length === 0) continue;
 
             let dayColMap = {};
@@ -1609,88 +1613,94 @@ async function actualizarCacheDesdeGoogle(cacheDatosGlobales, io, ioDash) {
 async function syncAllDiagramasToMaster(cacheDatosGlobales = null, io = null) {
     try {
         console.log("🔄 INICIANDO SINCRONIZACIÓN COMPLETA DE DIAGRAMAS -> MASTER (1eQ9Y5diL5fwxYTxvseNgZJFbX-lSUQ13axbp3cLiqPc)...");
-        const resMeta = await serviceAccountAuth.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SPREADSHEET_DIAGRAMAS}` });
-        const allSheets = (resMeta.data.sheets || []).map(s => s.properties.title);
-
-        const monthTabs = allSheets.filter(s => {
-            let low = s.toLowerCase();
-            return mesesAbrev.some(m => low.includes(m.toLowerCase())) && /\d{2}/.test(s);
-        });
+        const sheetIds = Array.from(new Set(
+            Object.values(getDiagramasSpreadsheetsMap()).concat([ID_SPREADSHEET_DIAGRAMAS]).filter(Boolean)
+        ));
 
         let diasLegacyIso = {};
 
-        for (let nombreHoja of monthTabs) {
-            let parts = nombreHoja.split('-');
-            if (parts.length < 2) continue;
-            let mIdx = mesesAbrev.findIndex(m => m.toLowerCase() === parts[0].toLowerCase());
-            if (mIdx === -1) continue;
-            let anioStr = "20" + parts[1].replace(/\D/g, '');
-            let targetMonthNum = mIdx + 1;
-            let mesStr = String(targetMonthNum).padStart(2, '0');
-            let anio = parseInt(anioStr, 10);
+        for (const diagSheetId of sheetIds) {
+            const resMeta = await serviceAccountAuth.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${diagSheetId}` });
+            const allSheets = (resMeta.data.sheets || []).map(s => s.properties.title);
 
-            const rowsSheet = await fetchRango(ID_SPREADSHEET_DIAGRAMAS, `'${nombreHoja}'!A1:AL1000`);
-            if (rowsSheet.length === 0) continue;
+            const monthTabs = allSheets.filter(s => {
+                let low = s.toLowerCase();
+                return mesesAbrev.some(m => low.includes(m.toLowerCase())) && /\d{2}/.test(s);
+            });
 
-            let dayColMap = {};
-            for (let r = 0; r < Math.min(10, rowsSheet.length); r++) {
-                let tempMap = {};
-                let matchesCount = 0;
-                if (!rowsSheet[r]) continue;
+            for (let nombreHoja of monthTabs) {
+                let parts = nombreHoja.split('-');
+                if (parts.length < 2) continue;
+                let mIdx = mesesAbrev.findIndex(m => m.toLowerCase() === parts[0].toLowerCase());
+                if (mIdx === -1) continue;
+                let anioStr = "20" + parts[1].replace(/\D/g, '');
+                let targetMonthNum = mIdx + 1;
+                let mesStr = String(targetMonthNum).padStart(2, '0');
+                let anio = parseInt(anioStr, 10);
 
-                for (let c = 0; c < rowsSheet[r].length; c++) {
-                    let cellVal = String(rowsSheet[r][c] || "").trim();
-                    let m = cellVal.match(/^0*([1-9]|[12][0-9]|3[01])[\/\-](0*([1-9]|1[0-2]))$/);
-                    if (m) {
-                        let dayNum = parseInt(m[1], 10);
-                        let monthNum = parseInt(m[2], 10);
-                        if (monthNum === targetMonthNum) {
-                            if (tempMap[dayNum] === undefined) {
-                                tempMap[dayNum] = c;
-                                matchesCount++;
+                const rowsSheet = await fetchRango(diagSheetId, `'${nombreHoja}'!A1:AL1000`);
+                if (rowsSheet.length === 0) continue;
+
+                let dayColMap = {};
+                for (let r = 0; r < Math.min(10, rowsSheet.length); r++) {
+                    let tempMap = {};
+                    let matchesCount = 0;
+                    if (!rowsSheet[r]) continue;
+
+                    for (let c = 0; c < rowsSheet[r].length; c++) {
+                        let cellVal = String(rowsSheet[r][c] || "").trim();
+                        let m = cellVal.match(/^0*([1-9]|[12][0-9]|3[01])[\/\-](0*([1-9]|1[0-2]))$/);
+                        if (m) {
+                            let dayNum = parseInt(m[1], 10);
+                            let monthNum = parseInt(m[2], 10);
+                            if (monthNum === targetMonthNum) {
+                                if (tempMap[dayNum] === undefined) {
+                                    tempMap[dayNum] = c;
+                                    matchesCount++;
+                                }
                             }
                         }
                     }
+
+                    if (matchesCount >= 15) {
+                        dayColMap = tempMap;
+                        break;
+                    }
                 }
 
-                if (matchesCount >= 15) {
-                    dayColMap = tempMap;
-                    break;
-                }
-            }
+                const maxDaysInMonth = new Date(anio, targetMonthNum, 0).getDate();
 
-            const maxDaysInMonth = new Date(anio, targetMonthNum, 0).getDate();
-
-            if (Object.keys(dayColMap).length === 0) {
-                let offsetDia1 = 4;
-                const patronDia1 = new RegExp(`^0*1[\\\/\\-]${targetMonthNum}$`);
-                outer: for (let r = 0; r < Math.min(12, rowsSheet.length); r++) {
-                    if (!rowsSheet[r]) continue;
-                    for (let c = 0; c < rowsSheet[r].length; c++) {
-                        let cellVal = String(rowsSheet[r][c] || '').trim();
-                        if (patronDia1.test(cellVal)) {
-                            offsetDia1 = c;
-                            break outer;
+                if (Object.keys(dayColMap).length === 0) {
+                    let offsetDia1 = 4;
+                    const patronDia1 = new RegExp(`^0*1[\\\/\\-]${targetMonthNum}$`);
+                    outer: for (let r = 0; r < Math.min(12, rowsSheet.length); r++) {
+                        if (!rowsSheet[r]) continue;
+                        for (let c = 0; c < rowsSheet[r].length; c++) {
+                            let cellVal = String(rowsSheet[r][c] || '').trim();
+                            if (patronDia1.test(cellVal)) {
+                                offsetDia1 = c;
+                                break outer;
+                            }
                         }
                     }
+                    for (let dia = 1; dia <= maxDaysInMonth; dia++) dayColMap[dia] = offsetDia1 + (dia - 1);
                 }
-                for (let dia = 1; dia <= maxDaysInMonth; dia++) dayColMap[dia] = offsetDia1 + (dia - 1);
-            }
 
-            rowsSheet.forEach(row => {
-                let n = row[1]; 
-                if (!n || ["APELLIDO Y NOMBRE", "Personal Activo", "LEGAJO"].includes(String(n).trim())) return; 
-                let nomNorm = normalizar(n); 
-                if (!diasLegacyIso[nomNorm]) diasLegacyIso[nomNorm] = {};
+                rowsSheet.forEach(row => {
+                    let n = row[1]; 
+                    if (!n || ["APELLIDO Y NOMBRE", "Personal Activo", "LEGAJO"].includes(String(n).trim())) return; 
+                    let nomNorm = normalizar(n); 
+                    if (!diasLegacyIso[nomNorm]) diasLegacyIso[nomNorm] = {};
 
-                for (let dia = 1; dia <= maxDaysInMonth; dia++) { 
-                    let colIdx = dayColMap[dia];
-                    let est = colIdx !== undefined ? row[colIdx] : undefined; 
-                    if (est && est !== '-') {
-                        diasLegacyIso[nomNorm][`${anio}-${mesStr}-${String(dia).padStart(2, '0')}`] = String(est).toUpperCase().trim(); 
+                    for (let dia = 1; dia <= maxDaysInMonth; dia++) { 
+                        let colIdx = dayColMap[dia];
+                        let est = colIdx !== undefined ? row[colIdx] : undefined; 
+                        if (est && est !== '-') {
+                            diasLegacyIso[nomNorm][`${anio}-${mesStr}-${String(dia).padStart(2, '0')}`] = String(est).toUpperCase().trim(); 
+                        }
                     }
-                }
-            });
+                });
+            }
         }
 
         const nowIso = new Date().toISOString();

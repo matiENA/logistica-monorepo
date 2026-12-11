@@ -28,6 +28,7 @@ const {
     ID_SHEET_DOCUMENTOS,
     ID_SHEET_MOVIMIENTOS,
     getTargetMovimientosSheetsForDate,
+    getDiagramasSpreadsheetId,
     parseHeaderDateToYMD
 } = require('../utils/shared');
 
@@ -464,19 +465,21 @@ async function processSyncQueue({ batchLimit = 50, dryRun = false } = {}) {
         }
 
         // ======================================================================
-        // C. PROCESAR DIAGRAMAS (ID_SPREADSHEET_DIAGRAMAS)
+        // C. PROCESAR DIAGRAMAS (Enrutamiento multi-año por pestaña: *-26 / *-27)
         // ======================================================================
         const diagTabs = Object.keys(groups.diagramas);
         for (const tab of diagTabs) {
             const items = groups.diagramas[tab];
+            const targetSheetId = getDiagramasSpreadsheetId({ mesTab: tab }) || ID_SPREADSHEET_DIAGRAMAS;
+            const cacheKey = `${targetSheetId}:::${tab}`;
             try {
                 let mapNameToRow, mapLegajoToRow;
-                if (rowIndexCache.diagramas[tab]?.data && rowIndexCache.diagramas[tab]?.expiresAt > Date.now()) {
-                    mapNameToRow = rowIndexCache.diagramas[tab].data.mapNameToRow;
-                    mapLegajoToRow = rowIndexCache.diagramas[tab].data.mapLegajoToRow;
+                if (rowIndexCache.diagramas[cacheKey]?.data && rowIndexCache.diagramas[cacheKey]?.expiresAt > Date.now()) {
+                    mapNameToRow = rowIndexCache.diagramas[cacheKey].data.mapNameToRow;
+                    mapLegajoToRow = rowIndexCache.diagramas[cacheKey].data.mapLegajoToRow;
                 } else {
                     stats.googleApiRequests++;
-                    const rowsDiag = await fetchRangeValues(ID_SPREADSHEET_DIAGRAMAS, `'${tab}'!A6:B350`);
+                    const rowsDiag = await fetchRangeValues(targetSheetId, `'${tab}'!A6:B350`);
                     mapNameToRow = new Map();
                     mapLegajoToRow = new Map();
 
@@ -488,7 +491,7 @@ async function processSyncQueue({ batchLimit = 50, dryRun = false } = {}) {
                         if (legajo) mapLegajoToRow.set(legajo, rowNum);
                     });
 
-                    rowIndexCache.diagramas[tab] = {
+                    rowIndexCache.diagramas[cacheKey] = {
                         data: { mapNameToRow, mapLegajoToRow },
                         expiresAt: Date.now() + CACHE_TTL_MS
                     };
@@ -572,7 +575,7 @@ async function processSyncQueue({ batchLimit = 50, dryRun = false } = {}) {
                     stats.batchRequestsSent++;
                     stats.egressBytes += Buffer.byteLength(JSON.stringify(batchData));
                     if (!dryRun) {
-                        await executeBatchUpdate(ID_SPREADSHEET_DIAGRAMAS, batchData);
+                        await executeBatchUpdate(targetSheetId, batchData);
                         await client.query(`
                             UPDATE public.eor_sync_queue 
                             SET estado_sync = 'COMPLETADO', sincronizado_el = NOW() 
@@ -580,7 +583,7 @@ async function processSyncQueue({ batchLimit = 50, dryRun = false } = {}) {
                         `, [successIds]);
                     }
                     stats.completed += successIds.length;
-                    stats.details.push(`DIAGRAMAS [${tab}]: ${successIds.length} turnos actualizados en 1 batchUpdate.`);
+                    stats.details.push(`DIAGRAMAS [${tab} @ ${targetSheetId.slice(0, 8)}]: ${successIds.length} turnos actualizados en 1 batchUpdate.`);
                 }
             } catch (errDiag) {
                 console.error(`❌ Error sincronizando DIAGRAMA [${tab}]:`, errDiag.message);

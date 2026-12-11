@@ -151,28 +151,26 @@ CREATE TABLE IF NOT EXISTS public.usuarios_auth (
 );
 
 -- ==============================================================================
--- 9. TABLA: diagramas (Histórico mensual completo para 'Resto Consulta')
+-- 9. TABLA: diagramas (Histórico mensual multi-año 2026+ para 'Resto Consulta')
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.diagramas (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     chofer_id UUID REFERENCES public.choferes(id) ON DELETE CASCADE,
-    chofer_nombre TEXT NOT NULL,
-    legajo TEXT,
-    servicio TEXT,
     diagrama_tipo TEXT,
-    mes_tab TEXT NOT NULL,          -- ej: 'Sep-26'
-    anio INTEGER NOT NULL,          -- ej: 2026
-    mes_numero INTEGER NOT NULL,    -- ej: 9
-    dias JSONB NOT NULL,            -- ej: {"2026-09-01": "12", "2026-09-02": "F", ...}
+    mes_tab TEXT NOT NULL,          -- ej: 'Dic-26', 'Ene-27'
+    anio INTEGER NOT NULL,          -- ej: 2026, 2027
+    mes_numero INTEGER NOT NULL,    -- ej: 1..12
+    dias JSONB NOT NULL,            -- ej: {"2027-01-01": "12", "2027-01-02": "F", ...}
     tira_dias TEXT,                 -- ej: "12,F,F+1,..."
     contabilizador JSONB NOT NULL,  -- ej: {"trabajados": 22, "francos": 6, "vacaciones": 0, "ausencias": 2, "desglose": {...}}
     actualizado_el TIMESTAMPTZ DEFAULT NOW(),
-    CONSTRAINT uq_diagrama_chofer_mes UNIQUE (chofer_nombre, mes_tab)
+    actualizado_por TEXT,
+    CONSTRAINT uq_diagramas_chofer_mes UNIQUE (chofer_id, anio, mes_numero)
 );
 
-CREATE INDEX IF NOT EXISTS idx_diagramas_chofer ON public.diagramas(chofer_nombre);
 CREATE INDEX IF NOT EXISTS idx_diagramas_mes ON public.diagramas(mes_tab);
 CREATE INDEX IF NOT EXISTS idx_diagramas_anio_mes ON public.diagramas(anio, mes_numero);
+CREATE INDEX IF NOT EXISTS idx_diagramas_chofer_anio_mes ON public.diagramas(chofer_id, anio DESC, mes_numero DESC);
 CREATE INDEX IF NOT EXISTS idx_diagramas_chofer_id ON public.diagramas(chofer_id);
 
 -- ==============================================================================

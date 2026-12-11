@@ -17,7 +17,7 @@
 
 const db = require('../utils/db');
 const { getTabName, serviceAccountAuth, getFechaArgentina } = require('../utils/shared');
-const { getSheetConfig, getActiveMovimientosConfig, getDiagramasTabForDate } = require('../utils/sheetsConfig');
+const { getSheetConfig, getActiveMovimientosConfig, getDiagramasTabForDate, getDiagramasSpreadsheetId } = require('../utils/sheetsConfig');
 const {
     buildChoferResolver,
     cleanDigits,
@@ -99,12 +99,12 @@ async function sincronizarChoferes() {
     const t0 = Date.now();
     if (!db.isConfigured()) throw new Error('PostgreSQL no configurado');
 
-    const cfg = getSheetConfig();
-    const spreadsheetId = cfg.anual.diagramasId;
-    const defaultTab = getDiagramasTabForDate(getFechaArgentina());
-    const tabName = await getTabName(spreadsheetId, defaultTab, defaultTab);
+    const hoyAr = getFechaArgentina();
+    const defaultTab = getDiagramasTabForDate(hoyAr);
+    let spreadsheetId = getDiagramasSpreadsheetId({ mesTab: defaultTab, dateObj: hoyAr }) || getSheetConfig().anual.diagramasId;
+    let tabName = await getTabName(spreadsheetId, defaultTab, defaultTab);
 
-    const [pgRes, rawRows] = await Promise.all([
+    let [pgRes, rawRows] = await Promise.all([
         db.query(`
             SELECT
               (SELECT COALESCE(json_agg(json_build_object(
@@ -121,6 +121,21 @@ async function sincronizarChoferes() {
         `),
         fetchRangoStrict(spreadsheetId, `'${tabName}'!A6:D350`)
     ]);
+
+    // Poka-Yoke cambio de año / inicio de mes: si la pestaña nueva aún tiene < 10 filas, usar mes anterior
+    if (!rawRows || rawRows.length < 10) {
+        const prevDate = new Date(hoyAr.getFullYear(), hoyAr.getMonth() - 1, 1);
+        const prevTab = getDiagramasTabForDate(prevDate);
+        const prevSheetId = getDiagramasSpreadsheetId({ mesTab: prevTab, dateObj: prevDate }) || spreadsheetId;
+        const resolvedPrevTab = await getTabName(prevSheetId, prevTab, prevTab);
+        const prevRows = await fetchRangoStrict(prevSheetId, `'${resolvedPrevTab}'!A6:D350`);
+        if (prevRows && prevRows.length >= 10) {
+            console.warn(`⚠️ [P1_CHOFERES] '${tabName}' tiene ${rawRows?.length || 0} filas; fallback seguro a '${resolvedPrevTab}' (${prevSheetId}).`);
+            rawRows = prevRows;
+            tabName = resolvedPrevTab;
+            spreadsheetId = prevSheetId;
+        }
+    }
 
     if (!rawRows || rawRows.length === 0) {
         throw new Error(`Pestaña '${tabName}' en Diagramas devolvió 0 filas (se aborta para proteger catálogo)`);

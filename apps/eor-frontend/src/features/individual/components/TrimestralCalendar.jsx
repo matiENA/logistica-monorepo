@@ -198,11 +198,19 @@ export const TrimestralCalendar = ({ choferId, choferNombre }) => {
   };
 
   const nextMonth = () => {
-    setBaseDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
+    setBaseDate((prev) =>
+      zoomLevel === 12
+        ? new Date(prev.getFullYear() + 1, prev.getMonth(), 1)
+        : new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+    );
   };
 
   const prevMonth = () => {
-    setBaseDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
+    setBaseDate((prev) =>
+      zoomLevel === 12
+        ? new Date(prev.getFullYear() - 1, prev.getMonth(), 1)
+        : new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+    );
   };
 
   const todayIso = getArgentinaTodayIso();
@@ -235,12 +243,22 @@ export const TrimestralCalendar = ({ choferId, choferNombre }) => {
             </button>
           </div>
 
-          {/* Navegación de meses */}
+          {/* Navegación de meses / años */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-            <button onClick={prevMonth} className="btn-icon-square" style={{ width: '28px', height: '28px' }} title="Mes Anterior">
+            <button
+              onClick={prevMonth}
+              className="btn-icon-square"
+              style={{ width: '28px', height: '28px' }}
+              title={zoomLevel === 12 ? 'Año Anterior' : 'Mes Anterior'}
+            >
               <ChevronLeft size={16} />
             </button>
-            <button onClick={nextMonth} className="btn-icon-square" style={{ width: '28px', height: '28px' }} title="Mes Siguiente">
+            <button
+              onClick={nextMonth}
+              className="btn-icon-square"
+              style={{ width: '28px', height: '28px' }}
+              title={zoomLevel === 12 ? 'Año Siguiente' : 'Mes Siguiente'}
+            >
               <ChevronRight size={16} />
             </button>
           </div>

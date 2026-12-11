@@ -52,7 +52,10 @@ const mesesLargo = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "juli
 const {
     getSheetConfig,
     getActiveMovimientosConfig,
-    getTargetMovimientosSheetsForDate
+    getTargetMovimientosSheetsForDate,
+    parseDiagramaMesTab,
+    getDiagramasSpreadsheetsMap,
+    getDiagramasSpreadsheetId
 } = require('./sheetsConfig');
 
 const _initialSheetsCfg = getSheetConfig();
@@ -206,6 +209,9 @@ module.exports = {
     ID_SHEET_MOVIMIENTOS,
     getActiveMovimientosConfig,
     getTargetMovimientosSheetsForDate,
+    parseDiagramaMesTab,
+    getDiagramasSpreadsheetsMap,
+    getDiagramasSpreadsheetId,
     parseHeaderDateToYMD,
     // Instancias de auth
     serviceAccountAuth,

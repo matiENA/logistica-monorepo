@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.procesosColdRelations = exports.procesosNotasRelations = exports.procesosRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.zonesRelations = exports.procesosCold = exports.procesosNotas = exports.procesos = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.zones = exports.baseSchema = void 0;
+exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.zonesRelations = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.zones = exports.baseSchema = void 0;
 const pg_core_1 = require("drizzle-orm/pg-core");
 const drizzle_orm_1 = require("drizzle-orm");
 exports.baseSchema = (0, pg_core_1.pgSchema)('base');
@@ -87,10 +87,9 @@ exports.circuitos = exports.baseSchema.table('circuitos', {
     archivedAt: (0, pg_core_1.timestamp)('archived_at', { withTimezone: true }),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
-// Tabla Única Operativa V3 (base.procesos):
-// Unifica PREASIGNADO (pendiente_at), ESPERANDO A SER INGRESADO A BOX (llegada_zona_at),
-// TRABAJANDO (ingreso_box_at) y FINALIZÓ (salida_at), vinculada por FK a base.circuitos.
-exports.procesos = exports.baseSchema.table('procesos', {
+// Tabla Física de Ubicación Operativa V4 (base.ubicacion):
+// Registra estadías reales cuando usuarios j2/zona toman y ubican la unidad en Zona/Box/Terminado.
+exports.ubicacion = exports.baseSchema.table('ubicacion', {
     id: (0, pg_core_1.uuid)('id').primaryKey().defaultRandom(),
     circuitoId: (0, pg_core_1.uuid)('circuito_id')
         .notNull()
@@ -99,18 +98,13 @@ exports.procesos = exports.baseSchema.table('procesos', {
     zoneId: (0, pg_core_1.uuid)('zone_id')
         .notNull()
         .references(() => exports.zones.id, { onDelete: 'restrict' }),
-    orden: (0, pg_core_1.smallint)('orden'),
-    pendienteAt: (0, pg_core_1.timestamp)('pendiente_at', { withTimezone: true }).notNull().defaultNow(),
-    llegadaZonaAt: (0, pg_core_1.timestamp)('llegada_zona_at', { withTimezone: true }),
+    llegadaZonaAt: (0, pg_core_1.timestamp)('llegada_zona_at', { withTimezone: true }).notNull().defaultNow(),
     boxId: (0, pg_core_1.uuid)('box_id').references(() => exports.boxes.id, { onDelete: 'restrict' }),
     estado: (0, pg_core_1.text)('estado').$type(),
     ingresoBoxAt: (0, pg_core_1.timestamp)('ingreso_box_at', { withTimezone: true }),
     usuariosIds: (0, pg_core_1.uuid)('usuarios_ids').array().notNull().default([]),
-    encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
-    encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
-    encargadoConfirmadoAt: (0, pg_core_1.timestamp)('encargado_confirmado_at', { withTimezone: true }),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
-    salioConPendientes: (0, pg_core_1.boolean)('salio_con_pendientes').notNull().default(false),
+    vistaPendienteTaller: (0, pg_core_1.boolean)('vista_pendiente_taller').notNull().default(false),
     entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
@@ -126,7 +120,7 @@ exports.procesosNotas = exports.baseSchema.table('procesos_notas', {
     circuitoId: (0, pg_core_1.uuid)('circuito_id')
         .notNull()
         .references(() => exports.circuitos.id, { onDelete: 'cascade' }),
-    procesoId: (0, pg_core_1.uuid)('proceso_id').references(() => exports.procesos.id, { onDelete: 'set null' }),
+    procesoId: (0, pg_core_1.uuid)('proceso_id').references(() => exports.ubicacion.id, { onDelete: 'set null' }),
     alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
     enDesunion: (0, pg_core_1.boolean)('en_desunion').notNull().default(false),
     usuarioId: (0, pg_core_1.uuid)('usuario_id'),
@@ -135,40 +129,30 @@ exports.procesosNotas = exports.baseSchema.table('procesos_notas', {
     createdAt: (0, pg_core_1.timestamp)('created_at', { withTimezone: true }).notNull().defaultNow(),
     editedAt: (0, pg_core_1.timestamp)('edited_at', { withTimezone: true }),
 });
-// Store Histórico Semanal (base.procesos_cold):
-// Recibe en batch semanal los pasos (completos o incompletos) de circuitos cerrados >= 7 días.
-exports.procesosCold = exports.baseSchema.table('procesos_cold', {
-    id: (0, pg_core_1.uuid)('id').primaryKey(),
+// Tabla Relacional de Intervenciones / Preasignaciones / Checkboxes (base.circuitos_intervenciones):
+// Índice de Coordinación y Checkboxes de Encargados desacoplados de la ubicación física (encargado_id nullable).
+exports.circuitosIntervenciones = exports.baseSchema.table('circuitos_intervenciones', {
+    id: (0, pg_core_1.uuid)('id').primaryKey().defaultRandom(),
     circuitoId: (0, pg_core_1.uuid)('circuito_id')
         .notNull()
-        .references(() => exports.circuitos.id, { onDelete: 'restrict' }),
+        .references(() => exports.circuitos.id, { onDelete: 'cascade' }),
     alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
-    zoneId: (0, pg_core_1.uuid)('zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
+    zoneId: (0, pg_core_1.uuid)('zone_id')
+        .notNull()
+        .references(() => exports.zones.id, { onDelete: 'restrict' }),
+    encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'restrict' }),
     orden: (0, pg_core_1.smallint)('orden'),
-    pendienteAt: (0, pg_core_1.timestamp)('pendiente_at', { withTimezone: true }).notNull(),
-    llegadaZonaAt: (0, pg_core_1.timestamp)('llegada_zona_at', { withTimezone: true }),
-    boxId: (0, pg_core_1.uuid)('box_id').references(() => exports.boxes.id, { onDelete: 'set null' }),
-    estado: (0, pg_core_1.text)('estado').$type(),
-    ingresoBoxAt: (0, pg_core_1.timestamp)('ingreso_box_at', { withTimezone: true }),
-    usuariosIds: (0, pg_core_1.uuid)('usuarios_ids').array().notNull().default([]),
-    encargadoId: (0, pg_core_1.uuid)('encargado_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
-    encargadoAt: (0, pg_core_1.timestamp)('encargado_at', { withTimezone: true }),
-    encargadoConfirmadoAt: (0, pg_core_1.timestamp)('encargado_confirmado_at', { withTimezone: true }),
-    salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
-    salioConPendientes: (0, pg_core_1.boolean)('salio_con_pendientes').notNull().default(false),
-    entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
-    entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
-    entregadoDestinoZoneId: (0, pg_core_1.uuid)('entregado_destino_zone_id').references(() => exports.zones.id, { onDelete: 'set null' }),
+    empezoAt: (0, pg_core_1.timestamp)('empezo_at', { withTimezone: true }),
+    terminoAt: (0, pg_core_1.timestamp)('termino_at', { withTimezone: true }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
-    anuladoOrigen: (0, pg_core_1.text)('anulado_origen').$type(),
-    anuladoPorId: (0, pg_core_1.uuid)('anulado_por_id'),
-    archivedAt: (0, pg_core_1.timestamp)('archived_at', { withTimezone: true }).notNull().defaultNow(),
+    asignadoAt: (0, pg_core_1.timestamp)('asignado_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 // Relaciones Drizzle
 exports.zonesRelations = (0, drizzle_orm_1.relations)(exports.zones, ({ many }) => ({
     boxes: many(exports.boxes),
-    procesos: many(exports.procesos),
-    procesosCold: many(exports.procesosCold),
+    ubicaciones: many(exports.ubicacion),
+    intervenciones: many(exports.circuitosIntervenciones),
 }));
 exports.boxesRelations = (0, drizzle_orm_1.relations)(exports.boxes, ({ one, many }) => ({
     zone: one(exports.zones, {
@@ -176,8 +160,7 @@ exports.boxesRelations = (0, drizzle_orm_1.relations)(exports.boxes, ({ one, man
         references: [exports.zones.id],
     }),
     usuarios: many(exports.usuariosTaller),
-    procesos: many(exports.procesos),
-    procesosCold: many(exports.procesosCold),
+    ubicaciones: many(exports.ubicacion),
 }));
 exports.usuariosTallerRelations = (0, drizzle_orm_1.relations)(exports.usuariosTaller, ({ one }) => ({
     defaultBox: one(exports.boxes, {
@@ -226,26 +209,22 @@ exports.circuitosRelations = (0, drizzle_orm_1.relations)(exports.circuitos, ({ 
         fields: [exports.circuitos.bajaCoordId],
         references: [exports.userCoordinacion.id],
     }),
-    procesos: many(exports.procesos),
-    procesosCold: many(exports.procesosCold),
+    ubicaciones: many(exports.ubicacion),
     notas: many(exports.procesosNotas),
+    intervenciones: many(exports.circuitosIntervenciones),
 }));
-exports.procesosRelations = (0, drizzle_orm_1.relations)(exports.procesos, ({ one, many }) => ({
+exports.ubicacionRelations = (0, drizzle_orm_1.relations)(exports.ubicacion, ({ one, many }) => ({
     circuito: one(exports.circuitos, {
-        fields: [exports.procesos.circuitoId],
+        fields: [exports.ubicacion.circuitoId],
         references: [exports.circuitos.id],
     }),
     zone: one(exports.zones, {
-        fields: [exports.procesos.zoneId],
+        fields: [exports.ubicacion.zoneId],
         references: [exports.zones.id],
     }),
     box: one(exports.boxes, {
-        fields: [exports.procesos.boxId],
+        fields: [exports.ubicacion.boxId],
         references: [exports.boxes.id],
-    }),
-    encargado: one(exports.usuariosTaller, {
-        fields: [exports.procesos.encargadoId],
-        references: [exports.usuariosTaller.id],
     }),
     notas: many(exports.procesosNotas),
 }));
@@ -254,26 +233,22 @@ exports.procesosNotasRelations = (0, drizzle_orm_1.relations)(exports.procesosNo
         fields: [exports.procesosNotas.circuitoId],
         references: [exports.circuitos.id],
     }),
-    proceso: one(exports.procesos, {
+    ubicacion: one(exports.ubicacion, {
         fields: [exports.procesosNotas.procesoId],
-        references: [exports.procesos.id],
+        references: [exports.ubicacion.id],
     }),
 }));
-exports.procesosColdRelations = (0, drizzle_orm_1.relations)(exports.procesosCold, ({ one }) => ({
+exports.circuitosIntervencionesRelations = (0, drizzle_orm_1.relations)(exports.circuitosIntervenciones, ({ one }) => ({
     circuito: one(exports.circuitos, {
-        fields: [exports.procesosCold.circuitoId],
+        fields: [exports.circuitosIntervenciones.circuitoId],
         references: [exports.circuitos.id],
     }),
     zone: one(exports.zones, {
-        fields: [exports.procesosCold.zoneId],
+        fields: [exports.circuitosIntervenciones.zoneId],
         references: [exports.zones.id],
     }),
-    box: one(exports.boxes, {
-        fields: [exports.procesosCold.boxId],
-        references: [exports.boxes.id],
-    }),
     encargado: one(exports.usuariosTaller, {
-        fields: [exports.procesosCold.encargadoId],
+        fields: [exports.circuitosIntervenciones.encargadoId],
         references: [exports.usuariosTaller.id],
     }),
 }));

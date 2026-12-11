@@ -13,7 +13,8 @@ const {
     fetchRango,
     getFechaArgentina,
     mesesAbrev,
-    ID_SPREADSHEET_DIAGRAMAS
+    ID_SPREADSHEET_DIAGRAMAS,
+    getDiagramasSpreadsheetId
 } = require('../utils/shared');
 
 const execFileAsync = promisify(execFile);
@@ -98,11 +99,12 @@ async function detectarBajasPorDiffTabs({
     const resolved = resolvePrevAndCurrTabs();
     const tabPrev = prevTab || resolved.prevTab;
     const tabCurr = currTab || resolved.currTab;
-    const sheetId = spreadsheetId || process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || DEFAULT_DIAGRAMAS_SHEET_ID;
+    const prevSheetId = spreadsheetId || getDiagramasSpreadsheetId({ mesTab: tabPrev }) || process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || DEFAULT_DIAGRAMAS_SHEET_ID;
+    const currSheetId = spreadsheetId || getDiagramasSpreadsheetId({ mesTab: tabCurr }) || process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || DEFAULT_DIAGRAMAS_SHEET_ID;
 
     const [prevRows, currRows] = await Promise.all([
-        fetchRango(sheetId, `'${tabPrev}'!A1:B300`),
-        fetchRango(sheetId, `'${tabCurr}'!A1:B300`)
+        fetchRango(prevSheetId, `'${tabPrev}'!A1:B300`),
+        fetchRango(currSheetId, `'${tabCurr}'!A1:B300`)
     ]);
 
     const prevMap = extractDriversMap(prevRows);

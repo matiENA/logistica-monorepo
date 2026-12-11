@@ -122,6 +122,17 @@ async function extraerPareosYDesunionesDesdeSheets(diaParam = null) {
  */
 async function sincronizarMovimientosDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null, diaParam = null) {
     const t0 = Date.now();
+    if (db.isConfigured()) {
+        try {
+            const pendingMov = await db.query(
+                "SELECT COUNT(*)::int AS cnt FROM public.eor_sync_queue WHERE entidad = 'ASIGNACION' AND estado_sync = 'PENDIENTE'"
+            );
+            if ((pendingMov.rows[0]?.cnt || 0) > 0) {
+                const { executeSync } = require('./syncQueue');
+                await executeSync({ batchLimit: 50, dryRun: false });
+            }
+        } catch (_) {}
+    }
     console.log("🔄 [Partición 6] Extrayendo pareos y desuniones desde Google Sheets...");
 
     const { pareos, desuniones, diaHoy } = await extraerPareosYDesunionesDesdeSheets(diaParam);

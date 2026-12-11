@@ -85,6 +85,25 @@ def log(msg: str, tag: str = "INFO"):
     print(f"[{tag}] {msg}")
 
 
+def resolve_diagramas_id_for_year(anio: str) -> str:
+    """Lee anual.diagramas_por_anio desde sheets.config.json con fallback 2026/2027."""
+    cfg_path = MONOREPO / "services" / "master-service" / "sheets.config.json"
+    fallback = {
+        "2026": "14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU",
+        "2027": "16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw",
+    }
+    if cfg_path.exists():
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            by_year = data.get("anual", {}).get("diagramas_por_anio", {})
+            if isinstance(by_year, dict) and by_year.get(str(anio)):
+                return str(by_year[str(anio)]).strip()
+        except Exception:
+            pass
+    return fallback.get(str(anio), fallback["2026"])
+
+
 def derive_month_tokens(mes_nombre: str) -> Dict[str, str]:
     """Deriva tokens estándar desde 'Diciembre 2026' -> corto, tab diagrama, tabs mov/conf."""
     parts = mes_nombre.strip().split()
@@ -94,8 +113,10 @@ def derive_month_tokens(mes_nombre: str) -> Dict[str, str]:
     abrev = MESES_ABREV.get(mes_word.lower(), mes_word[:3].capitalize())
     return {
         "nombre": f"{mes_word} {anio}",
+        "anio": anio,
         "corto": f"{mes_word} {yy}",
         "diagrama_tab": f"{abrev}-{yy}",
+        "diagrama_id": resolve_diagramas_id_for_year(anio),
         "mov_tab": f"{mes_word.upper()} {anio}- Mov.Unidades y Choferes",
         "conf_source": f"UTE Cordillera {mes_word} {yy}",
         "conf_target": f"CONF. DE VIAJE {mes_word.upper()} {yy}",
@@ -289,7 +310,7 @@ def _replace_in_obj(obj: Any, ctx: Dict[str, Any], update_diagram_tab: bool = Fa
         s = s.replace(ctx["out_mov_tab"], ctx["in_mov_tab"])
         s = s.replace(ctx["out_conf_source"], ctx["in_conf_source"])
         s = s.replace(ctx["out_conf_target"], ctx["in_conf_target"])
-        if update_diagram_tab:
+        if update_diagram_tab and "getUTCFullYear()" not in s and "getUTCMonth()" not in s:
             s = re.sub(r"'[A-Z][a-z]{2}-\d{2}'", f"'{ctx['in_diagrama_tab']}'", s)
         return s
     if isinstance(obj, list):
@@ -463,7 +484,7 @@ def update_obsidian_notes(ctx: Dict[str, Any], apply_changes: bool, summary: Dic
 - **CONF. DE VIAJE ID:** `{ctx['in_conf_id']}`
   - **Origen:** `{ctx['in_conf_source']}`
   - **Destino:** `{ctx['in_conf_target']}`
-- **Diagramas (Choferes / Días):** `{ctx['in_diagrama_tab']}` en `14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU`
+- **Diagramas (Choferes / Días):** `{ctx['in_diagrama_tab']}` en `{ctx.get('in_diagrama_id') or resolve_diagramas_id_for_year('2026')}` (Multi-año `sheets.config.json`)
 - **Monorepo Unificado (`logistica-monorepo` — Servicio Maestro `diaria-operativas`):**
   - **Blueprint Render:** `C:\\Users\\Matias Rodriguez\\Documents\\logistica-monorepo\\render.yaml`
   - **Config Dual-Month (Bridge):** `services/master-service/python_engine/config_operativas.json`

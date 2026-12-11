@@ -337,12 +337,11 @@ try {
     const { hotRamBaseService } = require('./planeacion/services/hotRamBaseService');
     app.use('/api/planeacion', createPlaneacionRouter(ioPlaneacion));
     if (require.main === module) {
-        hotRamBaseService.startWeeklyColdSweepScheduler();
         hotRamBaseService
             .hydrateBoard(true)
             .then((snap) =>
                 console.log(
-                    `⚡ [Hot RAM Base C1] Hidratado: ${snap.activos.length} procesos activos, ${snap.holds.length} preasignados, ${snap.catalog.zones.length} zonas, ${snap.catalog.boxes.length} boxes`
+                    `⚡ [Hot RAM Base C1] Hidratado: ${snap.activos.length} ubicaciones activas, ${snap.holds.length} preasignados, ${snap.catalog.zones.length} zonas, ${snap.catalog.boxes.length} boxes`
                 )
             )
             .catch((err) =>

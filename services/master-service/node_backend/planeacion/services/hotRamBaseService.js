@@ -74,7 +74,6 @@ function normalizeCircuitoNumero(raw, fieldLabel) {
     return trimmed;
 }
 const CATALOG_TTL_MS = 5 * 60 * 1000;
-const WEEKLY_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000; // Chequeo diario (archiva circuitos > 7 días)
 class HotRamBaseService {
     instanceId = node_crypto_1.default.randomBytes(6).toString('hex');
     cache = null;
@@ -86,7 +85,6 @@ class HotRamBaseService {
     refreshingForceCatalog = false;
     lastCatalogRefresh = 0;
     runtimeIndex = null;
-    sweepTimer = null;
     crossSyncStarted = false;
     crossSyncClient = null;
     crossSyncDebounceTimer = null;
@@ -387,47 +385,149 @@ class HotRamBaseService {
             !(row.salidaAt ?? row.salida_at) &&
             !(row.anuladoAt ?? row.anulado_at);
     }
-    groupZoneVisits(rows) {
-        const sorted = [...rows].sort((a, b) => {
-            const aSalida = a.salidaAt ?? a.salida_at;
-            const bSalida = b.salidaAt ?? b.salida_at;
-            const stageRank = (row) => (row.salidaAt ?? row.salida_at) ? 0 : !this.isRowPendingAny(row) ? 1 : 2;
-            const rDiff = stageRank(a) - stageRank(b);
-            if (rDiff !== 0)
-                return rDiff;
-            if (stageRank(a) === 2) {
-                const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
-                const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
-                if (oA !== oB)
-                    return oA - oB;
-            }
-            const tA = new Date(aSalida || a.ingresoBoxAt || a.ingreso_box_at || a.llegadaZonaAt || a.llegada_zona_at || a.pendienteAt || a.pendiente_at).getTime();
-            const tB = new Date(bSalida || b.ingresoBoxAt || b.ingreso_box_at || b.llegadaZonaAt || b.llegada_zona_at || b.pendienteAt || b.pendiente_at).getTime();
-            if (tA !== tB)
-                return tA - tB;
-            return String(a.id).localeCompare(String(b.id));
-        });
-        const visits = [];
-        for (const row of sorted) {
-            const prevVisit = visits[visits.length - 1];
-            const rowZoneId = row.zoneId ?? row.zone_id;
-            const prevZoneId = prevVisit ? (prevVisit[0].zoneId ?? prevVisit[0].zone_id) : null;
-            const prevHasPending = prevVisit ? prevVisit.some((r) => this.isRowPendingAny(r)) : false;
-            const prevHasActive = prevVisit ? prevVisit.some((r) => !(r.salidaAt ?? r.salida_at) && !this.isRowPendingAny(r)) : false;
-            const prevEndedPartial = prevVisit ? prevVisit.some((r) => Boolean((r.salidaAt ?? r.salida_at) && (r.salioConPendientes ?? r.salio_con_pendientes))) : false;
-            const rowIsPending = this.isRowPendingAny(row);
-            const shouldSplit = !prevVisit ||
-                prevZoneId !== rowZoneId ||
-                prevEndedPartial ||
-                (!prevHasActive && !prevHasPending && rowIsPending);
-            if (!shouldSplit) {
-                prevVisit.push(row);
+    collapseContiguousZoneTimeline(steps) {
+        const result = [];
+        for (const step of steps) {
+            const prev = result[result.length - 1];
+            const canCollapse = Boolean(prev &&
+                prev.alcance === step.alcance &&
+                prev.zone_id === step.zone_id &&
+                prev.status === 'TERMINADO' &&
+                (step.status === 'TERMINADO' || step.status === 'EN_CURSO'));
+            if (canCollapse) {
+                result[result.length - 1] = step;
             }
             else {
-                visits.push([row]);
+                result.push(step);
             }
         }
-        return visits;
+        return result;
+    }
+    async resolveIntervencionesEncargados(encargadosIds, encargadoId, zoneId, index, tx = null) {
+        const rawIds = [];
+        if (Array.isArray(encargadosIds) && encargadosIds.length > 0) {
+            for (const id of encargadosIds) {
+                const clean = typeof id === 'string' ? id.trim() : '';
+                if (clean)
+                    rawIds.push(clean);
+            }
+        }
+        else if (typeof encargadoId === 'string' && encargadoId.trim()) {
+            rawIds.push(encargadoId.trim());
+        }
+        if (rawIds.length > 0) {
+            const unique = [];
+            const seen = new Set();
+            for (const uid of rawIds) {
+                const valid = await this.resolveValidEncargadoId(uid, zoneId, index, tx);
+                if (valid && !seen.has(valid)) {
+                    seen.add(valid);
+                    unique.push(valid);
+                }
+            }
+            return unique.length > 0 ? unique : [null];
+        }
+        const zoneEncargados = new Set();
+        for (const meta of index.tallerUsersMetaMap.values()) {
+            if (meta.rol === 'encargado_zona' && meta.zone_id === zoneId) {
+                zoneEncargados.add(meta.id);
+            }
+        }
+        if (zoneEncargados.size === 1) {
+            return Array.from(zoneEncargados);
+        }
+        // Zonas con 0 encargados configurados registran 1 fila de asignación con encargado_id NULL
+        return [null];
+    }
+    async upsertCircuitosIntervenciones(tx, params) {
+        const rawIds = Array.isArray(params.encargadosIds) && params.encargadosIds.length > 0
+            ? params.encargadosIds
+            : [null];
+        const existingOpenRes = await tx.execute((0, drizzle_orm_1.sql) `
+          SELECT id, orden, encargado_id, asignado_at
+          FROM base.circuitos_intervenciones
+          WHERE circuito_id = ${params.circuitoId}::uuid
+            AND alcance = ${params.alcance}::text
+            AND zone_id = ${params.zoneId}::uuid
+            AND termino_at IS NULL
+            AND anulado_at IS NULL
+          ORDER BY asignado_at ASC, id ASC
+        `);
+        let resolvedOrden = existingOpenRes.rows.find((r) => r.orden !== null && r.orden !== undefined)?.orden ?? null;
+        if (resolvedOrden === null) {
+            if (typeof params.orden === 'number' && Number.isFinite(params.orden) && params.orden >= 1) {
+                resolvedOrden = Math.trunc(params.orden);
+            }
+            else {
+                const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `
+                  SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
+                  FROM base.circuitos_intervenciones
+                  WHERE circuito_id = ${params.circuitoId}::uuid
+                    AND termino_at IS NULL
+                    AND anulado_at IS NULL
+                `);
+                resolvedOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
+            }
+        }
+        // Si ya existía una fila genérica con encargado_id IS NULL y ahora se asignan encargados reales, anular la genérica abierta
+        const hasSpecificEncargados = rawIds.some((id) => Boolean(id));
+        if (hasSpecificEncargados) {
+            await tx.execute((0, drizzle_orm_1.sql) `
+              UPDATE base.circuitos_intervenciones
+              SET anulado_at = now(),
+                  updated_at = now()
+              WHERE circuito_id = ${params.circuitoId}::uuid
+                AND alcance = ${params.alcance}::text
+                AND zone_id = ${params.zoneId}::uuid
+                AND encargado_id IS NULL
+                AND termino_at IS NULL
+                AND anulado_at IS NULL
+            `);
+        }
+        for (const encargadoId of rawIds) {
+            await tx.execute((0, drizzle_orm_1.sql) `
+              INSERT INTO base.circuitos_intervenciones (
+                circuito_id, alcance, zone_id, encargado_id, orden
+              ) VALUES (
+                ${params.circuitoId}::uuid,
+                ${params.alcance}::text,
+                ${params.zoneId}::uuid,
+                ${encargadoId}::uuid,
+                ${resolvedOrden}::smallint
+              )
+              ON CONFLICT (
+                circuito_id,
+                alcance,
+                zone_id,
+                COALESCE(encargado_id, '00000000-0000-0000-0000-000000000000'::uuid)
+              ) WHERE termino_at IS NULL AND anulado_at IS NULL
+              DO NOTHING
+            `);
+        }
+        const firstOpenRes = await tx.execute((0, drizzle_orm_1.sql) `
+          SELECT id, circuito_id, alcance, zone_id, encargado_id, orden, asignado_at, updated_at
+          FROM base.circuitos_intervenciones
+          WHERE circuito_id = ${params.circuitoId}::uuid
+            AND alcance = ${params.alcance}::text
+            AND zone_id = ${params.zoneId}::uuid
+            AND termino_at IS NULL
+            AND anulado_at IS NULL
+          ORDER BY asignado_at ASC, id ASC
+          LIMIT 1
+        `);
+        const r = firstOpenRes.rows[0];
+        return r
+            ? {
+                id: String(r.id),
+                circuitoId: String(r.circuito_id),
+                alcance: normalizeProcesoAlcance(r.alcance),
+                zoneId: String(r.zone_id),
+                encargadoId: r.encargado_id ? String(r.encargado_id) : null,
+                orden: r.orden !== null && r.orden !== undefined ? Number(r.orden) : resolvedOrden,
+                asignadoAt: this.toDateOrNull(r.asignado_at) || new Date(),
+                updatedAt: this.toDateOrNull(r.updated_at) || new Date(),
+            }
+            : null;
     }
     async resolveTallerActorMeta(actorUsuarioId, index, tx = null) {
         const cleanId = (actorUsuarioId || '').trim();
@@ -876,9 +976,10 @@ class HotRamBaseService {
         };
     }
     /**
-     * Hidratación Hot RAM C1 V3:
-     * 1 único RTT paralelo sobre base.circuitos (abiertos + padres de desunión) + base.procesos + base.procesos_notas.
-     * 0 SQL JOINs repetitivos y 0 queries a catálogos o procesos_cold en warm hydrate.
+     * Hidratación Hot RAM C1 V4:
+     * 1 único RTT paralelo sobre base.circuitos + base.ubicacion + base.circuitos_intervenciones + base.procesos_notas.
+     * - Ubicación física irrepetible en Kanban: toma la fila más reciente de base.ubicacion por (circuito_id, alcance).
+     * - Preasignaciones de Coordinación y Checkboxes: provienen 100% de base.circuitos_intervenciones (máx. 1 card por zona).
      */
     async hydrateBoard(forceCatalog = false) {
         if (this.refreshingPromise &&
@@ -891,12 +992,11 @@ class HotRamBaseService {
         run = (async () => {
             try {
                 const shouldRefreshCatalog = forceCatalog || !this.isCatalogFresh();
-                // Resolver catálogo primero (lotes <= 4) para no apilar 10 queries sobre un pool max=5
                 const catalogBundle = shouldRefreshCatalog
                     ? await this.ensureRuntimeIndex(forceCatalog)
                     : { catalog: this.cachedCatalog, index: this.runtimeIndex };
-                // En warm hydrate: 1 único roundtrip paralelo (3 queries: circuitos + procesos + notas)
-                const [circuitoRows, openRows, openNotesRows] = await Promise.all([
+                // En warm hydrate: 1 único roundtrip paralelo (4 queries: circuitos + ubicacion + intervenciones + notas)
+                const [circuitoRows, openRows, openIntervencionesRows, openNotesRows] = await Promise.all([
                     index_js_1.db
                         .select({
                         id: schema_js_1.circuitos.id,
@@ -927,33 +1027,44 @@ class HotRamBaseService {
                   )`),
                     index_js_1.db
                         .select({
-                        id: schema_js_1.procesos.id,
-                        circuitoId: schema_js_1.procesos.circuitoId,
-                        alcance: schema_js_1.procesos.alcance,
-                        zoneId: schema_js_1.procesos.zoneId,
-                        orden: schema_js_1.procesos.orden,
-                        pendienteAt: schema_js_1.procesos.pendienteAt,
-                        llegadaZonaAt: schema_js_1.procesos.llegadaZonaAt,
-                        boxId: schema_js_1.procesos.boxId,
-                        estado: schema_js_1.procesos.estado,
-                        ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt,
-                        usuariosIds: schema_js_1.procesos.usuariosIds,
-                        encargadoId: schema_js_1.procesos.encargadoId,
-                        encargadoAt: schema_js_1.procesos.encargadoAt,
-                        encargadoConfirmadoAt: schema_js_1.procesos.encargadoConfirmadoAt,
-                        salidaAt: schema_js_1.procesos.salidaAt,
-                        salioConPendientes: schema_js_1.procesos.salioConPendientes,
-                        entregadoAt: schema_js_1.procesos.entregadoAt,
-                        entregadoPorId: schema_js_1.procesos.entregadoPorId,
-                        entregadoDestinoZoneId: schema_js_1.procesos.entregadoDestinoZoneId,
-                        anuladoAt: schema_js_1.procesos.anuladoAt,
-                        anuladoOrigen: schema_js_1.procesos.anuladoOrigen,
-                        anuladoPorId: schema_js_1.procesos.anuladoPorId,
-                        updatedAt: schema_js_1.procesos.updatedAt,
+                        id: schema_js_1.ubicacion.id,
+                        circuitoId: schema_js_1.ubicacion.circuitoId,
+                        alcance: schema_js_1.ubicacion.alcance,
+                        zoneId: schema_js_1.ubicacion.zoneId,
+                        llegadaZonaAt: schema_js_1.ubicacion.llegadaZonaAt,
+                        boxId: schema_js_1.ubicacion.boxId,
+                        estado: schema_js_1.ubicacion.estado,
+                        ingresoBoxAt: schema_js_1.ubicacion.ingresoBoxAt,
+                        usuariosIds: schema_js_1.ubicacion.usuariosIds,
+                        salidaAt: schema_js_1.ubicacion.salidaAt,
+                        vistaPendienteTaller: schema_js_1.ubicacion.vistaPendienteTaller,
+                        entregadoAt: schema_js_1.ubicacion.entregadoAt,
+                        entregadoPorId: schema_js_1.ubicacion.entregadoPorId,
+                        entregadoDestinoZoneId: schema_js_1.ubicacion.entregadoDestinoZoneId,
+                        anuladoAt: schema_js_1.ubicacion.anuladoAt,
+                        anuladoOrigen: schema_js_1.ubicacion.anuladoOrigen,
+                        anuladoPorId: schema_js_1.ubicacion.anuladoPorId,
+                        updatedAt: schema_js_1.ubicacion.updatedAt,
                     })
-                        .from(schema_js_1.procesos)
-                        .where((0, drizzle_orm_1.sql) `${schema_js_1.procesos.circuitoId} IN (SELECT id FROM base.circuitos WHERE egreso_at IS NULL)`)
-                        .orderBy((0, drizzle_orm_1.desc)(schema_js_1.procesos.pendienteAt)),
+                        .from(schema_js_1.ubicacion)
+                        .where((0, drizzle_orm_1.sql) `${schema_js_1.ubicacion.circuitoId} IN (SELECT id FROM base.circuitos WHERE egreso_at IS NULL)`)
+                        .orderBy((0, drizzle_orm_1.desc)(schema_js_1.ubicacion.llegadaZonaAt), (0, drizzle_orm_1.desc)(schema_js_1.ubicacion.updatedAt)),
+                    index_js_1.db
+                        .select({
+                        id: schema_js_1.circuitosIntervenciones.id,
+                        circuitoId: schema_js_1.circuitosIntervenciones.circuitoId,
+                        alcance: schema_js_1.circuitosIntervenciones.alcance,
+                        zoneId: schema_js_1.circuitosIntervenciones.zoneId,
+                        encargadoId: schema_js_1.circuitosIntervenciones.encargadoId,
+                        orden: schema_js_1.circuitosIntervenciones.orden,
+                        empezoAt: schema_js_1.circuitosIntervenciones.empezoAt,
+                        terminoAt: schema_js_1.circuitosIntervenciones.terminoAt,
+                        asignadoAt: schema_js_1.circuitosIntervenciones.asignadoAt,
+                        updatedAt: schema_js_1.circuitosIntervenciones.updatedAt,
+                    })
+                        .from(schema_js_1.circuitosIntervenciones)
+                        .where((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.anuladoAt} IS NULL AND ${schema_js_1.circuitosIntervenciones.circuitoId} IN (SELECT id FROM base.circuitos WHERE egreso_at IS NULL)`)
+                        .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.asignadoAt), (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.id)),
                     index_js_1.db
                         .select({
                         id: schema_js_1.procesosNotas.id,
@@ -980,7 +1091,69 @@ class HotRamBaseService {
                 this.runtimeIndex = index;
                 const circuitoById = new Map(circuitoRows.map((c) => [c.id, c]));
                 const openCircuitos = circuitoRows.filter((c) => isCircuitoAbierto(c));
-                // Agrupar notas compartidas por circuito_id (disponibles en todas las cards del circuito, incl. Doble Carta y padres)
+                // Agrupar intervenciones relacionales:
+                // 1) intervencionesByScopeZone (solo encargados reales != null para renderizar checkboxes)
+                // 2) openIntervGroupsByScopeZone (grupos abiertos termino_at IS NULL por (circuito_id, alcance, zone_id))
+                const intervencionesByScopeZone = new Map();
+                const openIntervGroupsByScopeZone = new Map();
+                for (const iv of openIntervencionesRows) {
+                    const circ = circuitoById.get(iv.circuitoId);
+                    if (!circ)
+                        continue;
+                    const ivAlcance = normalizeProcesoAlcance(iv.alcance);
+                    const scopeZoneKey = `${iv.circuitoId}:${ivAlcance}:${iv.zoneId}`;
+                    if (iv.encargadoId) {
+                        const item = {
+                            intervencion_id: iv.id,
+                            proceso_id: iv.id,
+                            encargado_id: iv.encargadoId,
+                            encargado_nombre: index.usersMap.get(iv.encargadoId) || null,
+                            estado: iv.terminoAt ? 'TERMINADO' : 'PENDIENTE',
+                            es_titular_box: false,
+                            pendiente_at: iv.asignadoAt.toISOString(),
+                            empezo_at: iv.empezoAt ? iv.empezoAt.toISOString() : null,
+                            termino_at: iv.terminoAt ? iv.terminoAt.toISOString() : null,
+                            llegada_at: null,
+                            inicio_at: iv.empezoAt ? iv.empezoAt.toISOString() : null,
+                            salida_at: iv.terminoAt ? iv.terminoAt.toISOString() : null,
+                            encargado_confirmado_at: null,
+                        };
+                        const list = intervencionesByScopeZone.get(scopeZoneKey);
+                        if (list)
+                            list.push(item);
+                        else
+                            intervencionesByScopeZone.set(scopeZoneKey, [item]);
+                    }
+                    if (!iv.terminoAt) {
+                        const existingGroup = openIntervGroupsByScopeZone.get(scopeZoneKey);
+                        if (!existingGroup) {
+                            openIntervGroupsByScopeZone.set(scopeZoneKey, {
+                                primaryId: iv.id,
+                                circuitoId: iv.circuitoId,
+                                circ,
+                                alcance: ivAlcance,
+                                scopeKey: `${iv.circuitoId}:${ivAlcance}`,
+                                scopeZoneKey,
+                                zoneId: iv.zoneId,
+                                orden: iv.orden ?? null,
+                                firstAsignadoAt: iv.asignadoAt,
+                                latestUpdatedAt: iv.updatedAt,
+                            });
+                        }
+                        else {
+                            if (iv.orden !== null && iv.orden !== undefined && (existingGroup.orden === null || iv.orden < existingGroup.orden)) {
+                                existingGroup.orden = iv.orden;
+                            }
+                            if (iv.asignadoAt.getTime() < existingGroup.firstAsignadoAt.getTime()) {
+                                existingGroup.firstAsignadoAt = iv.asignadoAt;
+                            }
+                            if (iv.updatedAt.getTime() > existingGroup.latestUpdatedAt.getTime()) {
+                                existingGroup.latestUpdatedAt = iv.updatedAt;
+                            }
+                        }
+                    }
+                }
+                // Agrupar notas compartidas por circuito_id
                 const notesByCircuito = new Map();
                 for (const n of openNotesRows) {
                     const dto = this.mapNotaRow(n, index.usersMap);
@@ -990,7 +1163,6 @@ class HotRamBaseService {
                     else
                         notesByCircuito.set(n.circuitoId, [dto]);
                 }
-                // Mapas en O(1) para Doble Carta (activos no finalizados) y Última Ubicación cerrada del circuito
                 const activeUnfinalizedByAsset = new Map();
                 const latestClosedByCircuito = new Map();
                 const circuitosConPasoAbierto = new Set();
@@ -1000,53 +1172,58 @@ class HotRamBaseService {
                 const pasosCountByCircuito = new Map();
                 const pasoActivoIdByCircuito = new Map();
                 const pasoActivoIdByScope = new Map();
+                const openUbicacionScopeZoneSet = new Set();
                 const pasosConjuntoPausadosByCircuito = new Map();
                 const latestClosedByScope = new Map();
                 const latestClosedIdByScope = new Map();
                 const circuitosConPasoAbiertoByScope = new Set();
-                const pendingCountByScopeZone = new Map();
-                const hasPartialExitByScopeZone = new Set();
                 const rawTimelineByCircuito = new Map();
+                // Mapas para seleccionar exactamente la estadía física más reciente de base.ubicacion por (circuito_id, alcance)
+                const latestPhysicalByScope = new Map();
                 for (const r of openRows) {
                     const circ = circuitoById.get(r.circuitoId);
                     if (!circ)
                         continue;
                     const rowAlcance = normalizeProcesoAlcance(r.alcance);
                     const scopeKey = `${r.circuitoId}:${rowAlcance}`;
+                    const scopeZoneKey = `${scopeKey}:${r.zoneId}`;
                     const isPausedConjunto = Boolean(circ.desenganchado && rowAlcance === 'CONJUNTO' && !r.salidaAt && !r.anuladoAt);
                     if (isPausedConjunto) {
                         pasosConjuntoPausadosByCircuito.set(r.circuitoId, (pasosConjuntoPausadosByCircuito.get(r.circuitoId) || 0) + 1);
                         continue;
                     }
-                    const isPhysicalInterrupted = Boolean(r.anuladoAt && (r.llegadaZonaAt || r.ingresoBoxAt || r.encargadoId));
-                    // Un PREASIGNADO sin encargado asignado anulado nunca tuvo presencia física ni pedido asignado
-                    if (r.anuladoAt && !isPhysicalInterrupted)
-                        continue;
+                    const isPhysicalInterrupted = Boolean(r.anuladoAt);
                     if (!r.anuladoAt) {
                         pasosCountByCircuito.set(r.circuitoId, (pasosCountByCircuito.get(r.circuitoId) || 0) + 1);
+                        const recencyMs = (r.salidaAt || r.ingresoBoxAt || r.llegadaZonaAt).getTime();
+                        const updatedMs = r.updatedAt.getTime();
+                        const prevBest = latestPhysicalByScope.get(scopeKey);
+                        if (!prevBest ||
+                            (!r.salidaAt && prevBest.r.salidaAt) ||
+                            (Boolean(r.salidaAt) === Boolean(prevBest.r.salidaAt) &&
+                                (recencyMs > prevBest.recencyMs ||
+                                    (recencyMs === prevBest.recencyMs &&
+                                        (updatedMs > prevBest.updatedMs || (updatedMs === prevBest.updatedMs && r.id > prevBest.r.id)))))) {
+                            latestPhysicalByScope.set(scopeKey, { r, circ, rowAlcance, scopeKey, scopeZoneKey, recencyMs, updatedMs });
+                        }
                     }
                     const boxInfo = r.boxId ? index.boxesMap.get(r.boxId) : null;
                     const zoneName = boxInfo?.zone_name || index.zonesMap.get(r.zoneId) || '';
                     const boxName = boxInfo?.box_name || '';
-                    const encargadoNombre = r.encargadoId ? index.usersMap.get(r.encargadoId) || null : null;
                     const usuariosNombresList = Array.isArray(r.usuariosIds)
                         ? r.usuariosIds.map((uid) => index.usersMap.get(uid)).filter((n) => Boolean(n))
                         : [];
-                    const responsableNombre = this.resolveResponsableLabel(encargadoNombre, usuariosNombresList);
+                    const responsableNombre = this.resolveResponsableLabel(null, usuariosNombresList);
                     const timelineStatus = r.salidaAt
-                        ? (r.salioConPendientes ? 'SALIDA_CON_PENDIENTES' : 'TERMINADO')
+                        ? 'TERMINADO'
                         : isPhysicalInterrupted
                             ? 'INTERRUMPIDO'
-                            : this.isPendingRow(r)
-                                ? 'PREASIGNADO'
-                                : 'EN_CURSO';
+                            : 'EN_CURSO';
                     const timelineSortTimeMs = r.salidaAt
                         ? r.salidaAt.getTime()
                         : isPhysicalInterrupted
                             ? r.anuladoAt.getTime()
-                            : timelineStatus === 'EN_CURSO'
-                                ? (r.ingresoBoxAt || r.llegadaZonaAt || r.pendienteAt).getTime()
-                                : r.pendienteAt.getTime();
+                            : (r.ingresoBoxAt || r.llegadaZonaAt).getTime();
                     const timelineList = rawTimelineByCircuito.get(r.circuitoId);
                     const timelineEntry = {
                         proceso_id: r.id,
@@ -1054,13 +1231,9 @@ class HotRamBaseService {
                         zone_id: r.zoneId,
                         zone_name: zoneName,
                         status: timelineStatus,
-                        orden: r.orden ?? null,
-                        pendiente_at: r.pendienteAt.toISOString(),
+                        orden: null,
+                        pendiente_at: r.llegadaZonaAt.toISOString(),
                         sortTimeMs: timelineSortTimeMs,
-                        ...(encargadoNombre ? { encargado_nombre: encargadoNombre } : {}),
-                        ...(r.encargadoConfirmadoAt
-                            ? { encargado_confirmado_at: r.encargadoConfirmadoAt.toISOString() }
-                            : {}),
                         ...(isPhysicalInterrupted
                             ? {
                                 box_name: boxName || null,
@@ -1079,36 +1252,28 @@ class HotRamBaseService {
                     if (!r.salidaAt && !isPhysicalInterrupted) {
                         circuitosConPasoAbierto.add(r.circuitoId);
                         circuitosConPasoAbiertoByScope.add(scopeKey);
+                        openUbicacionScopeZoneSet.add(scopeZoneKey);
                         if (affectsTractor)
                             assetsConPasoAbierto.add(`t_${circ.tractorId}`);
                         if (affectsSemi)
                             assetsConPasoAbierto.add(`s_${circ.semiId}`);
-                        if (this.isPendingRow(r)) {
-                            const scopeZoneKey = `${scopeKey}:${r.zoneId}`;
-                            pendingCountByScopeZone.set(scopeZoneKey, (pendingCountByScopeZone.get(scopeZoneKey) || 0) + 1);
-                        }
-                        if (!this.isPendingRow(r)) {
-                            pasoActivoIdByCircuito.set(r.circuitoId, r.id);
-                            pasoActivoIdByScope.set(scopeKey, r.id);
-                            const activeData = {
-                                box_name: boxName || 'Sin Box',
-                                zone_name: zoneName,
-                                llegada_at: (r.llegadaZonaAt || r.pendienteAt).toISOString(),
-                                inicio_at: r.ingresoBoxAt ? r.ingresoBoxAt.toISOString() : null,
-                                circuito_id: r.circuitoId,
-                                alcance: rowAlcance,
-                                responsable: responsableNombre,
-                            };
-                            if (affectsTractor)
-                                activeUnfinalizedByAsset.set(`t_${circ.tractorId}`, activeData);
-                            if (affectsSemi)
-                                activeUnfinalizedByAsset.set(`s_${circ.semiId}`, activeData);
-                        }
+                        pasoActivoIdByCircuito.set(r.circuitoId, r.id);
+                        pasoActivoIdByScope.set(scopeKey, r.id);
+                        const activeData = {
+                            box_name: boxName || 'Sin Box',
+                            zone_name: zoneName,
+                            llegada_at: r.llegadaZonaAt.toISOString(),
+                            inicio_at: r.ingresoBoxAt ? r.ingresoBoxAt.toISOString() : null,
+                            circuito_id: r.circuitoId,
+                            alcance: rowAlcance,
+                            responsable: responsableNombre,
+                        };
+                        if (affectsTractor)
+                            activeUnfinalizedByAsset.set(`t_${circ.tractorId}`, activeData);
+                        if (affectsSemi)
+                            activeUnfinalizedByAsset.set(`s_${circ.semiId}`, activeData);
                     }
                     else {
-                        if (r.salidaAt && r.salioConPendientes) {
-                            hasPartialExitByScopeZone.add(`${scopeKey}:${r.zoneId}`);
-                        }
                         const closedDate = (r.salidaAt || r.anuladoAt);
                         const closedMs = closedDate.getTime();
                         const entregadoPorNombre = !isPhysicalInterrupted && r.entregadoPorId
@@ -1159,9 +1324,37 @@ class HotRamBaseService {
                         }
                     }
                 }
+                // Agregar grupos abiertos de circuitos_intervenciones al conteo y al timeline (PREASIGNADO)
+                const pendingHoldGroups = [];
+                for (const grp of openIntervGroupsByScopeZone.values()) {
+                    const isPausedConjunto = Boolean(grp.circ.desenganchado && grp.alcance === 'CONJUNTO');
+                    if (isPausedConjunto) {
+                        pasosConjuntoPausadosByCircuito.set(grp.circuitoId, (pasosConjuntoPausadosByCircuito.get(grp.circuitoId) || 0) + 1);
+                        continue;
+                    }
+                    pasosCountByCircuito.set(grp.circuitoId, (pasosCountByCircuito.get(grp.circuitoId) || 0) + 1);
+                    if (!openUbicacionScopeZoneSet.has(grp.scopeZoneKey)) {
+                        const zName = index.zonesMap.get(grp.zoneId) || '';
+                        const timelineList = rawTimelineByCircuito.get(grp.circuitoId);
+                        const preEntry = {
+                            proceso_id: grp.primaryId,
+                            alcance: grp.alcance,
+                            zone_id: grp.zoneId,
+                            zone_name: zName,
+                            status: 'PREASIGNADO',
+                            orden: grp.orden,
+                            pendiente_at: grp.firstAsignadoAt.toISOString(),
+                            sortTimeMs: grp.firstAsignadoAt.getTime(),
+                        };
+                        if (timelineList)
+                            timelineList.push(preEntry);
+                        else
+                            rawTimelineByCircuito.set(grp.circuitoId, [preEntry]);
+                    }
+                    pendingHoldGroups.push(grp);
+                }
                 const statusRank = {
                     TERMINADO: 0,
-                    SALIDA_CON_PENDIENTES: 0,
                     INTERRUMPIDO: 0,
                     EN_CURSO: 1,
                     PREASIGNADO: 2,
@@ -1183,7 +1376,8 @@ class HotRamBaseService {
                             return a.sortTimeMs - b.sortTimeMs;
                         return a.proceso_id.localeCompare(b.proceso_id);
                     });
-                    const cleanSteps = steps.map(({ sortTimeMs: _drop, ...step }) => step);
+                    const collapsedSteps = this.collapseContiguousZoneTimeline(steps);
+                    const cleanSteps = collapsedSteps.map(({ sortTimeMs: _drop, ...step }) => step);
                     circuitos_timelines[circId] = cleanSteps;
                     const firstPre = cleanSteps.find((s) => s.status === 'PREASIGNADO');
                     if (firstPre) {
@@ -1195,92 +1389,24 @@ class HotRamBaseService {
                         });
                     }
                 }
-                // Merge de cards por visita contigua (circuito_id, alcance, zone_id) en Hot RAM C1 (0 DDL)
-                const skipMergedRowIds = new Set();
-                const mergedAsignacionesByCanonicalId = new Map();
-                const openRowsByScope = new Map();
-                for (const r of openRows) {
-                    if (r.anuladoAt)
-                        continue;
-                    const circ = circuitoById.get(r.circuitoId);
-                    const rowAlcance = normalizeProcesoAlcance(r.alcance);
-                    if (circ?.desenganchado && rowAlcance === 'CONJUNTO' && !r.salidaAt)
-                        continue;
-                    const scopeKey = `${r.circuitoId}:${rowAlcance}`;
-                    const list = openRowsByScope.get(scopeKey);
-                    if (list)
-                        list.push(r);
-                    else
-                        openRowsByScope.set(scopeKey, [r]);
-                }
-                for (const rowsOfCirc of openRowsByScope.values()) {
-                    if (rowsOfCirc.length <= 1)
-                        continue;
-                    const visits = this.groupZoneVisits(rowsOfCirc);
-                    for (const visitRows of visits) {
-                        if (visitRows.length <= 1)
-                            continue;
-                        const activeRow = visitRows.find((vr) => !vr.salidaAt && !this.isPendingRow(vr)) || null;
-                        const pendingRows = visitRows.filter((vr) => this.isPendingRow(vr));
-                        const closedRows = visitRows.filter((vr) => Boolean(vr.salidaAt));
-                        let canonicalRow = activeRow;
-                        if (!canonicalRow && pendingRows.length > 0) {
-                            canonicalRow = [...pendingRows].sort((a, b) => {
-                                const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
-                                const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
-                                if (oA !== oB)
-                                    return oA - oB;
-                                const pDiff = a.pendienteAt.getTime() - b.pendienteAt.getTime();
-                                if (pDiff !== 0)
-                                    return pDiff;
-                                return a.id.localeCompare(b.id);
-                            })[0];
-                        }
-                        if (!canonicalRow && closedRows.length > 0) {
-                            canonicalRow = [...closedRows].sort((a, b) => (b.salidaAt?.getTime() || 0) - (a.salidaAt?.getTime() || 0))[0];
-                        }
-                        if (!canonicalRow)
-                            continue;
-                        const asignaciones = visitRows.map((vr) => ({
-                            proceso_id: vr.id,
-                            encargado_id: vr.encargadoId || null,
-                            encargado_nombre: vr.encargadoId ? index.usersMap.get(vr.encargadoId) || null : null,
-                            estado: vr.salidaAt
-                                ? 'TERMINADO'
-                                : !this.isPendingRow(vr)
-                                    ? 'ACTIVO'
-                                    : 'PENDIENTE',
-                            es_titular_box: Boolean(activeRow && vr.id === activeRow.id),
-                            pendiente_at: vr.pendienteAt.toISOString(),
-                            llegada_at: vr.llegadaZonaAt ? vr.llegadaZonaAt.toISOString() : null,
-                            inicio_at: vr.ingresoBoxAt ? vr.ingresoBoxAt.toISOString() : null,
-                            salida_at: vr.salidaAt ? vr.salidaAt.toISOString() : null,
-                            encargado_confirmado_at: vr.encargadoConfirmadoAt
-                                ? vr.encargadoConfirmadoAt.toISOString()
-                                : null,
-                        }));
-                        mergedAsignacionesByCanonicalId.set(canonicalRow.id, asignaciones);
-                        for (const vr of visitRows) {
-                            if (vr.id !== canonicalRow.id) {
-                                skipMergedRowIds.add(vr.id);
-                            }
-                        }
-                    }
-                }
                 const activos = [];
-                const holds = [];
-                for (const r of openRows) {
-                    if (r.anuladoAt)
-                        continue;
-                    if (skipMergedRowIds.has(r.id))
-                        continue;
-                    const circ = circuitoById.get(r.circuitoId);
-                    if (!circ)
-                        continue;
-                    const rowAlcance = normalizeProcesoAlcance(r.alcance);
-                    if (circ.desenganchado && rowAlcance === 'CONJUNTO' && !r.salidaAt)
-                        continue;
-                    const scopeKey = `${r.circuitoId}:${rowAlcance}`;
+                const visibleActivosScopeZoneSet = new Set();
+                for (const { r, circ, rowAlcance, scopeKey, scopeZoneKey } of latestPhysicalByScope.values()) {
+                    const affectsTractor = Boolean(circ.tractorId && rowAlcance !== 'SEMI');
+                    const affectsSemi = Boolean(circ.semiId && rowAlcance !== 'TRACTOR');
+                    if (r.salidaAt) {
+                        if (pasoActivoIdByScope.has(scopeKey))
+                            continue;
+                        if (affectsTractor && activeUnfinalizedByAsset.has(`t_${circ.tractorId}`))
+                            continue;
+                        if (affectsSemi && activeUnfinalizedByAsset.has(`s_${circ.semiId}`))
+                            continue;
+                        if (affectsTractor && latestClosedIdByAsset.get(`t_${circ.tractorId}`)?.id !== r.id)
+                            continue;
+                        if (affectsSemi && latestClosedIdByAsset.get(`s_${circ.semiId}`)?.id !== r.id)
+                            continue;
+                    }
+                    const zoneIntervenciones = intervencionesByScopeZone.get(scopeZoneKey) || [];
                     const parentCirc = circ.parentCircuitoId ? circuitoById.get(circ.parentCircuitoId) || null : null;
                     const renderMeta = this.resolveCircuitoRenderMeta(index, circ, parentCirc, rowAlcance);
                     const boxInfo = r.boxId ? index.boxesMap.get(r.boxId) : null;
@@ -1288,149 +1414,15 @@ class HotRamBaseService {
                     const boxName = boxInfo?.box_name || '';
                     const usuariosIds = Array.isArray(r.usuariosIds) ? r.usuariosIds : [];
                     const usuariosNombres = usuariosIds.map((uid) => index.usersMap.get(uid) || 'Operario');
-                    const encargadoId = r.encargadoId || null;
-                    const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
-                    const encargadoAt = r.encargadoAt ? r.encargadoAt.toISOString() : null;
-                    const responsableNombre = this.resolveResponsableLabel(encargadoNombre, usuariosNombres);
+                    const responsableNombre = this.resolveResponsableLabel(null, usuariosNombres);
                     const circuitNotes = this.mergeCircuitoNotes(r.circuitoId, circ.parentCircuitoId, notesByCircuito);
                     const lastNote = circuitNotes.length > 0 ? circuitNotes[circuitNotes.length - 1] : null;
                     const prevClosed = latestClosedByScope.get(scopeKey) || latestClosedByCircuito.get(r.circuitoId) || null;
-                    const affectsTractor = Boolean(circ.tractorId && rowAlcance !== 'SEMI');
-                    const affectsSemi = Boolean(circ.semiId && rowAlcance !== 'TRACTOR');
-                    // 1. Filas PREASIGNADO (pendiente_at solamente) -> proyectadas en holds[]
-                    if (this.isPendingRow(r)) {
-                        const activeUnfinalized = (affectsTractor && activeUnfinalizedByAsset.get(`t_${circ.tractorId}`)) ||
-                            (affectsSemi && activeUnfinalizedByAsset.get(`s_${circ.semiId}`)) ||
-                            null;
-                        const ubicacionBox = activeUnfinalized?.box_name || prevClosed?.box_name || null;
-                        const ubicacionZone = activeUnfinalized?.zone_name || prevClosed?.zone_name || null;
-                        const ubicacionAt = activeUnfinalized
-                            ? activeUnfinalized.inicio_at || activeUnfinalized.llegada_at
-                            : prevClosed?.salida_at || null;
-                        const ubicacionEstado = activeUnfinalized
-                            ? activeUnfinalized.inicio_at
-                                ? 'TRABAJANDO'
-                                : 'RESERVADO'
-                            : prevClosed
-                                ? prevClosed.interrumpido
-                                    ? 'INTERRUMPIDO'
-                                    : 'FINALIZADO'
-                                : null;
-                        const hasActiveProceso = Boolean(activeUnfinalized) || pasoActivoIdByScope.has(scopeKey);
-                        // Condición en circuito_id actual (0 tablas extra): aplica a holds previos y nuevos
-                        // creados dentro del mismo circuito tras haber finalizado al menos un proceso.
-                        const liberadoCircuito = !hasActiveProceso && Boolean(prevClosed);
-                        const nextStep = nextPreasignadoByCircuito.get(r.circuitoId) || null;
-                        const esSiguienteEnTimeline = nextStep?.proceso_id === r.id;
-                        const entregaEnCamino = !hasActiveProceso &&
-                            Boolean(prevClosed?.entregado_at) &&
-                            (prevClosed?.entregado_destino_zone_id
-                                ? prevClosed.entregado_destino_zone_id === r.zoneId
-                                : esSiguienteEnTimeline);
-                        const scopeZoneKey = `${scopeKey}:${r.zoneId}`;
-                        const esReingresoPendientes = hasPartialExitByScopeZone.has(scopeZoneKey);
-                        const tareasPendientesCount = pendingCountByScopeZone.get(scopeZoneKey) || 1;
-                        holds.push({
-                            hold_id: r.id,
-                            circuito_id: r.circuitoId,
-                            alcance: rowAlcance,
-                            parent_circuito_id: circ.parentCircuitoId,
-                            desenganchado: Boolean(circ.desenganchado),
-                            desunion_at: circ.desunionAt ? circ.desunionAt.toISOString() : null,
-                            reenganche_at: circ.reengancheAt ? circ.reengancheAt.toISOString() : null,
-                            es_desunido: renderMeta.esDesunido,
-                            patente_cruzada: renderMeta.patenteCruzada,
-                            grupo_render: renderMeta.grupoRender,
-                            ingreso_at: circ.ingresoAt.toISOString(),
-                            unidad_id: renderMeta.virtualUnit.unidad_id,
-                            n_ute: renderMeta.virtualUnit.n_ute,
-                            tractor_id: renderMeta.tractorId,
-                            tractor_plate: renderMeta.tractorPlate,
-                            semi_id: renderMeta.semiId,
-                            semi_plate: renderMeta.semiPlate,
-                            tractor_n: circ.tractorN,
-                            semi_n: circ.semiN,
-                            modalidad_tracking: renderMeta.modalidadTracking,
-                            zone_id: r.zoneId,
-                            zone_name: zoneName,
-                            box_id: r.boxId,
-                            box_name: boxName,
-                            estado: this.normalizeBoxEstado(r.estado),
-                            orden: r.orden ?? 1,
-                            usuarios_ids: usuariosIds,
-                            usuarios_nombres: usuariosNombres,
-                            encargado_id: encargadoId,
-                            encargado_nombre: encargadoNombre,
-                            encargado_at: encargadoAt,
-                            encargado_confirmado_at: r.encargadoConfirmadoAt
-                                ? r.encargadoConfirmadoAt.toISOString()
-                                : null,
-                            nota_planificacion: lastNote?.texto || null,
-                            notes: circuitNotes,
-                            notes_count: circuitNotes.length,
-                            proceso_origen_id: null,
-                            created_at: r.pendienteAt.toISOString(),
-                            updated_at: r.updatedAt.toISOString(),
-                            salida_previa_at: prevClosed?.salida_at || null,
-                            salida_origen_box: ubicacionBox,
-                            salida_origen_zone: ubicacionZone,
-                            ultima_tarea: lastNote?.texto || null,
-                            ultima_tarea_usuario: lastNote?.usuario || null,
-                            ultima_tarea_at: lastNote?.timestamp || null,
-                            en_proceso_activo: hasActiveProceso,
-                            liberado_circuito: liberadoCircuito,
-                            ubicacion_actual_box: ubicacionBox,
-                            ubicacion_actual_zone: ubicacionZone,
-                            ubicacion_actual_at: ubicacionAt,
-                            ubicacion_actual_estado: ubicacionEstado,
-                            ubicacion_responsable: activeUnfinalized
-                                ? activeUnfinalized.responsable || null
-                                : !hasActiveProceso
-                                    ? prevClosed?.responsable || null
-                                    : null,
-                            ubicacion_interrumpida: !hasActiveProceso && Boolean(prevClosed?.interrumpido),
-                            cerrado_por_coordinacion: !hasActiveProceso && Boolean(prevClosed?.cerrado_por_coordinacion),
-                            entrega_en_camino: entregaEnCamino,
-                            entregado_at: entregaEnCamino ? prevClosed.entregado_at : null,
-                            entregado_por_nombre: entregaEnCamino ? prevClosed.entregado_por_nombre : null,
-                            entregado_desde_zone_name: entregaEnCamino ? prevClosed.zone_name : null,
-                            es_siguiente_en_timeline: esSiguienteEnTimeline,
-                            es_reingreso_pendientes: esReingresoPendientes,
-                            tareas_pendientes_count: esReingresoPendientes ? tareasPendientesCount : 0,
-                            ...(mergedAsignacionesByCanonicalId.has(r.id)
-                                ? { asignaciones_zona: mergedAsignacionesByCanonicalId.get(r.id) }
-                                : {}),
-                        });
-                        continue;
-                    }
-                    // 2. Filas FINALIZÓ / TERMINADO (salida_at IS NOT NULL):
-                    // Permanece visible en la zona saliente mientras NO exista estadía física activa
-                    // (RESERVADO o TRABAJANDO) en ninguna zona, permitiendo visualizar el próximo destino
-                    // y el QR de traspaso hasta que la zona destino confirme "Recibido" (llegada_zona_at).
                     let pendienteHandoff = false;
                     let siguienteDestino = null;
                     let entregadoPorNombre = null;
                     let entregadoDestinoZoneName = null;
                     if (r.salidaAt) {
-                        if (pasoActivoIdByScope.has(scopeKey)) {
-                            continue;
-                        }
-                        if (affectsTractor && activeUnfinalizedByAsset.has(`t_${circ.tractorId}`)) {
-                            continue;
-                        }
-                        if (affectsSemi && activeUnfinalizedByAsset.has(`s_${circ.semiId}`)) {
-                            continue;
-                        }
-                        const bestClosed = latestClosedIdByScope.get(scopeKey);
-                        if (bestClosed && bestClosed.id !== r.id) {
-                            continue;
-                        }
-                        if (affectsTractor && latestClosedIdByAsset.get(`t_${circ.tractorId}`)?.id !== r.id) {
-                            continue;
-                        }
-                        if (affectsSemi && latestClosedIdByAsset.get(`s_${circ.semiId}`)?.id !== r.id) {
-                            continue;
-                        }
                         pendienteHandoff =
                             circuitosConPasoAbiertoByScope.has(scopeKey) ||
                                 (affectsTractor ? assetsConPasoAbierto.has(`t_${circ.tractorId}`) : false) ||
@@ -1466,12 +1458,7 @@ class HotRamBaseService {
                                     : null;
                         }
                     }
-                    const salidaScopeZoneKey = `${scopeKey}:${r.zoneId}`;
-                    const salioConPendientes = Boolean(r.salioConPendientes);
-                    const salidaPendientesCount = r.salidaAt && salioConPendientes
-                        ? pendingCountByScopeZone.get(salidaScopeZoneKey) || 0
-                        : 0;
-                    // 3. Filas operativas visibles (ESPERANDO A SER INGRESADO A BOX / TRABAJANDO / FINALIZÓ) -> activos[]
+                    visibleActivosScopeZoneSet.add(scopeZoneKey);
                     activos.push({
                         proceso_id: r.id,
                         circuito_id: r.circuitoId,
@@ -1503,12 +1490,11 @@ class HotRamBaseService {
                         zone_name: zoneName,
                         estado_proceso: this.resolveEstado(r.llegadaZonaAt, r.ingresoBoxAt, r.salidaAt),
                         etapa_ciclo: 'ACTIVO_HOT',
-                        pendiente_at: r.pendienteAt.toISOString(),
-                        llegada_at: (r.llegadaZonaAt || r.pendienteAt).toISOString(),
+                        pendiente_at: r.llegadaZonaAt.toISOString(),
+                        llegada_at: r.llegadaZonaAt.toISOString(),
                         inicio_at: r.ingresoBoxAt ? r.ingresoBoxAt.toISOString() : null,
                         salida_at: r.salidaAt ? r.salidaAt.toISOString() : null,
-                        salio_con_pendientes: salioConPendientes,
-                        tareas_pendientes_count: salidaPendientesCount,
+                        vista_pendiente_taller: Boolean(r.vistaPendienteTaller),
                         entregado_at: r.entregadoAt ? r.entregadoAt.toISOString() : null,
                         entregado_por_nombre: entregadoPorNombre,
                         entregado_destino_zone_id: r.entregadoDestinoZoneId || null,
@@ -1518,12 +1504,10 @@ class HotRamBaseService {
                         circuito_cerrado_at: null,
                         usuarios_ids: usuariosIds,
                         usuarios_nombres: usuariosNombres,
-                        encargado_id: encargadoId,
-                        encargado_nombre: encargadoNombre,
-                        encargado_at: encargadoAt,
-                        encargado_confirmado_at: r.encargadoConfirmadoAt
-                            ? r.encargadoConfirmadoAt.toISOString()
-                            : null,
+                        encargado_id: null,
+                        encargado_nombre: null,
+                        encargado_at: null,
+                        encargado_confirmado_at: null,
                         notes: circuitNotes,
                         notes_count: circuitNotes.length,
                         salida_previa_at: prevClosed && prevClosed.row_id !== r.id ? prevClosed.salida_at : null,
@@ -1534,9 +1518,117 @@ class HotRamBaseService {
                         ultima_tarea: lastNote?.texto || null,
                         ultima_tarea_usuario: lastNote?.usuario || null,
                         ultima_tarea_at: lastNote?.timestamp || null,
-                        ...(mergedAsignacionesByCanonicalId.has(r.id)
-                            ? { asignaciones_zona: mergedAsignacionesByCanonicalId.get(r.id) }
-                            : {}),
+                        ...(zoneIntervenciones.length > 0 ? { asignaciones_zona: zoneIntervenciones } : {}),
+                    });
+                }
+                // Filas PREASIGNADO -> holds[] desde base.circuitos_intervenciones (no se repite si ya existe card activa/TERMINADO visible en esa zona)
+                const holds = [];
+                for (const grp of pendingHoldGroups) {
+                    if (visibleActivosScopeZoneSet.has(grp.scopeZoneKey)) {
+                        continue;
+                    }
+                    const circ = grp.circ;
+                    const rowAlcance = grp.alcance;
+                    const scopeKey = grp.scopeKey;
+                    const zoneIntervenciones = intervencionesByScopeZone.get(grp.scopeZoneKey) || [];
+                    const parentCirc = circ.parentCircuitoId ? circuitoById.get(circ.parentCircuitoId) || null : null;
+                    const renderMeta = this.resolveCircuitoRenderMeta(index, circ, parentCirc, rowAlcance);
+                    const zoneName = index.zonesMap.get(grp.zoneId) || '';
+                    const circuitNotes = this.mergeCircuitoNotes(grp.circuitoId, circ.parentCircuitoId, notesByCircuito);
+                    const lastNote = circuitNotes.length > 0 ? circuitNotes[circuitNotes.length - 1] : null;
+                    const prevClosed = latestClosedByScope.get(scopeKey) || latestClosedByCircuito.get(grp.circuitoId) || null;
+                    const affectsTractor = Boolean(circ.tractorId && rowAlcance !== 'SEMI');
+                    const affectsSemi = Boolean(circ.semiId && rowAlcance !== 'TRACTOR');
+                    const activeUnfinalized = (affectsTractor && activeUnfinalizedByAsset.get(`t_${circ.tractorId}`)) ||
+                        (affectsSemi && activeUnfinalizedByAsset.get(`s_${circ.semiId}`)) ||
+                        null;
+                    const ubicacionBox = activeUnfinalized?.box_name || prevClosed?.box_name || null;
+                    const ubicacionZone = activeUnfinalized?.zone_name || prevClosed?.zone_name || null;
+                    const ubicacionAt = activeUnfinalized
+                        ? activeUnfinalized.inicio_at || activeUnfinalized.llegada_at
+                        : prevClosed?.salida_at || null;
+                    const ubicacionEstado = activeUnfinalized
+                        ? activeUnfinalized.inicio_at
+                            ? 'TRABAJANDO'
+                            : 'RESERVADO'
+                        : prevClosed
+                            ? prevClosed.interrumpido
+                                ? 'INTERRUMPIDO'
+                                : 'FINALIZADO'
+                            : null;
+                    const hasActiveProceso = Boolean(activeUnfinalized) || pasoActivoIdByScope.has(scopeKey);
+                    const liberadoCircuito = !hasActiveProceso && Boolean(prevClosed);
+                    const nextStep = nextPreasignadoByCircuito.get(grp.circuitoId) || null;
+                    const esSiguienteEnTimeline = nextStep?.proceso_id === grp.primaryId;
+                    const entregaEnCamino = !hasActiveProceso &&
+                        Boolean(prevClosed?.entregado_at) &&
+                        (prevClosed?.entregado_destino_zone_id
+                            ? prevClosed.entregado_destino_zone_id === grp.zoneId
+                            : esSiguienteEnTimeline);
+                    holds.push({
+                        hold_id: grp.primaryId,
+                        circuito_id: grp.circuitoId,
+                        alcance: rowAlcance,
+                        parent_circuito_id: circ.parentCircuitoId,
+                        desenganchado: Boolean(circ.desenganchado),
+                        desunion_at: circ.desunionAt ? circ.desunionAt.toISOString() : null,
+                        reenganche_at: circ.reengancheAt ? circ.reengancheAt.toISOString() : null,
+                        es_desunido: renderMeta.esDesunido,
+                        patente_cruzada: renderMeta.patenteCruzada,
+                        grupo_render: renderMeta.grupoRender,
+                        ingreso_at: circ.ingresoAt.toISOString(),
+                        unidad_id: renderMeta.virtualUnit.unidad_id,
+                        n_ute: renderMeta.virtualUnit.n_ute,
+                        tractor_id: renderMeta.tractorId,
+                        tractor_plate: renderMeta.tractorPlate,
+                        semi_id: renderMeta.semiId,
+                        semi_plate: renderMeta.semiPlate,
+                        tractor_n: circ.tractorN,
+                        semi_n: circ.semiN,
+                        modalidad_tracking: renderMeta.modalidadTracking,
+                        zone_id: grp.zoneId,
+                        zone_name: zoneName,
+                        box_id: null,
+                        box_name: '',
+                        estado: null,
+                        orden: grp.orden ?? 1,
+                        usuarios_ids: [],
+                        usuarios_nombres: [],
+                        encargado_id: null,
+                        encargado_nombre: null,
+                        encargado_at: null,
+                        encargado_confirmado_at: null,
+                        nota_planificacion: lastNote?.texto || null,
+                        notes: circuitNotes,
+                        notes_count: circuitNotes.length,
+                        proceso_origen_id: null,
+                        created_at: grp.firstAsignadoAt.toISOString(),
+                        updated_at: grp.latestUpdatedAt.toISOString(),
+                        salida_previa_at: prevClosed?.salida_at || null,
+                        salida_origen_box: ubicacionBox,
+                        salida_origen_zone: ubicacionZone,
+                        ultima_tarea: lastNote?.texto || null,
+                        ultima_tarea_usuario: lastNote?.usuario || null,
+                        ultima_tarea_at: lastNote?.timestamp || null,
+                        en_proceso_activo: hasActiveProceso,
+                        liberado_circuito: liberadoCircuito,
+                        ubicacion_actual_box: ubicacionBox,
+                        ubicacion_actual_zone: ubicacionZone,
+                        ubicacion_actual_at: ubicacionAt,
+                        ubicacion_actual_estado: ubicacionEstado,
+                        ubicacion_responsable: activeUnfinalized
+                            ? activeUnfinalized.responsable || null
+                            : !hasActiveProceso
+                                ? prevClosed?.responsable || null
+                                : null,
+                        ubicacion_interrumpida: !hasActiveProceso && Boolean(prevClosed?.interrumpido),
+                        cerrado_por_coordinacion: !hasActiveProceso && Boolean(prevClosed?.cerrado_por_coordinacion),
+                        entrega_en_camino: entregaEnCamino,
+                        entregado_at: entregaEnCamino ? prevClosed.entregado_at : null,
+                        entregado_por_nombre: entregaEnCamino ? prevClosed.entregado_por_nombre : null,
+                        entregado_desde_zone_name: entregaEnCamino ? prevClosed.zone_name : null,
+                        es_siguiente_en_timeline: esSiguienteEnTimeline,
+                        ...(zoneIntervenciones.length > 0 ? { asignaciones_zona: zoneIntervenciones } : {}),
                     });
                 }
                 const circuitos_abiertos = openCircuitos.map((circ) => {
@@ -1629,8 +1721,6 @@ class HotRamBaseService {
                     updatedAt: Date.now(),
                 };
                 if (this.cacheVersion !== targetVersion) {
-                    // Otra mutación invalidó Hot RAM mientras esta consulta estaba en vuelo:
-                    // jamás escribir un snapshot viejo en this.cache; re-hidratar con la versión actual.
                     if (this.refreshingPromise === run) {
                         this.refreshingPromise = null;
                         this.refreshingVersion = -1;
@@ -1687,9 +1777,107 @@ class HotRamBaseService {
      * - Omite catalog (zonas/unidades/usuarios), ya que /taller lee los boxes desde taller_zone_map y no usa filtros ni botón Asignar.
      */
     buildLiteTallerBoardPayload(snapshot, zoneId, includeTimelines = true) {
-        const activos = snapshot.activos
-            .filter((c) => c.zone_id === zoneId)
-            .map((c) => {
+        const activos = [];
+        const localPendingHolds = [];
+        for (const c of snapshot.activos) {
+            if (c.zone_id !== zoneId)
+                continue;
+            const trimmed = this.trimNotesPreview(c.notes);
+            const isLocalPending = !c.inicio_at && !c.salida_at && Boolean(c.vista_pendiente_taller);
+            if (isLocalPending) {
+                localPendingHolds.push({
+                    hold_id: c.proceso_id,
+                    circuito_id: c.circuito_id,
+                    alcance: c.alcance,
+                    parent_circuito_id: c.parent_circuito_id,
+                    desenganchado: c.desenganchado,
+                    desunion_at: c.desunion_at,
+                    reenganche_at: c.reenganche_at,
+                    es_desunido: c.es_desunido,
+                    patente_cruzada: c.patente_cruzada,
+                    grupo_render: c.grupo_render,
+                    ingreso_at: c.ingreso_at,
+                    unidad_id: c.unidad_id,
+                    n_ute: c.n_ute,
+                    tractor_id: c.tractor_id,
+                    tractor_plate: c.tractor_plate,
+                    semi_id: c.semi_id,
+                    semi_plate: c.semi_plate,
+                    tractor_n: c.tractor_n,
+                    semi_n: c.semi_n,
+                    modalidad_tracking: c.modalidad_tracking,
+                    zone_id: c.zone_id,
+                    zone_name: c.zone_name,
+                    box_id: null,
+                    box_name: '',
+                    estado: null,
+                    orden: 1,
+                    usuarios_ids: c.usuarios_ids,
+                    usuarios_nombres: c.usuarios_nombres,
+                    encargado_id: null,
+                    encargado_nombre: null,
+                    encargado_confirmado_at: null,
+                    nota_planificacion: trimmed.notes[0]?.texto || null,
+                    notes: trimmed.notes,
+                    notes_count: c.notes_count ?? trimmed.notes_count,
+                    proceso_origen_id: null,
+                    created_at: c.llegada_at || c.pendiente_at,
+                    updated_at: c.llegada_at || c.pendiente_at,
+                    salida_previa_at: c.salida_previa_at ?? null,
+                    salida_origen_box: c.salida_origen_box ?? null,
+                    salida_origen_zone: c.salida_origen_zone ?? null,
+                    en_proceso_activo: false,
+                    liberado_circuito: Boolean(c.salida_previa_at),
+                    ubicacion_actual_box: c.salida_origen_box ?? null,
+                    ubicacion_actual_zone: c.salida_origen_zone ?? null,
+                    ubicacion_actual_at: c.llegada_at,
+                    ubicacion_actual_estado: 'RESERVADO',
+                    ubicacion_responsable: c.salida_origen_responsable ?? null,
+                    vista_pendiente_taller: true,
+                    ...(c.asignaciones_zona ? { asignaciones_zona: c.asignaciones_zona } : {}),
+                });
+                continue;
+            }
+            if (!c.salida_at) {
+                const lite = {
+                    ...c,
+                    notes: trimmed.notes,
+                    notes_count: c.notes_count ?? trimmed.notes_count,
+                };
+                delete lite.encargado_at;
+                delete lite.ultima_tarea;
+                delete lite.ultima_tarea_usuario;
+                delete lite.ultima_tarea_at;
+                activos.push(lite);
+            }
+        }
+        const holds = [
+            ...localPendingHolds,
+            ...snapshot.holds
+                .filter((h) => h.zone_id === zoneId)
+                .map((h) => {
+                const trimmed = this.trimNotesPreview(h.notes);
+                const lite = {
+                    ...h,
+                    notes: trimmed.notes,
+                    notes_count: h.notes_count ?? trimmed.notes_count,
+                };
+                delete lite.encargado_at;
+                delete lite.ultima_tarea;
+                delete lite.ultima_tarea_usuario;
+                delete lite.ultima_tarea_at;
+                return lite;
+            }),
+        ];
+        // Pool global de TERMINADO: expone todas las unidades en TERMINADO de cualquier zona
+        // que no tengan ya 1 card propia visible en PENDIENTE de esta zona (1 única card por zona).
+        const holdScopesInZone = new Set(holds.map((h) => `${h.circuito_id}:${h.alcance || 'CONJUNTO'}`));
+        for (const c of snapshot.activos) {
+            if (!c.salida_at)
+                continue;
+            const scopeKey = `${c.circuito_id}:${c.alcance || 'CONJUNTO'}`;
+            if (holdScopesInZone.has(scopeKey))
+                continue;
             const trimmed = this.trimNotesPreview(c.notes);
             const lite = {
                 ...c,
@@ -1700,23 +1888,8 @@ class HotRamBaseService {
             delete lite.ultima_tarea;
             delete lite.ultima_tarea_usuario;
             delete lite.ultima_tarea_at;
-            return lite;
-        });
-        const holds = snapshot.holds
-            .filter((h) => h.zone_id === zoneId)
-            .map((h) => {
-            const trimmed = this.trimNotesPreview(h.notes);
-            const lite = {
-                ...h,
-                notes: trimmed.notes,
-                notes_count: h.notes_count ?? trimmed.notes_count,
-            };
-            delete lite.encargado_at;
-            delete lite.ultima_tarea;
-            delete lite.ultima_tarea_usuario;
-            delete lite.ultima_tarea_at;
-            return lite;
-        });
+            activos.push(lite);
+        }
         const rawZoneMap = snapshot.tallerZoneMaps.get(zoneId) ?? null;
         const taller_zone_map = rawZoneMap
             ? {
@@ -1776,6 +1949,7 @@ class HotRamBaseService {
                 notes_count: c.notes_count ?? trimmed.notes_count,
             };
             delete slim.encargado_at;
+            delete slim.vista_pendiente_taller;
             delete slim.ultima_tarea;
             delete slim.ultima_tarea_usuario;
             delete slim.ultima_tarea_at;
@@ -1834,18 +2008,18 @@ class HotRamBaseService {
         }
         const { index } = await this.ensureRuntimeIndex();
         const [hotRow] = await index_js_1.db
-            .select({ circuitoId: schema_js_1.procesos.circuitoId })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, procesoOrHoldOrCircuitoId))
+            .select({ circuitoId: schema_js_1.ubicacion.circuitoId })
+            .from(schema_js_1.ubicacion)
+            .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, procesoOrHoldOrCircuitoId))
             .limit(1);
         let circuitoId = hotRow?.circuitoId || null;
         if (!circuitoId) {
-            const [coldRow] = await index_js_1.db
-                .select({ circuitoId: schema_js_1.procesosCold.circuitoId })
-                .from(schema_js_1.procesosCold)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesosCold.id, procesoOrHoldOrCircuitoId))
+            const [ivRow] = await index_js_1.db
+                .select({ circuitoId: schema_js_1.circuitosIntervenciones.circuitoId })
+                .from(schema_js_1.circuitosIntervenciones)
+                .where((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.id, procesoOrHoldOrCircuitoId))
                 .limit(1);
-            circuitoId = coldRow?.circuitoId || null;
+            circuitoId = ivRow?.circuitoId || null;
         }
         if (!circuitoId) {
             const [directCirc] = await index_js_1.db
@@ -1877,47 +2051,6 @@ class HotRamBaseService {
             this.runtimeIndex = null;
         }
         this.cache = null;
-    }
-    /**
-     * Sweep semanal hacia base.procesos_cold (circuitos con circuito_cerrado_at <= now() - retencion).
-     */
-    async ejecutarSweepSemanalCold(retencion = '7 days') {
-        const res = await this.runWriteTx((tx) => tx.execute((0, drizzle_orm_1.sql) `SELECT archived_rows, archived_circuits FROM base.fn_archivar_circuitos_semanal(${retencion}::interval);`));
-        const row = res.rows[0];
-        return {
-            archivedRows: Number(row?.archived_rows || 0),
-            archivedCircuits: Number(row?.archived_circuits || 0),
-        };
-    }
-    /**
-     * Inicia el job ligero de barrido semanal automático (al arranque + chequeo diario con advisory lock).
-     * Cuando archiva circuitos (> 7 días), invalida Hot RAM y notifica por callback para vaciar TERMINADOS en vivo.
-     */
-    startWeeklyColdSweepScheduler(onArchived) {
-        if (this.sweepTimer)
-            return;
-        const runSafe = async () => {
-            try {
-                const res = await this.ejecutarSweepSemanalCold('7 days');
-                if (res.archivedRows > 0 || res.archivedCircuits > 0) {
-                    this.invalidate();
-                    const snap = await this.hydrateBoard();
-                    console.log(`[Sweep Semanal Cold] Archivadas ${res.archivedRows} filas (${res.archivedCircuits} circuitos > 7 días) hacia base.procesos_cold.`);
-                    onArchived?.({
-                        archivedRows: res.archivedRows,
-                        archivedCircuits: res.archivedCircuits,
-                        updatedAt: snap.updatedAt,
-                    });
-                }
-            }
-            catch (err) {
-                console.warn('[Sweep Semanal Cold] Advertencia en barrido programado:', err instanceof Error ? err.message : String(err));
-            }
-        };
-        // Primer chequeo no bloqueante a los 15s del arranque + cada 24 hs
-        setTimeout(() => void runSafe(), 15_000).unref();
-        this.sweepTimer = setInterval(() => void runSafe(), WEEKLY_SWEEP_INTERVAL_MS);
-        this.sweepTimer.unref();
     }
     /**
      * Sincronización bidireccional en tiempo real entre instancias (Render <-> Localhost)
@@ -2067,33 +2200,21 @@ class HotRamBaseService {
         return map;
     }
     /**
-     * Consulta C2 On-Demand paginada de estadías finalizadas (une ventana reciente en base.procesos + store semanal base.procesos_cold).
+     * Consulta C2 On-Demand paginada de estadías físicas finalizadas en base.ubicacion.
      */
     async getFinalizados(limit = 50, offset = 0) {
         const { index } = await this.ensureRuntimeIndex();
         const res = await index_js_1.pool.query(`
       SELECT
-        p.id, p.circuito_id, p.alcance, c.parent_circuito_id, c.tractor_id, c.semi_id, c.tractor_n, c.semi_n,
+        u.id, u.circuito_id, u.alcance, c.parent_circuito_id, c.tractor_id, c.semi_id, c.tractor_n, c.semi_n,
         c.ingreso_at, c.desenganchado, c.desunion_at, c.reenganche_at, c.egreso_at, c.cierre_motivo,
-        p.zone_id, p.pendiente_at, p.llegada_zona_at, p.box_id, p.estado, p.ingreso_box_at,
-        p.usuarios_ids, p.encargado_id, p.encargado_at, p.encargado_confirmado_at, p.salida_at,
-        COALESCE(p.salio_con_pendientes, false) AS salio_con_pendientes,
+        u.zone_id, u.llegada_zona_at, u.box_id, u.estado, u.ingreso_box_at,
+        u.usuarios_ids, u.salida_at,
         'ACTIVO_HOT'::text AS etapa_origen
-      FROM base.procesos p
-      INNER JOIN base.circuitos c ON c.id = p.circuito_id
-      WHERE p.salida_at IS NOT NULL
-      UNION ALL
-      SELECT
-        p.id, p.circuito_id, p.alcance, c.parent_circuito_id, c.tractor_id, c.semi_id, c.tractor_n, c.semi_n,
-        c.ingreso_at, c.desenganchado, c.desunion_at, c.reenganche_at, c.egreso_at, c.cierre_motivo,
-        p.zone_id, p.pendiente_at, p.llegada_zona_at, p.box_id, p.estado, p.ingreso_box_at,
-        p.usuarios_ids, p.encargado_id, p.encargado_at, p.encargado_confirmado_at, p.salida_at,
-        COALESCE(p.salio_con_pendientes, false) AS salio_con_pendientes,
-        'HISTORICO_COLD'::text AS etapa_origen
-      FROM base.procesos_cold p
-      INNER JOIN base.circuitos c ON c.id = p.circuito_id
-      WHERE p.salida_at IS NOT NULL
-      ORDER BY salida_at DESC
+      FROM base.ubicacion u
+      INNER JOIN base.circuitos c ON c.id = u.circuito_id
+      WHERE u.salida_at IS NOT NULL
+      ORDER BY u.salida_at DESC
       LIMIT $1 OFFSET $2;
       `, [limit, offset]);
         const circuitoIds = new Set();
@@ -2131,12 +2252,6 @@ class HotRamBaseService {
             const renderMeta = this.resolveCircuitoRenderMeta(index, { id: circId, parentCircuitoId: parentId, tractorId, semiId, desenganchado: Boolean(r.desenganchado) }, parentCirc, rowAlcance);
             const usuariosIds = Array.isArray(r.usuarios_ids) ? r.usuarios_ids : [];
             const usuariosNombres = usuariosIds.map((uid) => index.usersMap.get(uid) || 'Operario');
-            const encargadoId = r.encargado_id ? String(r.encargado_id) : null;
-            const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
-            const encargadoAt = r.encargado_at ? new Date(String(r.encargado_at)).toISOString() : null;
-            const encargadoConfirmadoAt = r.encargado_confirmado_at
-                ? new Date(String(r.encargado_confirmado_at)).toISOString()
-                : null;
             const notes = this.mergeCircuitoNotes(circId, parentId, notesMap);
             return {
                 proceso_id: String(r.id),
@@ -2168,20 +2283,19 @@ class HotRamBaseService {
                 zone_id: zoneId,
                 zone_name: zoneName,
                 estado_proceso: 'FINALIZADO',
-                etapa_ciclo: r.etapa_origen === 'HISTORICO_COLD' ? 'HISTORICO_COLD' : 'ACTIVO_HOT',
-                pendiente_at: new Date(String(r.pendiente_at)).toISOString(),
-                llegada_at: new Date(String(r.llegada_zona_at || r.pendiente_at)).toISOString(),
+                etapa_ciclo: 'ACTIVO_HOT',
+                pendiente_at: new Date(String(r.llegada_zona_at)).toISOString(),
+                llegada_at: new Date(String(r.llegada_zona_at)).toISOString(),
                 inicio_at: r.ingreso_box_at ? new Date(String(r.ingreso_box_at)).toISOString() : null,
                 salida_at: r.salida_at ? new Date(String(r.salida_at)).toISOString() : null,
-                salio_con_pendientes: Boolean(r.salio_con_pendientes),
                 circuito_cerrado_at: r.egreso_at ? new Date(String(r.egreso_at)).toISOString() : null,
                 usuarios_ids: usuariosIds,
                 usuarios_nombres: usuariosNombres,
-                encargado_id: encargadoId,
-                encargado_nombre: encargadoNombre,
-                encargado_at: encargadoAt,
-                encargado_confirmado_at: encargadoConfirmadoAt,
-                ubicacion_responsable: this.resolveResponsableLabel(encargadoNombre, usuariosNombres),
+                encargado_id: null,
+                encargado_nombre: null,
+                encargado_at: null,
+                encargado_confirmado_at: null,
+                ubicacion_responsable: this.resolveResponsableLabel(null, usuariosNombres),
                 notes,
             };
         });
@@ -2278,54 +2392,43 @@ class HotRamBaseService {
         }
         const matchedIds = matchedCircuitos.map((c) => c.id);
         const allNoteIds = Array.from(circById.keys());
-        const [coldRows, hotRows, notesMap] = await Promise.all([
+        const [hotRows, intervRows, notesMap] = await Promise.all([
             index_js_1.db
                 .select({
-                id: schema_js_1.procesosCold.id,
-                circuitoId: schema_js_1.procesosCold.circuitoId,
-                alcance: schema_js_1.procesosCold.alcance,
-                zoneId: schema_js_1.procesosCold.zoneId,
-                pendienteAt: schema_js_1.procesosCold.pendienteAt,
-                llegadaZonaAt: schema_js_1.procesosCold.llegadaZonaAt,
-                boxId: schema_js_1.procesosCold.boxId,
-                estado: schema_js_1.procesosCold.estado,
-                ingresoBoxAt: schema_js_1.procesosCold.ingresoBoxAt,
-                usuariosIds: schema_js_1.procesosCold.usuariosIds,
-                encargadoId: schema_js_1.procesosCold.encargadoId,
-                encargadoAt: schema_js_1.procesosCold.encargadoAt,
-                encargadoConfirmadoAt: schema_js_1.procesosCold.encargadoConfirmadoAt,
-                salidaAt: schema_js_1.procesosCold.salidaAt,
-                salioConPendientes: schema_js_1.procesosCold.salioConPendientes,
-                anuladoAt: schema_js_1.procesosCold.anuladoAt,
-                anuladoOrigen: schema_js_1.procesosCold.anuladoOrigen,
+                id: schema_js_1.ubicacion.id,
+                circuitoId: schema_js_1.ubicacion.circuitoId,
+                alcance: schema_js_1.ubicacion.alcance,
+                zoneId: schema_js_1.ubicacion.zoneId,
+                llegadaZonaAt: schema_js_1.ubicacion.llegadaZonaAt,
+                boxId: schema_js_1.ubicacion.boxId,
+                estado: schema_js_1.ubicacion.estado,
+                ingresoBoxAt: schema_js_1.ubicacion.ingresoBoxAt,
+                usuariosIds: schema_js_1.ubicacion.usuariosIds,
+                salidaAt: schema_js_1.ubicacion.salidaAt,
+                anuladoAt: schema_js_1.ubicacion.anuladoAt,
+                anuladoOrigen: schema_js_1.ubicacion.anuladoOrigen,
+                updatedAt: schema_js_1.ubicacion.updatedAt,
             })
-                .from(schema_js_1.procesosCold)
-                .where((0, drizzle_orm_1.inArray)(schema_js_1.procesosCold.circuitoId, matchedIds))
-                .orderBy((0, drizzle_orm_1.asc)(schema_js_1.procesosCold.pendienteAt)),
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.inArray)(schema_js_1.ubicacion.circuitoId, matchedIds))
+                .orderBy((0, drizzle_orm_1.asc)(schema_js_1.ubicacion.llegadaZonaAt)),
             index_js_1.db
                 .select({
-                id: schema_js_1.procesos.id,
-                circuitoId: schema_js_1.procesos.circuitoId,
-                alcance: schema_js_1.procesos.alcance,
-                zoneId: schema_js_1.procesos.zoneId,
-                pendienteAt: schema_js_1.procesos.pendienteAt,
-                llegadaZonaAt: schema_js_1.procesos.llegadaZonaAt,
-                boxId: schema_js_1.procesos.boxId,
-                estado: schema_js_1.procesos.estado,
-                ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt,
-                usuariosIds: schema_js_1.procesos.usuariosIds,
-                encargadoId: schema_js_1.procesos.encargadoId,
-                encargadoAt: schema_js_1.procesos.encargadoAt,
-                encargadoConfirmadoAt: schema_js_1.procesos.encargadoConfirmadoAt,
-                salidaAt: schema_js_1.procesos.salidaAt,
-                salioConPendientes: schema_js_1.procesos.salioConPendientes,
-                anuladoAt: schema_js_1.procesos.anuladoAt,
-                anuladoOrigen: schema_js_1.procesos.anuladoOrigen,
-                updatedAt: schema_js_1.procesos.updatedAt,
+                id: schema_js_1.circuitosIntervenciones.id,
+                circuitoId: schema_js_1.circuitosIntervenciones.circuitoId,
+                alcance: schema_js_1.circuitosIntervenciones.alcance,
+                zoneId: schema_js_1.circuitosIntervenciones.zoneId,
+                encargadoId: schema_js_1.circuitosIntervenciones.encargadoId,
+                orden: schema_js_1.circuitosIntervenciones.orden,
+                empezoAt: schema_js_1.circuitosIntervenciones.empezoAt,
+                terminoAt: schema_js_1.circuitosIntervenciones.terminoAt,
+                anuladoAt: schema_js_1.circuitosIntervenciones.anuladoAt,
+                asignadoAt: schema_js_1.circuitosIntervenciones.asignadoAt,
+                updatedAt: schema_js_1.circuitosIntervenciones.updatedAt,
             })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.inArray)(schema_js_1.procesos.circuitoId, matchedIds))
-                .orderBy((0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt)),
+                .from(schema_js_1.circuitosIntervenciones)
+                .where((0, drizzle_orm_1.inArray)(schema_js_1.circuitosIntervenciones.circuitoId, matchedIds))
+                .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.asignadoAt), (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.id)),
             this.fetchNotesMapByCircuitos(allNoteIds, index.usersMap),
         ]);
         const mapToCard = (r, etapa) => {
@@ -2338,12 +2441,6 @@ class HotRamBaseService {
             const zoneName = boxInfo?.zone_name || (zoneId ? index.zonesMap.get(zoneId) || '' : '');
             const uIds = Array.isArray(r.usuariosIds) ? r.usuariosIds : [];
             const uNames = uIds.map((uid) => index.usersMap.get(uid) || 'Operario');
-            const encargadoId = r.encargadoId || null;
-            const encargadoNombre = encargadoId ? index.usersMap.get(encargadoId) || null : null;
-            const encargadoAt = r.encargadoAt ? r.encargadoAt.toISOString() : null;
-            const encargadoConfirmadoAt = r.encargadoConfirmadoAt
-                ? r.encargadoConfirmadoAt.toISOString()
-                : null;
             const notes = this.mergeCircuitoNotes(r.circuitoId, circ.parentCircuitoId, notesMap);
             const incompleto = Boolean(r.anuladoAt || (circ.egresoAt && !r.salidaAt));
             return {
@@ -2377,8 +2474,8 @@ class HotRamBaseService {
                 zone_name: zoneName,
                 estado_proceso: this.resolveEstado(r.llegadaZonaAt, r.ingresoBoxAt, r.salidaAt),
                 etapa_ciclo: etapa,
-                pendiente_at: r.pendienteAt.toISOString(),
-                llegada_at: (r.llegadaZonaAt || r.pendienteAt).toISOString(),
+                pendiente_at: r.llegadaZonaAt.toISOString(),
+                llegada_at: r.llegadaZonaAt.toISOString(),
                 inicio_at: r.ingresoBoxAt ? r.ingresoBoxAt.toISOString() : null,
                 salida_at: r.salidaAt ? r.salidaAt.toISOString() : null,
                 anulado_at: r.anuladoAt ? r.anuladoAt.toISOString() : null,
@@ -2387,11 +2484,11 @@ class HotRamBaseService {
                 circuito_cerrado_at: circ.egresoAt ? circ.egresoAt.toISOString() : null,
                 usuarios_ids: uIds,
                 usuarios_nombres: uNames,
-                encargado_id: encargadoId,
-                encargado_nombre: encargadoNombre,
-                encargado_at: encargadoAt,
-                encargado_confirmado_at: encargadoConfirmadoAt,
-                ubicacion_responsable: this.resolveResponsableLabel(encargadoNombre, uNames),
+                encargado_id: null,
+                encargado_nombre: null,
+                encargado_at: null,
+                encargado_confirmado_at: null,
+                ubicacion_responsable: this.resolveResponsableLabel(null, uNames),
                 notes,
             };
         };
@@ -2399,48 +2496,65 @@ class HotRamBaseService {
             const c = circById.get(circuitoId);
             return !isCircuitoAbierto(c);
         };
-        const historial = [
-            ...coldRows.map((r) => mapToCard(r, 'HISTORICO_COLD')),
-            ...hotRows
-                .filter((r) => Boolean(r.salidaAt) || Boolean(r.anuladoAt) || isCircClosed(r.circuitoId))
-                .map((r) => mapToCard(r, isCircClosed(r.circuitoId) ? 'HISTORICO_COLD' : 'ACTIVO_HOT')),
-        ];
+        const historial = hotRows
+            .filter((r) => Boolean(r.salidaAt) || Boolean(r.anuladoAt) || isCircClosed(r.circuitoId))
+            .map((r) => mapToCard(r, isCircClosed(r.circuitoId) ? 'HISTORICO_COLD' : 'ACTIVO_HOT'));
         const ubicacionActual = hotRows
-            .filter((r) => !isCircClosed(r.circuitoId) && !r.salidaAt && !r.anuladoAt && !this.isPendingRow(r))
+            .filter((r) => !isCircClosed(r.circuitoId) && !r.salidaAt && !r.anuladoAt)
             .map((r) => mapToCard(r, 'ACTIVO_HOT'));
-        const pendingHotRows = hotRows.filter((r) => !isCircClosed(r.circuitoId) && !r.anuladoAt && this.isPendingRow(r));
-        const recorridoProgramado = pendingHotRows.map((r) => {
-            const card = mapToCard(r, 'PLANIFICADO_HOLD');
-            const lastNote = card.notes.length > 0 ? card.notes[card.notes.length - 1] : null;
+        const openIntervGroupMap = new Map();
+        for (const iv of intervRows) {
+            if (isCircClosed(iv.circuitoId) || iv.anuladoAt || iv.terminoAt)
+                continue;
+            const ivAlcance = normalizeProcesoAlcance(iv.alcance);
+            const gKey = `${iv.circuitoId}:${ivAlcance}:${iv.zoneId}`;
+            if (!openIntervGroupMap.has(gKey)) {
+                openIntervGroupMap.set(gKey, {
+                    id: iv.id,
+                    circuitoId: iv.circuitoId,
+                    alcance: ivAlcance,
+                    zoneId: iv.zoneId,
+                    orden: iv.orden ?? 1,
+                    asignadoAt: iv.asignadoAt,
+                    updatedAt: iv.updatedAt,
+                });
+            }
+        }
+        const recorridoProgramado = Array.from(openIntervGroupMap.values()).map((grp) => {
+            const circ = circById.get(grp.circuitoId);
+            const parentCirc = circ.parentCircuitoId ? circById.get(circ.parentCircuitoId) || null : null;
+            const renderMeta = this.resolveCircuitoRenderMeta(index, circ, parentCirc, grp.alcance);
+            const notes = this.mergeCircuitoNotes(grp.circuitoId, circ.parentCircuitoId, notesMap);
+            const lastNote = notes.length > 0 ? notes[notes.length - 1] : null;
             return {
-                hold_id: r.id,
-                circuito_id: r.circuitoId,
-                parent_circuito_id: card.parent_circuito_id,
-                es_desunido: card.es_desunido,
-                patente_cruzada: card.patente_cruzada,
-                grupo_render: card.grupo_render,
-                ingreso_at: card.ingreso_at,
-                unidad_id: card.unidad_id,
-                n_ute: card.n_ute,
-                tractor_id: card.tractor_id,
-                tractor_plate: card.tractor_plate,
-                semi_id: card.semi_id,
-                semi_plate: card.semi_plate,
-                modalidad_tracking: card.modalidad_tracking,
-                zone_id: card.zone_id,
-                zone_name: card.zone_name,
-                box_id: r.boxId,
-                box_name: card.box_name,
-                orden: 1,
-                usuarios_ids: card.usuarios_ids,
-                usuarios_nombres: card.usuarios_nombres,
-                encargado_id: card.encargado_id ?? null,
-                encargado_nombre: card.encargado_nombre ?? null,
-                encargado_at: card.encargado_at ?? null,
+                hold_id: grp.id,
+                circuito_id: grp.circuitoId,
+                parent_circuito_id: circ.parentCircuitoId,
+                es_desunido: renderMeta.esDesunido,
+                patente_cruzada: renderMeta.patenteCruzada,
+                grupo_render: renderMeta.grupoRender,
+                ingreso_at: circ.ingresoAt.toISOString(),
+                unidad_id: renderMeta.virtualUnit.unidad_id,
+                n_ute: renderMeta.virtualUnit.n_ute,
+                tractor_id: renderMeta.tractorId,
+                tractor_plate: renderMeta.tractorPlate,
+                semi_id: renderMeta.semiId,
+                semi_plate: renderMeta.semiPlate,
+                modalidad_tracking: renderMeta.modalidadTracking,
+                zone_id: grp.zoneId,
+                zone_name: index.zonesMap.get(grp.zoneId) || '',
+                box_id: null,
+                box_name: '',
+                orden: grp.orden,
+                usuarios_ids: [],
+                usuarios_nombres: [],
+                encargado_id: null,
+                encargado_nombre: null,
+                encargado_at: null,
                 nota_planificacion: lastNote?.texto || null,
-                notes: card.notes,
-                created_at: r.pendienteAt.toISOString(),
-                updated_at: r.updatedAt.toISOString(),
+                notes,
+                created_at: grp.asignadoAt.toISOString(),
+                updated_at: grp.updatedAt.toISOString(),
             };
         });
         const diffMin = (a, b) => {
@@ -2507,12 +2621,24 @@ class HotRamBaseService {
                 ultima_nota: h.notes && h.notes.length > 0 ? h.notes[h.notes.length - 1].texto : null,
             })),
         ];
+        const intervenciones = intervRows.map((iv) => ({
+            circuito_ingreso_at: circById.get(iv.circuitoId)?.ingresoAt?.toISOString() ?? null,
+            alcance: normalizeProcesoAlcance(iv.alcance),
+            zone_name: index.zonesMap.get(iv.zoneId) || '',
+            encargado_nombre: iv.encargadoId ? index.usersMap.get(iv.encargadoId) || '' : null,
+            asignado_at: iv.asignadoAt.toISOString(),
+            created_at: iv.asignadoAt.toISOString(),
+            empezo_at: iv.empezoAt ? iv.empezoAt.toISOString() : null,
+            termino_at: iv.terminoAt ? iv.terminoAt.toISOString() : null,
+            anulado_at: iv.anuladoAt ? iv.anuladoAt.toISOString() : null,
+        }));
         const queryMs = Number((node_perf_hooks_1.performance.now() - startedAt).toFixed(2));
         return {
             historial,
             ubicacion_actual: ubicacionActual,
             recorrido_programado: recorridoProgramado,
             timeline,
+            intervenciones,
             eventos: [],
             queryMs,
         };
@@ -2577,17 +2703,41 @@ class HotRamBaseService {
     }
     async assertSinProcesoActivoColision(tx, params) {
         const alcanceFilter = params.alcance
-            ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, normalizeProcesoAlcance(params.alcance))]
+            ? [(0, drizzle_orm_1.eq)(schema_js_1.ubicacion.alcance, normalizeProcesoAlcance(params.alcance))]
             : [];
         const existing = await tx
-            .select({ id: schema_js_1.procesos.id, boxName: schema_js_1.boxes.boxName })
-            .from(schema_js_1.procesos)
-            .leftJoin(schema_js_1.boxes, (0, drizzle_orm_1.eq)(schema_js_1.procesos.boxId, schema_js_1.boxes.id))
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, params.circuitoId), ...alcanceFilter, (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt)), (0, drizzle_orm_1.ne)(schema_js_1.procesos.id, params.excludeProcesoId)))
+            .select({ id: schema_js_1.ubicacion.id, zoneId: schema_js_1.ubicacion.zoneId, boxName: schema_js_1.boxes.boxName })
+            .from(schema_js_1.ubicacion)
+            .leftJoin(schema_js_1.boxes, (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.boxId, schema_js_1.boxes.id))
+            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, params.circuitoId), ...alcanceFilter, (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt), (0, drizzle_orm_1.ne)(schema_js_1.ubicacion.id, params.excludeProcesoId)))
             .limit(1);
         if (existing.length > 0) {
-            const boxName = existing[0].boxName || 'otro Box';
-            throw new ConflictError(`No se puede reabrir el proceso porque el circuito ya tiene una estadía activa en ${boxName}.`);
+            const boxName = existing[0].boxName || this.runtimeIndex?.zonesMap.get(existing[0].zoneId) || 'otra zona';
+            throw new ConflictError(`La unidad continúa activa en ${boxName}; debe pasar a TERMINADO antes de tomarla.`);
+        }
+    }
+    /**
+     * Bloqueo estricto inter-zona (FOR UPDATE sobre base.ubicacion):
+     * impide que un encargado_zona (j2) u operario saque una unidad de otra zona mientras siga sin TERMINAR (salida_at IS NULL).
+     */
+    async assertUnidadDisponibleParaZona(tx, params) {
+        const res = await tx.execute((0, drizzle_orm_1.sql) `
+          SELECT u.id, u.zone_id, b.box_name
+          FROM base.ubicacion u
+          LEFT JOIN base.boxes b ON b.id = u.box_id
+          WHERE u.circuito_id = ${params.circuitoId}::uuid
+            AND u.alcance = ${normalizeProcesoAlcance(params.alcance)}::text
+            AND u.salida_at IS NULL
+            AND u.anulado_at IS NULL
+            AND u.zone_id <> ${params.targetZoneId}::uuid
+          LIMIT 1
+          FOR UPDATE OF u
+        `);
+        if (res.rows.length > 0) {
+            const r = res.rows[0];
+            const otherZoneName = params.index?.zonesMap.get(String(r.zone_id)) || 'otra zona';
+            const otherBoxName = r.box_name ? ` (${r.box_name})` : '';
+            throw new ConflictError(`La unidad continúa activa en ${otherZoneName}${otherBoxName}; debe pasar a TERMINADO antes de tomarla.`);
         }
     }
     /**
@@ -2621,18 +2771,18 @@ class HotRamBaseService {
         }
         if (input.procesoOrigenId) {
             const origHot = await tx
-                .select({ circuitoId: schema_js_1.procesos.circuitoId })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, input.procesoOrigenId))
+                .select({ circuitoId: schema_js_1.ubicacion.circuitoId })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, input.procesoOrigenId))
                 .limit(1);
             let origCircId = origHot[0]?.circuitoId || null;
             if (!origCircId) {
-                const origCold = await tx
-                    .select({ circuitoId: schema_js_1.procesosCold.circuitoId })
-                    .from(schema_js_1.procesosCold)
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesosCold.id, input.procesoOrigenId))
+                const origIv = await tx
+                    .select({ circuitoId: schema_js_1.circuitosIntervenciones.circuitoId })
+                    .from(schema_js_1.circuitosIntervenciones)
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.id, input.procesoOrigenId))
                     .limit(1);
-                origCircId = origCold[0]?.circuitoId || null;
+                origCircId = origIv[0]?.circuitoId || null;
             }
             if (origCircId) {
                 const foundOrig = await tx
@@ -2742,16 +2892,22 @@ class HotRamBaseService {
             egresoAt: schema_js_1.circuitos.egresoAt,
             bajaCoordId: schema_js_1.circuitos.bajaCoordId,
         });
-        const incompleteCountRes = await tx
-            .select({ id: schema_js_1.procesos.id })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)));
+        const [incompleteUbicRes, incompleteIntervRes] = await Promise.all([
+            tx
+                .select({ id: schema_js_1.ubicacion.id })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt))),
+            tx
+                .select({ id: schema_js_1.circuitosIntervenciones.id })
+                .from(schema_js_1.circuitosIntervenciones)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt))),
+        ]);
         return {
             circuito_id: closed.id,
             egreso_at: closed.egresoAt ? closed.egresoAt.toISOString() : new Date().toISOString(),
             baja_coord_id: closed.bajaCoordId,
             already_closed: false,
-            pasos_incompletos: incompleteCountRes.length,
+            pasos_incompletos: incompleteUbicRes.length + incompleteIntervRes.length,
         };
     }
     /**
@@ -2818,22 +2974,26 @@ class HotRamBaseService {
             if (input.registrarLlegadaZona && cleanActorZoneId) {
                 const now = new Date();
                 const [proc] = await tx
-                    .insert(schema_js_1.procesos)
+                    .insert(schema_js_1.ubicacion)
                     .values({
                     circuitoId: row.id,
+                    alcance: 'CONJUNTO',
                     zoneId: cleanActorZoneId,
                     boxId: null,
                     estado: null,
-                    pendienteAt: now,
                     llegadaZonaAt: now,
                     ingresoBoxAt: null,
                     usuariosIds: [],
-                    encargadoId: validEncargadoId,
-                    encargadoAt: validEncargadoId ? now : null,
                     updatedAt: now,
                 })
-                    .returning({ id: schema_js_1.procesos.id });
+                    .returning({ id: schema_js_1.ubicacion.id });
                 createdProcesoId = proc.id;
+                await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId: row.id,
+                    alcance: 'CONJUNTO',
+                    zoneId: cleanActorZoneId,
+                    encargadosIds: validEncargadoId ? [validEncargadoId] : [null],
+                });
             }
             return { created: row, llegadaProcesoId: createdProcesoId };
         });
@@ -2932,14 +3092,7 @@ class HotRamBaseService {
                 : null;
             if (circId) {
                 const activeInMyZone = snapshot.activos.find((a) => a.circuito_id === circId && a.zone_id === actorZoneId && !a.salida_at) || null;
-                const holdInMyZone = (actorUserId
-                    ? snapshot.holds.find((h) => h.circuito_id === circId &&
-                        h.zone_id === actorZoneId &&
-                        h.encargado_id === actorUserId)
-                    : null) ||
-                    snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId && !h.encargado_id) ||
-                    snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId) ||
-                    null;
+                const holdInMyZone = snapshot.holds.find((h) => h.circuito_id === circId && h.zone_id === actorZoneId) || null;
                 const finishedInMyZone = snapshot.activos.find((a) => a.circuito_id === circId && a.zone_id === actorZoneId && Boolean(a.salida_at)) || null;
                 const finishedInOtherZoneDelivered = !activeInOtherZone
                     ? snapshot.activos.find((a) => a.circuito_id === circId &&
@@ -2958,18 +3111,25 @@ class HotRamBaseService {
                     };
                 }
                 if (activeInMyZone) {
+                    const isLocalPending = !activeInMyZone.inicio_at && Boolean(activeInMyZone.vista_pendiente_taller);
                     miZona = {
                         zone_id: actorZoneId,
                         zone_name: zoneName,
-                        estado_en_zona: activeInMyZone.inicio_at ? 'TRABAJANDO' : 'RESERVADO',
-                        hold_id: null,
+                        estado_en_zona: activeInMyZone.inicio_at
+                            ? 'TRABAJANDO'
+                            : isLocalPending
+                                ? 'PREASIGNADO'
+                                : 'RESERVADO',
+                        hold_id: isLocalPending ? activeInMyZone.proceso_id : null,
                         proceso_id: activeInMyZone.proceso_id,
                         box_name: activeInMyZone.box_name || null,
                         estado_box: activeInMyZone.estado ?? null,
                         en_otra_zona: activeInOtherZone?.zone_name || null,
+                        asignaciones_zona: activeInMyZone.asignaciones_zona ?? [],
                     };
                 }
-                else if (finishedInMyZone && (holdInMyZone || true)) {
+                else if (finishedInMyZone) {
+                    const timelinePreInMyZone = (snapshot.circuitos_timelines[circId] || []).find((s) => s.status === 'PREASIGNADO' && s.zone_id === actorZoneId) || null;
                     miZona = {
                         zone_id: actorZoneId,
                         zone_name: zoneName,
@@ -2984,11 +3144,8 @@ class HotRamBaseService {
                         entregado_destino_zone_id: finishedInMyZone.entregado_destino_zone_id ?? null,
                         entregado_destino_zone_name: finishedInMyZone.entregado_destino_zone_name ?? null,
                         siguiente_destino: finishedInMyZone.siguiente_destino ?? null,
-                        salio_con_pendientes: Boolean(finishedInMyZone.salio_con_pendientes),
-                        pendientes_en_zona_count: holdInMyZone
-                            ? (holdInMyZone.tareas_pendientes_count || holdInMyZone.asignaciones_zona?.length || 1)
-                            : (finishedInMyZone.tareas_pendientes_count ?? 0),
-                        hold_pendiente_id: holdInMyZone?.hold_id ?? null,
+                        hold_pendiente_id: timelinePreInMyZone?.proceso_id ?? null,
+                        asignaciones_zona: finishedInMyZone.asignaciones_zona ?? [],
                     };
                 }
                 else if (holdInMyZone) {
@@ -3001,6 +3158,7 @@ class HotRamBaseService {
                         box_name: holdInMyZone.box_name || null,
                         estado_box: holdInMyZone.estado ?? null,
                         en_otra_zona: activeInOtherZone?.zone_name || null,
+                        asignaciones_zona: holdInMyZone.asignaciones_zona ?? [],
                     };
                 }
                 else {
@@ -3051,10 +3209,9 @@ class HotRamBaseService {
     /**
      * Llegada / Reserva en Zona vía QR para Encargado de Zona:
      * - Exige circuito abierto en base.circuitos para el tractor.
-     * - Si ya tiene PREASIGNADO en esta zona -> promueve PENDIENTE -> RESERVADO (activarHold).
-     * - Si no tiene proceso en esta zona -> cierra estadía previa abierta en otra zona (Doble Carta)
-     *   e inserta proceso RESERVADO (llegada_zona_at = now(), box_id = NULL) con stamp encargado_id.
-     * - Si ya está RESERVADO o TRABAJANDO en esta zona -> 409 Conflict.
+     * - Bloquea 409 si la unidad sigue activa (salida_at IS NULL) en otra zona (debe pasar a TERMINADO primero).
+     * - Si tiene preasignación en base.circuitos_intervenciones o vista_pendiente_taller en esta zona -> genera/promueve a RESERVADO.
+     * - Si es alta directa en esta zona -> inserta fila en base.ubicacion y crea intervención abierta en base.circuitos_intervenciones.
      */
     async reservarEnZonaPorDominioQr(dominioRaw, actorZoneId, encargadoUserId) {
         const normalized = normalizeDominioKey(dominioRaw);
@@ -3080,90 +3237,93 @@ class HotRamBaseService {
         }
         const circuitoId = openCircs[0].id;
         const qrAlcance = openCircs[0].desenganchado ? 'TRACTOR' : 'CONJUNTO';
-        // 1. Buscar primero PREASIGNADO asignado a este encargado (o sin encargado) en esta zona
-        const pendingForActor = await index_js_1.db
-            .select({ id: schema_js_1.procesos.id })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.or)((0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, encargadoUserId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-            .orderBy((0, drizzle_orm_1.sql) `CASE WHEN ${schema_js_1.procesos.encargadoId} = ${encargadoUserId}::uuid THEN 0 ELSE 1 END ASC`, (0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt))
-            .limit(1);
-        // 2. Verificar si ya está activa (RESERVADO o TRABAJANDO) en esta zona
-        const activeSameZone = await index_js_1.db
-            .select({
-            id: schema_js_1.procesos.id,
-            ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt,
-            encargadoId: schema_js_1.procesos.encargadoId,
-        })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-            .limit(1);
-        // Si hay paso activo en la zona: solo permitir traspaso si es otro encargado y el actor tiene su propio PREASIGNADO
-        if (activeSameZone.length > 0) {
-            const canHandoffToOwnHold = pendingForActor.length > 0 &&
-                activeSameZone[0].encargadoId &&
-                activeSameZone[0].encargadoId !== encargadoUserId;
-            if (!canHandoffToOwnHold) {
+        const txResult = await this.runWriteTx(async (tx) => {
+            await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos WHERE id = ${circuitoId}::uuid FOR UPDATE`);
+            await this.assertUnidadDisponibleParaZona(tx, {
+                circuitoId,
+                alcance: qrAlcance,
+                targetZoneId: cleanZoneId,
+                index,
+            });
+            const activeSameZone = await tx
+                .select({
+                id: schema_js_1.ubicacion.id,
+                ingresoBoxAt: schema_js_1.ubicacion.ingresoBoxAt,
+                vistaPendienteTaller: schema_js_1.ubicacion.vistaPendienteTaller,
+            })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.zoneId, cleanZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt)))
+                .limit(1);
+            if (activeSameZone.length > 0) {
+                if (!activeSameZone[0].ingresoBoxAt && activeSameZone[0].vistaPendienteTaller) {
+                    const [unhidden] = await tx
+                        .update(schema_js_1.ubicacion)
+                        .set({
+                        vistaPendienteTaller: false,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, activeSameZone[0].id))
+                        .returning({ id: schema_js_1.ubicacion.id });
+                    return { mode: 'PROMOTED_HOLD', procesoId: unhidden.id };
+                }
                 throw new ConflictError(activeSameZone[0].ingresoBoxAt
                     ? 'La unidad ya se encuentra trabajando en box dentro de esta zona.'
                     : 'La unidad ya se encuentra reservada (esperando box) en esta zona.');
             }
-        }
-        if (pendingForActor.length > 0) {
-            const activated = await this.activarHold(pendingForActor[0].id, null, false, encargadoUserId, null);
-            return {
-                mode: 'PROMOTED_HOLD',
-                circuito_id: circuitoId,
-                proceso_id: activated.proceso_id,
-                alcance: qrAlcance,
-                zone_id: cleanZoneId,
-                zone_name: index.zonesMap.get(cleanZoneId) || '',
-            };
-        }
-        // Alta directa en estado RESERVADO para la zona del encargado
-        const createdId = await this.runWriteTx(async (tx) => {
-            // Cerrar cualquier estadía activa previa no finalizada del mismo circuito y alcance en otra zona
-            await tx
-                .update(schema_js_1.procesos)
-                .set({
-                salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
-                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-            })
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, qrAlcance), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)));
+            const preInZoneRes = await tx.execute((0, drizzle_orm_1.sql) `
+              SELECT id
+              FROM base.circuitos_intervenciones
+              WHERE circuito_id = ${circuitoId}::uuid
+                AND alcance = ${qrAlcance}::text
+                AND zone_id = ${cleanZoneId}::uuid
+                AND termino_at IS NULL
+                AND anulado_at IS NULL
+              LIMIT 1
+            `);
+            const hadPreasignacion = preInZoneRes.rows.length > 0;
             const now = new Date();
             const [inserted] = await tx
-                .insert(schema_js_1.procesos)
+                .insert(schema_js_1.ubicacion)
                 .values({
                 circuitoId,
                 alcance: qrAlcance,
                 zoneId: cleanZoneId,
                 boxId: null,
                 estado: null,
-                pendienteAt: now,
                 llegadaZonaAt: now,
                 ingresoBoxAt: null,
+                vistaPendienteTaller: false,
                 usuariosIds: [],
-                encargadoId: encargadoUserId,
-                encargadoAt: now,
-                encargadoConfirmadoAt: now,
                 updatedAt: now,
             })
-                .returning({ id: schema_js_1.procesos.id });
-            return inserted.id;
+                .returning({ id: schema_js_1.ubicacion.id });
+            if (!hadPreasignacion && encargadoUserId) {
+                await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId,
+                    alcance: qrAlcance,
+                    zoneId: cleanZoneId,
+                    encargadosIds: [encargadoUserId],
+                });
+            }
+            return {
+                mode: hadPreasignacion ? 'PROMOTED_HOLD' : 'CREATED_RESERVADO',
+                procesoId: inserted.id,
+            };
         });
         this.invalidate();
         await this.hydrateBoard();
         return {
-            mode: 'CREATED_RESERVADO',
+            mode: txResult.mode,
             circuito_id: circuitoId,
-            proceso_id: createdId,
+            proceso_id: txResult.procesoId,
+            alcance: qrAlcance,
             zone_id: cleanZoneId,
             zone_name: index.zonesMap.get(cleanZoneId) || '',
         };
     }
     /**
      * Salida de Zona (Terminado) vía QR para Encargado de Zona:
-     * - Finaliza el proceso activo (TRABAJANDO o RESERVADO) dentro de la zona del encargado
-     *   reutilizando actualizarProceso(..., action: 'FINALIZAR') con todas sus garantías ACID.
+     * - Finaliza la ubicación activa (TRABAJANDO o RESERVADO) dentro de la zona del encargado.
      */
     async finalizarEnZonaPorDominioQr(dominioRaw, actorZoneId, encargadoUserId) {
         const normalized = normalizeDominioKey(dominioRaw);
@@ -3190,13 +3350,13 @@ class HotRamBaseService {
         const circuitoId = openCircs[0].id;
         const qrAlcance = openCircs[0].desenganchado ? 'TRACTOR' : 'CONJUNTO';
         const activeRows = await index_js_1.db
-            .select({ id: schema_js_1.procesos.id, ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-            .orderBy((0, drizzle_orm_1.desc)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.desc)(schema_js_1.procesos.llegadaZonaAt))
+            .select({ id: schema_js_1.ubicacion.id, ingresoBoxAt: schema_js_1.ubicacion.ingresoBoxAt })
+            .from(schema_js_1.ubicacion)
+            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.zoneId, cleanZoneId), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt)))
+            .orderBy((0, drizzle_orm_1.desc)(schema_js_1.ubicacion.ingresoBoxAt), (0, drizzle_orm_1.desc)(schema_js_1.ubicacion.llegadaZonaAt))
             .limit(1);
         if (activeRows.length === 0) {
-            throw new NotFoundError(`La unidad no tiene un proceso activo en ${index.zonesMap.get(cleanZoneId) || 'tu zona'} para registrar salida.`);
+            throw new NotFoundError(`La unidad no tiene una ubicación activa en ${index.zonesMap.get(cleanZoneId) || 'tu zona'} para registrar salida.`);
         }
         const updated = await this.actualizarProceso(activeRows[0].id, {
             action: 'FINALIZAR',
@@ -3212,20 +3372,17 @@ class HotRamBaseService {
         };
     }
     /**
-     * Confirmación de entrega física de una unidad TERMINADA hacia la siguiente zona del circuito
-     * (o hacia una zona destino seleccionada manualmente).
-     * Registra `entregado_at`, `entregado_por_id` y `entregado_destino_zone_id` en `base.procesos`
-     * para garantizar trazabilidad de responsabilidad entre zona saliente y receptora.
+     * Confirmación de entrega física de una unidad TERMINADA hacia la siguiente zona del circuito.
      */
     async confirmarEntregaProceso(procesoId, options) {
         const { index } = await this.ensureRuntimeIndex();
         const result = await this.runWriteTx(async (tx) => {
             const procRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, salida_at, anulado_at, entregado_at
-            FROM base.procesos
+            FROM base.ubicacion
             WHERE id = ${procesoId}::uuid
             FOR UPDATE`);
             if (procRes.rows.length === 0) {
-                throw new NotFoundError('Proceso no encontrado en base.procesos.');
+                throw new NotFoundError('Ubicación no encontrada en base.ubicacion.');
             }
             const proc = procRes.rows[0];
             const procAlcance = normalizeProcesoAlcance(proc.alcance);
@@ -3266,9 +3423,9 @@ class HotRamBaseService {
                 entregadoPorNombre = index.usersMap.get(actorMeta.id) || null;
             }
             const activeOther = await tx
-                .select({ id: schema_js_1.procesos.id, zoneId: schema_js_1.procesos.zoneId })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, proc.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, procAlcance), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
+                .select({ id: schema_js_1.ubicacion.id, zoneId: schema_js_1.ubicacion.zoneId })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, proc.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.alcance, procAlcance), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt)))
                 .limit(1);
             if (activeOther.length > 0) {
                 const activeZoneName = index.zonesMap.get(activeOther[0].zoneId) || 'otra zona';
@@ -3285,10 +3442,10 @@ class HotRamBaseService {
             }
             else {
                 const nextPending = await tx
-                    .select({ id: schema_js_1.procesos.id, zoneId: schema_js_1.procesos.zoneId })
-                    .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, proc.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, procAlcance), (0, drizzle_orm_1.ne)(schema_js_1.procesos.zoneId, proc.zone_id), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                    .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.procesos.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt), (0, drizzle_orm_1.asc)(schema_js_1.procesos.id))
+                    .select({ id: schema_js_1.circuitosIntervenciones.id, zoneId: schema_js_1.circuitosIntervenciones.zoneId })
+                    .from(schema_js_1.circuitosIntervenciones)
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, proc.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.alcance, procAlcance), (0, drizzle_orm_1.ne)(schema_js_1.circuitosIntervenciones.zoneId, proc.zone_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)))
+                    .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.asignadoAt), (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.id))
                     .limit(1);
                 if (nextPending.length === 0) {
                     throw new ConflictError('No hay una próxima zona preasignada en el timeline. Seleccioná la zona destino manualmente.');
@@ -3296,20 +3453,20 @@ class HotRamBaseService {
                 resolvedDestinoZoneId = nextPending[0].zoneId;
             }
             const [updatedRow] = await tx
-                .update(schema_js_1.procesos)
+                .update(schema_js_1.ubicacion)
                 .set({
-                entregadoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.salidaAt})`,
+                entregadoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.ubicacion.salidaAt})`,
                 entregadoPorId,
                 entregadoDestinoZoneId: resolvedDestinoZoneId,
                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
             })
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, proc.id))
+                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, proc.id))
                 .returning({
-                id: schema_js_1.procesos.id,
-                circuitoId: schema_js_1.procesos.circuitoId,
-                zoneId: schema_js_1.procesos.zoneId,
-                entregadoAt: schema_js_1.procesos.entregadoAt,
-                entregadoDestinoZoneId: schema_js_1.procesos.entregadoDestinoZoneId,
+                id: schema_js_1.ubicacion.id,
+                circuitoId: schema_js_1.ubicacion.circuitoId,
+                zoneId: schema_js_1.ubicacion.zoneId,
+                entregadoAt: schema_js_1.ubicacion.entregadoAt,
+                entregadoDestinoZoneId: schema_js_1.ubicacion.entregadoDestinoZoneId,
             });
             const destinoZoneName = index.zonesMap.get(resolvedDestinoZoneId) || '';
             const zoneName = index.zonesMap.get(proc.zone_id) || '';
@@ -3358,10 +3515,10 @@ class HotRamBaseService {
         const circuitoId = openCircs[0].id;
         const qrAlcance = openCircs[0].desenganchado ? 'TRACTOR' : 'CONJUNTO';
         const finishedRows = await index_js_1.db
-            .select({ id: schema_js_1.procesos.id })
-            .from(schema_js_1.procesos)
-            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, cleanZoneId), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-            .orderBy((0, drizzle_orm_1.desc)(schema_js_1.procesos.salidaAt))
+            .select({ id: schema_js_1.ubicacion.id })
+            .from(schema_js_1.ubicacion)
+            .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, circuitoId), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.alcance, qrAlcance), (0, drizzle_orm_1.eq)(schema_js_1.ubicacion.zoneId, cleanZoneId), (0, drizzle_orm_1.isNotNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt)))
+            .orderBy((0, drizzle_orm_1.desc)(schema_js_1.ubicacion.salidaAt))
             .limit(1);
         if (finishedRows.length === 0) {
             throw new NotFoundError(`La unidad no tiene un proceso terminado en ${index.zonesMap.get(cleanZoneId) || 'tu zona'} para confirmar entrega.`);
@@ -3586,7 +3743,8 @@ class HotRamBaseService {
         return this.desengancharCircuito(circuitoId, coordUserId);
     }
     /**
-     * Registra llegada directa a un Box (pendiente_at = llegada_zona_at = now(), box_id = p_box_id).
+     * Registra llegada directa a un Box (llegada_zona_at = now(), box_id = p_box_id en base.ubicacion).
+     * Bloquea 409 si la unidad sigue activa en otra zona.
      */
     async registrarLlegadaBox(input) {
         const { index } = await this.ensureRuntimeIndex();
@@ -3607,23 +3765,25 @@ class HotRamBaseService {
                 coordUserId: input.origen === 'coordinacion' ? input.actorUsuarioId : null,
             });
             const rowAlcance = resolveEffectiveAlcance(circ, input.alcance, { tractorId, semiId });
-            // Cerrar cualquier estadía activa previa dentro del mismo circuito y alcance (Doble Carta)
-            await tx
-                .update(schema_js_1.procesos)
-                .set({
-                salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
-                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-            })
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, rowAlcance), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt))));
+            await this.assertUnidadDisponibleParaZona(tx, {
+                circuitoId: circ.id,
+                alcance: rowAlcance,
+                targetZoneId: boxRow[0].zoneId,
+                index,
+            });
+            await this.assertSinProcesoActivoColision(tx, {
+                excludeProcesoId: '00000000-0000-0000-0000-000000000000',
+                circuitoId: circ.id,
+                alcance: rowAlcance,
+            });
             const now = new Date();
             const [created] = await tx
-                .insert(schema_js_1.procesos)
+                .insert(schema_js_1.ubicacion)
                 .values({
                 circuitoId: circ.id,
                 alcance: rowAlcance,
                 zoneId: boxRow[0].zoneId,
                 boxId: input.boxId,
-                pendienteAt: now,
                 llegadaZonaAt: now,
                 usuariosIds: input.usuariosIds || [],
             })
@@ -3650,7 +3810,7 @@ class HotRamBaseService {
                 tractor_id: circ.tractorId,
                 semi_id: circ.semiId,
                 box_id: created.boxId,
-                llegada_at: (created.llegadaZonaAt || created.pendienteAt).toISOString(),
+                llegada_at: created.llegadaZonaAt.toISOString(),
                 inicio_at: created.ingresoBoxAt ? created.ingresoBoxAt.toISOString() : null,
                 salida_at: created.salidaAt ? created.salidaAt.toISOString() : null,
             };
@@ -3660,154 +3820,172 @@ class HotRamBaseService {
         return res;
     }
     /**
-     * Actualiza estado in-place sobre base.procesos (1 solo UPDATE por transición, mismo UUID).
+     * Actualiza estado en base.ubicacion o acciones sobre preasignaciones en base.circuitos_intervenciones.
      */
     async actualizarProceso(procesoId, patch) {
         const { index } = await this.ensureRuntimeIndex();
         const updated = await this.runWriteTx(async (tx) => {
             const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT
-              id, circuito_id, alcance, zone_id, box_id, estado, orden,
-              pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, salio_con_pendientes, anulado_at,
-              usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
-            FROM base.procesos
+              id, circuito_id, alcance, zone_id, box_id, estado,
+              llegada_zona_at, ingreso_box_at, salida_at, vista_pendiente_taller, anulado_at,
+              usuarios_ids
+            FROM base.ubicacion
             WHERE id = ${procesoId}::uuid
             FOR UPDATE`);
             if (lockedRes.rows.length === 0) {
-                // Fallback: si se solicita REABRIR o REINTEGRAR_A_PREASIGNADO sobre un registro ya en procesos_cold (> 7 días)
-                if (patch.action === 'REABRIR' || patch.action === 'REINTEGRAR_A_PREASIGNADO') {
-                    const coldRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT
-                  id, circuito_id, alcance, zone_id, box_id, estado,
-                  pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, anulado_at,
-                  usuarios_ids, encargado_id, encargado_at
-                FROM base.procesos_cold
-                WHERE id = ${procesoId}::uuid
-                FOR UPDATE`);
-                    if (coldRes.rows.length > 0) {
-                        const c = coldRes.rows[0];
-                        const coldAlcance = normalizeProcesoAlcance(c.alcance);
-                        if (c.anulado_at && patch.action === 'REABRIR') {
-                            throw new ConflictError('No se puede reabrir un proceso que fue deshecho.');
-                        }
-                        const circId = String(c.circuito_id);
-                        const circLock = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, tractor_id, semi_id, desenganchado, desunion_at, egreso_at
-                  FROM base.circuitos
-                  WHERE id = ${circId}::uuid
+                // Fallback: la card puede provenir de base.circuitos_intervenciones (hold_id de PREASIGNADO en Coordinación o 1·PENDIENTE en Taller)
+                const ivRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, encargado_id, termino_at, anulado_at, asignado_at
+                  FROM base.circuitos_intervenciones
+                  WHERE id = ${procesoId}::uuid
                   FOR UPDATE`);
-                        if (circLock.rows.length === 0) {
-                            throw new NotFoundError(`Circuito (${circId}) no encontrado.`);
-                        }
-                        const circ = circLock.rows[0];
-                        if (circ.egreso_at) {
-                            await this.assertSinCircuitoAbiertoColision(tx, {
-                                excludeCircuitoId: circId,
-                                tractorId: circ.tractor_id,
-                                semiId: circ.semi_id,
-                            });
-                            await tx
-                                .update(schema_js_1.circuitos)
-                                .set({
-                                egresoAt: null,
-                                cierreMotivo: null,
-                                bajaCoordId: null,
-                                archivedAt: null,
-                                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                            })
-                                .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, circId));
-                        }
-                        if (patch.action === 'REINTEGRAR_A_PREASIGNADO') {
-                            let targetZoneId = patch.zoneId || c.zone_id || null;
-                            if (!targetZoneId && patch.boxId) {
-                                const b = index.boxesMap.get(patch.boxId);
-                                targetZoneId = b?.zone_id || null;
-                            }
-                            if (!targetZoneId)
-                                throw new NotFoundError('No se pudo determinar la zona destino.');
-                            const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, targetZoneId, index);
-                            const [ins] = await tx
-                                .insert(schema_js_1.procesos)
-                                .values({
-                                circuitoId: circId,
-                                alcance: coldAlcance,
-                                zoneId: targetZoneId,
-                                boxId: null,
-                                pendienteAt: (0, drizzle_orm_1.sql) `now()`,
-                                usuariosIds: [],
-                                ...(resolvedEncargadoId
-                                    ? {
-                                        encargadoId: resolvedEncargadoId,
-                                        encargadoAt: (0, drizzle_orm_1.sql) `now()`,
-                                    }
-                                    : {}),
-                            })
-                                .returning();
-                            return {
-                                movedToHold: ins,
-                                hold_id: ins.id,
-                                proceso_id: ins.id,
-                                zone_id: targetZoneId,
-                                archived_from_finalizado: true,
-                            };
-                        }
-                        await this.assertSinProcesoActivoColision(tx, {
-                            excludeProcesoId: procesoId,
-                            circuitoId: circId,
-                            alcance: coldAlcance,
-                        });
-                        const targetEstado = patch.targetEstado || (c.ingreso_box_at ? 'INICIO' : 'LLEGADA');
-                        const nextBoxId = patch.boxId || c.box_id || null;
-                        const nextZoneId = (nextBoxId && index.boxesMap.get(nextBoxId)?.zone_id) ||
-                            c.zone_id;
-                        const pendDate = new Date(String(c.pendiente_at));
-                        const llegDate = new Date(String(c.llegada_zona_at || c.pendiente_at));
-                        const nextIngDate = targetEstado === 'LLEGADA'
-                            ? null
-                            : c.ingreso_box_at
-                                ? new Date(String(c.ingreso_box_at))
-                                : new Date(Math.max(Date.now(), llegDate.getTime()));
-                        const [reopened] = await tx
-                            .insert(schema_js_1.procesos)
-                            .values({
-                            id: String(c.id),
-                            circuitoId: circId,
-                            alcance: coldAlcance,
-                            zoneId: nextZoneId,
-                            boxId: nextBoxId,
-                            estado: targetEstado === 'LLEGADA'
-                                ? null
-                                : patch.estado !== undefined
-                                    ? patch.estado
-                                    : this.normalizeBoxEstado(c.estado) ?? 'adentro',
-                            pendienteAt: pendDate,
-                            llegadaZonaAt: llegDate,
-                            ingresoBoxAt: nextIngDate,
-                            salidaAt: null,
-                            entregadoAt: null,
-                            entregadoPorId: null,
-                            entregadoDestinoZoneId: null,
-                            usuariosIds: patch.usuariosIds !== undefined
-                                ? patch.usuariosIds
-                                : Array.isArray(c.usuarios_ids)
-                                    ? c.usuarios_ids
-                                    : [],
-                            encargadoId: c.encargado_id || null,
-                            encargadoAt: c.encargado_at ? new Date(String(c.encargado_at)) : null,
-                        })
-                            .returning();
-                        await tx.delete(schema_js_1.procesosCold).where((0, drizzle_orm_1.eq)(schema_js_1.procesosCold.id, procesoId));
-                        const vu = this.resolveVirtualUnit(index, circ.tractor_id, circ.semi_id);
-                        return {
-                            ...reopened,
-                            proceso_id: reopened.id,
-                            unidad_id: vu.unidad_id,
-                            tractor_id: circ.tractor_id,
-                            semi_id: circ.semi_id,
-                            llegada_at: (reopened.llegadaZonaAt || reopened.pendienteAt).toISOString(),
-                            inicio_at: reopened.ingresoBoxAt ? reopened.ingresoBoxAt.toISOString() : null,
-                            salida_at: null,
-                        };
-                    }
+                if (ivRes.rows.length === 0) {
+                    throw new NotFoundError('Ubicación o intervención no encontrada.');
                 }
-                throw new NotFoundError('Proceso no encontrado en base.procesos ni en base.procesos_cold');
+                const iv = ivRes.rows[0];
+                const ivAlcance = normalizeProcesoAlcance(iv.alcance);
+                if (patch.action === 'ARCHIVAR') {
+                    const bajaRes = await this.bajaCircuitoTx(tx, iv.circuito_id, patch.origen === 'coordinacion' ? patch.actorUsuarioId : null);
+                    return { archivedToCold: iv, ...bajaRes };
+                }
+                if (patch.action === 'DESHACER') {
+                    if (patch.origen === 'coordinacion') {
+                        const isCoordOk = await this.isCoordinacionUserAuthorized(patch.actorUsuarioId);
+                        if (!isCoordOk) {
+                            throw new ForbiddenError('Permiso denegado: solo Coordinación o encargados de zona pueden deshacer una card.');
+                        }
+                    }
+                    else if (patch.origen === 'taller') {
+                        const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx);
+                        if (!actorMeta || actorMeta.rol !== 'encargado_zona' || actorMeta.zone_id !== iv.zone_id) {
+                            throw new ForbiddenError('Permiso denegado: solo el encargado de esta zona puede deshacer esta preasignación.');
+                        }
+                    }
+                    else {
+                        throw new ForbiddenError('Permiso denegado.');
+                    }
+                    await tx
+                        .update(schema_js_1.circuitosIntervenciones)
+                        .set({
+                        anuladoAt: (0, drizzle_orm_1.sql) `now()`,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, iv.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.alcance, ivAlcance), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.zoneId, iv.zone_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)));
+                    return {
+                        undoneProceso: iv,
+                        proceso_id: iv.id,
+                        circuito_id: iv.circuito_id,
+                        anulado_at: new Date().toISOString(),
+                        anulado_origen: patch.origen === 'coordinacion' ? 'coordinacion' : 'taller',
+                        cerrado_por_coordinacion: patch.origen === 'coordinacion',
+                        had_physical_presence: false,
+                        zone_id: iv.zone_id,
+                        zone_name: index.zonesMap.get(iv.zone_id) || '',
+                        box_name: null,
+                    };
+                }
+                if (patch.action === 'MOVER_A_PENDIENTE_TALLER' || patch.action === 'REVERTIR_A_HOLD') {
+                    return { revertedToHold: iv, hold_id: iv.id, proceso_id: iv.id };
+                }
+                if (patch.action === 'REINTEGRAR_A_PREASIGNADO') {
+                    let targetZoneId = patch.zoneId || null;
+                    if (!targetZoneId && patch.boxId) {
+                        targetZoneId = index.boxesMap.get(patch.boxId)?.zone_id || null;
+                    }
+                    if (!targetZoneId)
+                        targetZoneId = iv.zone_id;
+                    const encargadosIds = await this.resolveIntervencionesEncargados(patch.encargadosIds, patch.encargadoId, targetZoneId, index, tx);
+                    const primaryIv = await this.upsertCircuitosIntervenciones(tx, {
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        zoneId: targetZoneId,
+                        encargadosIds,
+                    });
+                    return {
+                        movedToHold: primaryIv,
+                        hold_id: primaryIv?.id || iv.id,
+                        proceso_id: primaryIv?.id || iv.id,
+                        zone_id: targetZoneId,
+                        archived_from_finalizado: false,
+                    };
+                }
+                if (patch.action === 'FINALIZAR') {
+                    const actorMeta = patch.origen === 'taller'
+                        ? await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx)
+                        : null;
+                    if (patch.origen === 'taller' && (!actorMeta || actorMeta.zone_id !== iv.zone_id)) {
+                        throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden pasar la unidad a Terminado.');
+                    }
+                    await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos WHERE id = ${iv.circuito_id}::uuid FOR UPDATE`);
+                    await this.assertUnidadDisponibleParaZona(tx, {
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        targetZoneId: iv.zone_id,
+                        index,
+                    });
+                    const nowTs = new Date();
+                    const [finRow] = await tx
+                        .insert(schema_js_1.ubicacion)
+                        .values({
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        zoneId: iv.zone_id,
+                        boxId: null,
+                        estado: null,
+                        llegadaZonaAt: nowTs,
+                        ingresoBoxAt: null,
+                        salidaAt: nowTs,
+                        vistaPendienteTaller: false,
+                        usuariosIds: [],
+                        updatedAt: nowTs,
+                    })
+                        .returning();
+                    // Cerrar intervenciones genéricas sin encargado asignado (0-encargado zones)
+                    await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                        SET termino_at = now(), updated_at = now()
+                        WHERE circuito_id = ${iv.circuito_id}::uuid
+                          AND alcance = ${ivAlcance}::text
+                          AND zone_id = ${iv.zone_id}::uuid
+                          AND encargado_id IS NULL
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL`);
+                    const openAfterFinRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
+                        FROM base.circuitos_intervenciones
+                        WHERE circuito_id = ${iv.circuito_id}::uuid
+                          AND alcance = ${ivAlcance}::text
+                          AND zone_id = ${iv.zone_id}::uuid
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL`);
+                    if (Number(openAfterFinRes.rows[0]?.cnt || 0) > 0) {
+                        const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
+                            FROM base.circuitos_intervenciones
+                            WHERE circuito_id = ${iv.circuito_id}::uuid
+                              AND termino_at IS NULL
+                              AND anulado_at IS NULL`);
+                        const nextOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
+                        await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                            SET orden = ${nextOrden}::smallint, updated_at = now()
+                            WHERE circuito_id = ${iv.circuito_id}::uuid
+                              AND alcance = ${ivAlcance}::text
+                              AND zone_id = ${iv.zone_id}::uuid
+                              AND termino_at IS NULL
+                              AND anulado_at IS NULL`);
+                    }
+                    return {
+                        ...finRow,
+                        proceso_id: finRow.id,
+                        box_name: '',
+                        estado: null,
+                        encargado_id: null,
+                        encargado_nombre: null,
+                        encargado_at: null,
+                        llegada_at: finRow.llegadaZonaAt.toISOString(),
+                        inicio_at: null,
+                        salida_at: finRow.salidaAt ? finRow.salidaAt.toISOString() : nowTs.toISOString(),
+                        ultima_tarea: null,
+                        pending_hold: null,
+                    };
+                }
+                throw new NotFoundError('Ubicación no encontrada en base.ubicacion.');
             }
             const current = lockedRes.rows[0];
             const currentAlcance = normalizeProcesoAlcance(current.alcance);
@@ -3824,7 +4002,7 @@ class HotRamBaseService {
                 .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, current.circuito_id))
                 .limit(1);
             const currentCirc = circRows[0];
-            // 1. EGRESO PLANTA / BAJA (ARCHIVAR): cierra el circuito en cualquier instancia; pasos abiertos pasan incompletos a Cold
+            // 1. EGRESO PLANTA / BAJA (ARCHIVAR)
             if (patch.action === 'ARCHIVAR') {
                 const bajaRes = await this.bajaCircuitoTx(tx, current.circuito_id, patch.origen === 'coordinacion' ? patch.actorUsuarioId : null);
                 return {
@@ -3832,7 +4010,7 @@ class HotRamBaseService {
                     ...bajaRes,
                 };
             }
-            // 1b. DESHACER CARD (top-right X): cierra la fila individual con anulado_at preservando NULL en campos no completados, listo para Cold
+            // 1b. DESHACER CARD (top-right X)
             if (patch.action === 'DESHACER') {
                 if (patch.origen === 'coordinacion') {
                     const isCoordOk = await this.isCoordinacionUserAuthorized(patch.actorUsuarioId);
@@ -3859,19 +4037,27 @@ class HotRamBaseService {
                     throw new ConflictError('No se puede deshacer una card ya finalizada.');
                 }
                 const anuladoOrigen = patch.origen === 'coordinacion' ? 'coordinacion' : 'taller';
-                const hadPhysicalPresence = Boolean(current.llegada_zona_at || current.ingreso_box_at);
                 const boxInfo = current.box_id ? index.boxesMap.get(current.box_id) : null;
                 const zoneName = boxInfo?.zone_name || index.zonesMap.get(current.zone_id) || '';
                 const [undone] = await tx
-                    .update(schema_js_1.procesos)
+                    .update(schema_js_1.ubicacion)
                     .set({
-                    anuladoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
+                    anuladoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
                     anuladoOrigen,
                     anuladoPorId: patch.actorUsuarioId || null,
+                    vistaPendienteTaller: false,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, current.id))
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
                     .returning();
+                // Anular únicamente las intervenciones aún pendientes (termino_at IS NULL) de esa zona; preserva terminadas
+                await tx
+                    .update(schema_js_1.circuitosIntervenciones)
+                    .set({
+                    anuladoAt: (0, drizzle_orm_1.sql) `now()`,
+                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                })
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.alcance, currentAlcance), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.zoneId, current.zone_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)));
                 return {
                     undoneProceso: undone,
                     proceso_id: undone.id,
@@ -3879,7 +4065,7 @@ class HotRamBaseService {
                     anulado_at: undone.anuladoAt ? undone.anuladoAt.toISOString() : new Date().toISOString(),
                     anulado_origen: undone.anuladoOrigen ?? anuladoOrigen,
                     cerrado_por_coordinacion: anuladoOrigen === 'coordinacion',
-                    had_physical_presence: hadPhysicalPresence,
+                    had_physical_presence: true,
                     zone_id: undone.zoneId,
                     zone_name: zoneName,
                     box_name: boxInfo?.box_name || null,
@@ -3888,98 +4074,219 @@ class HotRamBaseService {
             if (current.anulado_at) {
                 throw new ConflictError('El proceso fue deshecho y no puede modificarse.');
             }
-            // 2. REVERTIR A HOLD (PREASIGNADO): UPDATE in-place en base.procesos (mismo UUID, 0 deletes!)
-            if (patch.action === 'REVERTIR_A_HOLD') {
+            // 2. MOVER A PENDIENTE (Taller / QR: vista_pendiente_taller o toma desde pool global TERMINADO) o REVERTIR_A_HOLD (Coordinación)
+            if (patch.action === 'MOVER_A_PENDIENTE_TALLER' || patch.action === 'REVERTIR_A_HOLD') {
+                if (!isCircuitoAbierto(currentCirc)) {
+                    throw new ConflictError('No se puede mover una card de un circuito cerrado.');
+                }
+                if (patch.origen === 'taller' || patch.action === 'MOVER_A_PENDIENTE_TALLER') {
+                    let targetZoneId = current.zone_id;
+                    let actorMeta = null;
+                    if (patch.origen === 'taller') {
+                        actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx);
+                        if (!actorMeta || !actorMeta.zone_id) {
+                            throw new ForbiddenError('Permiso denegado: tu usuario no tiene una zona válida asignada.');
+                        }
+                        if (actorMeta.rol !== 'encargado_zona') {
+                            throw new ForbiddenError('Permiso denegado: solo el Encargado de Zona (j2) puede mover la card libremente a Pendiente.');
+                        }
+                        if (!current.salida_at && actorMeta.zone_id !== current.zone_id) {
+                            throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden mover la card a Pendiente.');
+                        }
+                        targetZoneId = current.salida_at ? actorMeta.zone_id : current.zone_id;
+                    }
+                    // Caso B: Estaba en RESERVADO en misma zona -> flip vista_pendiente_taller = true (0 alteración de tz)
+                    if (!current.ingreso_box_at && !current.salida_at) {
+                        const [flipped] = await tx
+                            .update(schema_js_1.ubicacion)
+                            .set({
+                            vistaPendienteTaller: true,
+                            updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                        })
+                            .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                            .returning();
+                        return { revertedToHold: flipped, hold_id: flipped.id, proceso_id: flipped.id, vista_pendiente_taller: true };
+                    }
+                    // Caso C: Estaba en Box -> cierra salida del Box y abre fila en espera con vista_pendiente_taller = true preservando llegada_zona_at
+                    if (current.ingreso_box_at && !current.salida_at) {
+                        const [closedRow] = await tx
+                            .update(schema_js_1.ubicacion)
+                            .set({
+                            salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                            vistaPendienteTaller: false,
+                            updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                        })
+                            .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                            .returning({ salidaAt: schema_js_1.ubicacion.salidaAt });
+                        const originalArrival = this.toDateOrNull(current.llegada_zona_at) || new Date();
+                        const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
+                        const [newRow] = await tx
+                            .insert(schema_js_1.ubicacion)
+                            .values({
+                            circuitoId: current.circuito_id,
+                            alcance: currentAlcance,
+                            zoneId: current.zone_id,
+                            boxId: null,
+                            estado: null,
+                            llegadaZonaAt: originalArrival,
+                            ingresoBoxAt: null,
+                            salidaAt: null,
+                            vistaPendienteTaller: true,
+                            usuariosIds: [],
+                            updatedAt: newRowTs,
+                        })
+                            .returning();
+                        return {
+                            revertedToHold: newRow,
+                            hold_id: newRow.id,
+                            proceso_id: newRow.id,
+                            closed_proceso_id: current.id,
+                            vista_pendiente_taller: true,
+                        };
+                    }
+                    // Caso D: Estaba en TERMINADO -> toma la unidad hacia targetZoneId (propia o reabierta) sin borrar salida_at previo
+                    await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos WHERE id = ${current.circuito_id}::uuid FOR UPDATE`);
+                    await this.assertSinProcesoActivoColision(tx, {
+                        excludeProcesoId: '00000000-0000-0000-0000-000000000000',
+                        circuitoId: current.circuito_id,
+                        alcance: currentAlcance,
+                    });
+                    const nowTs = new Date();
+                    const [newRow] = await tx
+                        .insert(schema_js_1.ubicacion)
+                        .values({
+                        circuitoId: current.circuito_id,
+                        alcance: currentAlcance,
+                        zoneId: targetZoneId,
+                        boxId: null,
+                        estado: null,
+                        llegadaZonaAt: nowTs,
+                        ingresoBoxAt: null,
+                        salidaAt: null,
+                        vistaPendienteTaller: true,
+                        usuariosIds: [],
+                        updatedAt: nowTs,
+                    })
+                        .returning();
+                    const existingIv = await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos_intervenciones
+                        WHERE circuito_id = ${current.circuito_id}::uuid
+                          AND alcance = ${currentAlcance}::text
+                          AND zone_id = ${targetZoneId}::uuid
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL
+                        LIMIT 1`);
+                    if (existingIv.rows.length === 0) {
+                        const encIds = actorMeta?.id
+                            ? [actorMeta.id]
+                            : await this.resolveIntervencionesEncargados(undefined, undefined, targetZoneId, index, tx);
+                        await this.upsertCircuitosIntervenciones(tx, {
+                            circuitoId: current.circuito_id,
+                            alcance: currentAlcance,
+                            zoneId: targetZoneId,
+                            encargadosIds: encIds,
+                        });
+                    }
+                    return { revertedToHold: newRow, hold_id: newRow.id, proceso_id: newRow.id, vista_pendiente_taller: true };
+                }
+                // Coordinación: REVERTIR_A_HOLD sobre ubicación activa -> anula ubicación y asegura intervención en circuitos_intervenciones
                 if (current.salida_at) {
                     throw new ConflictError('No se puede revertir a pendiente un proceso ya finalizado.');
                 }
-                if (patch.origen === 'taller' && current.ingreso_box_at) {
-                    throw new ConflictError('No se puede pasar a Pendiente una unidad que ya ingresó al contenedor zona.');
-                }
-                const actorMeta = patch.origen === 'taller'
-                    ? await this.resolveTallerActorMeta(patch.actorUsuarioId, index)
-                    : null;
-                if (patch.origen === 'taller') {
-                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
-                }
                 const targetZoneId = patch.zoneId || current.zone_id;
-                const otherPendingSameZone = await tx
-                    .select({ id: schema_js_1.procesos.id })
-                    .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.ne)(schema_js_1.procesos.id, current.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(current.encargado_id
-                    ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, current.encargado_id)]
-                    : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                    .limit(1);
-                if (otherPendingSameZone.length > 0) {
-                    throw new ConflictError('El circuito ya posee una tarjeta PREASIGNADO equivalente en esta zona.');
-                }
-                const [reverted] = await tx
-                    .update(schema_js_1.procesos)
+                await tx
+                    .update(schema_js_1.ubicacion)
                     .set({
-                    llegadaZonaAt: null,
-                    ingresoBoxAt: null,
-                    salidaAt: null,
-                    boxId: null,
-                    estado: null,
-                    encargadoConfirmadoAt: null,
-                    zoneId: targetZoneId,
+                    anuladoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                    anuladoOrigen: 'coordinacion',
+                    anuladoPorId: patch.actorUsuarioId || null,
+                    vistaPendienteTaller: false,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, current.id))
-                    .returning();
-                return { revertedToHold: reverted, hold_id: reverted.id };
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id));
+                const encIds = await this.resolveIntervencionesEncargados(patch.encargadosIds, patch.encargadoId, targetZoneId, index, tx);
+                const holdIv = await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: targetZoneId,
+                    encargadosIds: encIds,
+                });
+                return { revertedToHold: holdIv, hold_id: holdIv?.id || current.id };
             }
-            // 2b. SALIDA DE CONTENEDOR ZONA -> RESERVADO (cierra proceso actual y abre nuevo proceso en misma zona)
+            // 2b. SALIDA DE BOX -> RESERVADO (cierra Box actual preservando entrada/salida tz y abre RESERVADO con llegada_zona_at original)
             if (patch.action === 'VOLVER_A_RESERVADO') {
                 if (current.salida_at) {
                     throw new ConflictError('No se puede devolver a Reservado un proceso ya finalizado.');
-                }
-                if (!current.ingreso_box_at) {
-                    throw new ConflictError('La unidad no se encuentra dentro del contenedor zona.');
                 }
                 if (!isCircuitoAbierto(currentCirc)) {
                     throw new ConflictError('No se puede mover una card de un circuito cerrado.');
                 }
                 if (patch.origen === 'taller') {
-                    const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index);
+                    const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx);
                     if (!actorMeta || !actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden devolver la unidad a Reservado.');
                     }
-                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
                 }
-                // 1. Cerrar la fila actual en base.procesos antes del INSERT para liberar uq_procesos_activo
+                if (!current.ingreso_box_at && current.llegada_zona_at) {
+                    const [unhidden] = await tx
+                        .update(schema_js_1.ubicacion)
+                        .set({
+                        vistaPendienteTaller: false,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                        .returning();
+                    const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
+                    return {
+                        ...unhidden,
+                        proceso_id: unhidden.id,
+                        unidad_id: vu.unidad_id,
+                        tractor_id: currentCirc?.tractorId ?? null,
+                        semi_id: currentCirc?.semiId ?? null,
+                        box_id: null,
+                        box_name: '',
+                        estado: null,
+                        encargado_id: null,
+                        encargado_nombre: null,
+                        encargado_at: null,
+                        encargado_confirmado_at: null,
+                        llegada_at: unhidden.llegadaZonaAt.toISOString(),
+                        inicio_at: null,
+                        salida_at: null,
+                        ultima_tarea: null,
+                        pending_hold: null,
+                    };
+                }
+                if (!current.ingreso_box_at) {
+                    throw new ConflictError('La unidad no se encuentra dentro del contenedor zona.');
+                }
                 const [closedRow] = await tx
-                    .update(schema_js_1.procesos)
+                    .update(schema_js_1.ubicacion)
                     .set({
-                    salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
+                    salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                    vistaPendienteTaller: false,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, current.id))
-                    .returning({ salidaAt: schema_js_1.procesos.salidaAt });
-                // 2. Abrir nuevo proceso en RESERVADO (preserva alcance y encargado asignado, sin box ni operarios)
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                    .returning({ salidaAt: schema_js_1.ubicacion.salidaAt });
+                const originalArrival = this.toDateOrNull(current.llegada_zona_at) || new Date();
                 const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
                 const [newRow] = await tx
-                    .insert(schema_js_1.procesos)
+                    .insert(schema_js_1.ubicacion)
                     .values({
                     circuitoId: current.circuito_id,
                     alcance: currentAlcance,
                     zoneId: current.zone_id,
                     boxId: null,
                     estado: null,
-                    pendienteAt: newRowTs,
-                    llegadaZonaAt: newRowTs,
+                    llegadaZonaAt: originalArrival,
                     ingresoBoxAt: null,
                     salidaAt: null,
+                    vistaPendienteTaller: false,
                     usuariosIds: [],
-                    encargadoId: current.encargado_id,
-                    encargadoAt: this.toDateOrNull(current.encargado_at),
-                    encargadoConfirmadoAt: this.toDateOrNull(current.encargado_confirmado_at),
+                    updatedAt: newRowTs,
                 })
                     .returning();
                 const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
-                const preservedEncargadoNombre = current.encargado_id
-                    ? index.usersMap.get(current.encargado_id) || null
-                    : null;
                 return {
                     ...newRow,
                     proceso_id: newRow.id,
@@ -3991,20 +4298,18 @@ class HotRamBaseService {
                     box_id: null,
                     box_name: '',
                     estado: null,
-                    encargado_id: current.encargado_id,
-                    encargado_nombre: preservedEncargadoNombre,
-                    encargado_at: current.encargado_at ? new Date(current.encargado_at).toISOString() : null,
-                    encargado_confirmado_at: current.encargado_confirmado_at
-                        ? new Date(current.encargado_confirmado_at).toISOString()
-                        : null,
-                    llegada_at: (newRow.llegadaZonaAt || newRow.pendienteAt).toISOString(),
+                    encargado_id: null,
+                    encargado_nombre: null,
+                    encargado_at: null,
+                    encargado_confirmado_at: null,
+                    llegada_at: newRow.llegadaZonaAt.toISOString(),
                     inicio_at: null,
                     salida_at: null,
                     ultima_tarea: null,
                     pending_hold: null,
                 };
             }
-            // 3. DESPRENDER PREASIGNADO EN NUEVA ZONA (desde FINALIZÓ, activo u otro PREASIGNADO — Multi-Preasignado)
+            // 3. DESPRENDER PREASIGNADO EN NUEVA ZONA (solo base.circuitos_intervenciones, 0 filas en base.ubicacion)
             if (patch.action === 'REINTEGRAR_A_PREASIGNADO') {
                 if (currentCirc?.egresoAt) {
                     await this.assertSinCircuitoAbiertoColision(tx, {
@@ -4029,62 +4334,22 @@ class HotRamBaseService {
                 }
                 if (!targetZoneId)
                     targetZoneId = current.zone_id;
-                const resolvedEncargadoId = await this.resolveEffectiveEncargadoIdForHold(patch.encargadoId, targetZoneId, index);
-                const existingPendingSameZone = await tx
-                    .select({ id: schema_js_1.procesos.id })
-                    .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, currentAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(resolvedEncargadoId
-                    ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId)]
-                    : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                    .limit(1);
-                let holdRow;
-                if (existingPendingSameZone.length > 0) {
-                    const [upd] = await tx
-                        .update(schema_js_1.procesos)
-                        .set({
-                        zoneId: targetZoneId,
-                        boxId: null,
-                        ...(resolvedEncargadoId !== undefined
-                            ? {
-                                encargadoId: resolvedEncargadoId,
-                                encargadoAt: resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null,
-                            }
-                            : {}),
-                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                    })
-                        .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, existingPendingSameZone[0].id))
-                        .returning();
-                    holdRow = upd;
-                }
-                else {
-                    const [ins] = await tx
-                        .insert(schema_js_1.procesos)
-                        .values({
-                        circuitoId: current.circuito_id,
-                        alcance: currentAlcance,
-                        zoneId: targetZoneId,
-                        boxId: null,
-                        pendienteAt: (0, drizzle_orm_1.sql) `now()`,
-                        usuariosIds: [],
-                        ...(resolvedEncargadoId
-                            ? {
-                                encargadoId: resolvedEncargadoId,
-                                encargadoAt: (0, drizzle_orm_1.sql) `now()`,
-                            }
-                            : {}),
-                    })
-                        .returning();
-                    holdRow = ins;
-                }
+                const encargadosIds = await this.resolveIntervencionesEncargados(patch.encargadosIds, patch.encargadoId, targetZoneId, index, tx);
+                const primaryIv = await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: targetZoneId,
+                    encargadosIds,
+                });
                 return {
-                    movedToHold: holdRow,
-                    hold_id: holdRow.id,
-                    proceso_id: holdRow.id,
+                    movedToHold: primaryIv,
+                    hold_id: primaryIv?.id || current.id,
+                    proceso_id: primaryIv?.id || current.id,
                     zone_id: targetZoneId,
                     archived_from_finalizado: Boolean(current.salida_at),
                 };
             }
-            // 4. Transiciones estándar in-place (INICIAR, DESHACER_INICIO, FINALIZAR, REABRIR, cambio de box/usuarios)
+            // 4. Transiciones estándar y movimientos de Box (cierra Box A -> abre Box B preservando entrada/salida tz)
             const updates = {
                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
             };
@@ -4093,10 +4358,6 @@ class HotRamBaseService {
                 : null;
             if (patch.origen === 'taller') {
                 const actorMeta = actorMetaForTaller;
-                const deferPreassignedCheck = patch.action === 'FINALIZAR' || (patch.action === 'REABRIR' && Boolean(current.salida_at));
-                if (!deferPreassignedCheck) {
-                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
-                }
                 if (patch.zoneId !== undefined && patch.zoneId !== current.zone_id) {
                     throw new ForbiddenError('Permiso denegado: usuarios de taller no pueden reasignar zone_id entre zonas.');
                 }
@@ -4140,57 +4401,64 @@ class HotRamBaseService {
                 const isEditingBox = patch.boxId !== undefined &&
                     patch.boxId !== current.box_id &&
                     !isSelfBoxStartOrReopen;
-                const isOperarioBoxTransfer = actorMeta?.rol === 'operario' &&
-                    !patch.action &&
+                // Cambio de Box físico (Box A -> Box B) para CUALQUIER rol de taller (encargado_zona u operario):
+                // siempre cierra salida_at del Box A e inserta fila en Box B preservando entrada/salida tz de cada Box.
+                const isBoxToBoxTransfer = !patch.action &&
                     Boolean(current.ingreso_box_at) &&
                     !current.salida_at &&
                     patch.boxId !== undefined &&
                     patch.boxId !== current.box_id;
-                if (isOperarioBoxTransfer && !isEditingUsuarios) {
-                    if (!actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
-                        throw new ForbiddenError('Permiso denegado: el operario solo puede mover cards dentro de su zona asignada.');
+                if (isBoxToBoxTransfer) {
+                    if (!actorMeta || !actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
+                        throw new ForbiddenError('Permiso denegado: solo podés mover cards dentro de tu zona asignada.');
+                    }
+                    if (isEditingUsuarios && actorMeta.rol !== 'encargado_zona') {
+                        throw new ForbiddenError('Permiso denegado: solo el rol encargado_zona puede editar usuarios_ids.');
                     }
                     const targetBoxInfo = index.boxesMap.get(patch.boxId);
                     if (!targetBoxInfo || targetBoxInfo.zone_id !== actorMeta.zone_id) {
-                        throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona del operario.');
+                        throw new ForbiddenError('Permiso denegado: el box destino no pertenece a tu zona.');
                     }
                     if (!isCircuitoAbierto(currentCirc)) {
                         throw new ConflictError('No se puede mover una card de un circuito cerrado.');
                     }
-                    // 1. Cerrar la fila actual en base.procesos antes del INSERT para liberar uq_procesos_activo
-                    const [closedRow] = await tx
-                        .update(schema_js_1.procesos)
-                        .set({
-                        salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
-                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                    })
-                        .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, current.id))
-                        .returning({ salidaAt: schema_js_1.procesos.salidaAt });
-                    // 2. Insertar nueva fila asignada al box destino
-                    const boxOps = (index.operariosByBoxMap.get(patch.boxId) || []).map((o) => o.id);
-                    const nextUsuarios = actorMeta.box_id === patch.boxId
-                        ? Array.from(new Set([...boxOps, actorMeta.id]))
-                        : boxOps;
-                    const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
                     const nextEstado = (patch.estado !== undefined
                         ? patch.estado
                         : this.normalizeBoxEstado(current.estado)) ?? 'adentro';
                     this.assertBoxAllowsEstado(index, patch.boxId, nextEstado);
+                    // 1. Cerrar Box A (registra salida_at exacto y libera uq_ubicacion_activa)
+                    const [closedRow] = await tx
+                        .update(schema_js_1.ubicacion)
+                        .set({
+                        salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                        vistaPendienteTaller: false,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                        .returning({ salidaAt: schema_js_1.ubicacion.salidaAt });
+                    // 2. Insertar fila nueva para Box B preservando llegada_zona_at original de la visita
+                    const boxOps = (index.operariosByBoxMap.get(patch.boxId) || []).map((o) => o.id);
+                    const nextUsuarios = patch.usuariosIds !== undefined
+                        ? await this.sanitizeAndValidateUsuariosIds(patch.usuariosIds, targetBoxInfo.zone_id, true, index, tx)
+                        : actorMeta.rol === 'operario' && actorMeta.box_id === patch.boxId
+                            ? Array.from(new Set([...boxOps, actorMeta.id]))
+                            : boxOps;
+                    const originalArrival = this.toDateOrNull(current.llegada_zona_at) || new Date();
+                    const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
                     const [newRow] = await tx
-                        .insert(schema_js_1.procesos)
+                        .insert(schema_js_1.ubicacion)
                         .values({
                         circuitoId: current.circuito_id,
                         alcance: currentAlcance,
                         zoneId: targetBoxInfo.zone_id,
                         boxId: patch.boxId,
                         estado: nextEstado,
-                        pendienteAt: newRowTs,
-                        llegadaZonaAt: newRowTs,
+                        llegadaZonaAt: originalArrival,
                         ingresoBoxAt: newRowTs,
                         salidaAt: null,
+                        vistaPendienteTaller: false,
                         usuariosIds: nextUsuarios,
-                        encargadoId: null,
-                        encargadoAt: null,
+                        updatedAt: newRowTs,
                     })
                         .returning();
                     const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
@@ -4207,7 +4475,7 @@ class HotRamBaseService {
                         encargado_id: null,
                         encargado_nombre: null,
                         encargado_at: null,
-                        llegada_at: (newRow.llegadaZonaAt || newRow.pendienteAt).toISOString(),
+                        llegada_at: newRow.llegadaZonaAt.toISOString(),
                         inicio_at: newRow.ingresoBoxAt ? newRow.ingresoBoxAt.toISOString() : null,
                         salida_at: null,
                         ultima_tarea: null,
@@ -4227,8 +4495,6 @@ class HotRamBaseService {
                             throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona del encargado.');
                         }
                     }
-                    updates.encargadoId = actorMeta.id;
-                    updates.encargadoAt = (0, drizzle_orm_1.sql) `now()`;
                 }
                 if (isOperarioDirectOwnBoxStart && actorOwnBoxInZone && actorMeta) {
                     updates.boxId = actorOwnBoxInZone;
@@ -4242,11 +4508,10 @@ class HotRamBaseService {
                     actorOwnBoxInZone) {
                     updates.boxId = actorOwnBoxInZone;
                 }
-                // Auto-asignación de operarios del box cuando encargado_zona hace drop en un box
+                // Auto-asignación de operarios del box cuando encargado_zona inicia en un box (encargado_id permanece NULL)
                 const isEncargadoDropInBox = actorMeta?.rol === 'encargado_zona' &&
                     (patch.action === 'INICIAR' ||
-                        (patch.action === 'REABRIR' && patch.targetEstado === 'INICIO') ||
-                        (patch.boxId !== undefined && patch.boxId !== current.box_id));
+                        (patch.action === 'REABRIR' && patch.targetEstado === 'INICIO'));
                 if (isEncargadoDropInBox) {
                     if (!actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: el encargado_zona solo puede asignar boxes dentro de su zona.');
@@ -4256,33 +4521,81 @@ class HotRamBaseService {
                         const boxOps = index.operariosByBoxMap.get(resolvedBoxId) || [];
                         updates.usuariosIds = boxOps.map((o) => o.id);
                     }
-                    updates.encargadoId = current.encargado_id || actorMeta.id;
-                    updates.encargadoAt =
-                        this.toDateOrNull(current.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`;
-                    updates.encargadoConfirmadoAt =
-                        this.toDateOrNull(current.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`;
                 }
-                // Jerarquía 1 (encargado_zona): edición in-place en contenedor zona.
-                // Opción A (0 DDL): preserva ingreso_box_at cuando solo cambia estado (adentro <-> afuera),
-                // actualizándolo únicamente si el encargado reasigna a un box_id distinto.
-                const isEncargadoZoneContainerEdit = actorMeta?.rol === 'encargado_zona' &&
+                // Cambio de subestado (adentro <-> afuera) en el mismo box preserva ingreso_box_at in-place
+                if (actorMeta?.rol === 'encargado_zona' &&
                     !patch.action &&
                     Boolean(current.ingreso_box_at) &&
                     !current.salida_at &&
-                    (isEditingBox || (patch.estado !== undefined && patch.estado !== current.estado));
-                if (isEncargadoZoneContainerEdit) {
+                    patch.estado !== undefined &&
+                    patch.estado !== current.estado) {
                     if (!actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: el encargado_zona solo puede editar procesos dentro de su zona asignada.');
                     }
-                    if (isEditingBox) {
-                        updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
-                    }
-                    updates.encargadoId = current.encargado_id || actorMeta.id;
-                    updates.encargadoAt =
-                        this.toDateOrNull(current.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`;
-                    updates.encargadoConfirmadoAt =
-                        this.toDateOrNull(current.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`;
                 }
+            }
+            // Cambio de Box desde Coordinación también cierra Box A y abre Box B preservando entrada/salida tz
+            if (patch.origen === 'coordinacion' &&
+                !patch.action &&
+                Boolean(current.ingreso_box_at) &&
+                !current.salida_at &&
+                patch.boxId !== undefined &&
+                patch.boxId !== current.box_id) {
+                const targetBoxInfo = index.boxesMap.get(patch.boxId);
+                if (!targetBoxInfo) {
+                    throw new NotFoundError(`El box (${patch.boxId}) no existe en base.boxes.`);
+                }
+                const nextEstado = (patch.estado !== undefined
+                    ? patch.estado
+                    : this.normalizeBoxEstado(current.estado)) ?? 'adentro';
+                this.assertBoxAllowsEstado(index, patch.boxId, nextEstado);
+                const [closedRow] = await tx
+                    .update(schema_js_1.ubicacion)
+                    .set({
+                    salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                    vistaPendienteTaller: false,
+                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                })
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, current.id))
+                    .returning({ salidaAt: schema_js_1.ubicacion.salidaAt });
+                const originalArrival = this.toDateOrNull(current.llegada_zona_at) || new Date();
+                const newRowTs = new Date(Math.max(Date.now(), closedRow?.salidaAt ? closedRow.salidaAt.getTime() : 0));
+                const [newRow] = await tx
+                    .insert(schema_js_1.ubicacion)
+                    .values({
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: targetBoxInfo.zone_id,
+                    boxId: patch.boxId,
+                    estado: nextEstado,
+                    llegadaZonaAt: originalArrival,
+                    ingresoBoxAt: newRowTs,
+                    salidaAt: null,
+                    vistaPendienteTaller: false,
+                    usuariosIds: patch.usuariosIds ?? [],
+                    updatedAt: newRowTs,
+                })
+                    .returning();
+                const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
+                return {
+                    ...newRow,
+                    proceso_id: newRow.id,
+                    closed_proceso_id: current.id,
+                    reassigned_new_row: true,
+                    unidad_id: vu.unidad_id,
+                    tractor_id: currentCirc?.tractorId ?? null,
+                    semi_id: currentCirc?.semiId ?? null,
+                    box_name: targetBoxInfo.box_name,
+                    estado: this.normalizeBoxEstado(newRow.estado),
+                    encargado_id: null,
+                    encargado_nombre: null,
+                    encargado_at: null,
+                    llegada_at: newRow.llegadaZonaAt.toISOString(),
+                    inicio_at: newRow.ingresoBoxAt ? newRow.ingresoBoxAt.toISOString() : null,
+                    salida_at: null,
+                    ultima_tarea: null,
+                    pending_hold: null,
+                };
             }
             if (patch.boxId && !updates.boxId) {
                 const bInfo = index.boxesMap.get(patch.boxId);
@@ -4297,30 +4610,36 @@ class HotRamBaseService {
                 const effectiveZoneId = updates.zoneId || current.zone_id;
                 updates.usuariosIds = await this.sanitizeAndValidateUsuariosIds(patch.usuariosIds, effectiveZoneId, patch.origen === 'taller', index, tx);
             }
-            if (patch.encargadoId !== undefined && patch.origen !== 'taller') {
-                const effectiveZoneId = updates.zoneId || current.zone_id;
-                const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, effectiveZoneId, index, tx);
-                if (resolvedEncargadoId !== undefined) {
-                    updates.encargadoId = resolvedEncargadoId;
-                    updates.encargadoAt = resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null;
-                }
-            }
             if (patch.estado !== undefined) {
                 updates.estado = patch.estado;
             }
             let pendingHold = null;
             let lastNoteText = null;
             let skipStandardUpdateRow = null;
-            let createdOrReusedHoldForFinalizar = null;
             if (patch.action === 'REABRIR') {
+                let targetZoneId = current.zone_id;
                 if (patch.origen === 'taller') {
-                    if (!actorMetaForTaller || !actorMetaForTaller.zone_id || actorMetaForTaller.zone_id !== current.zone_id) {
+                    if (!actorMetaForTaller || !actorMetaForTaller.zone_id) {
+                        throw new ForbiddenError('Permiso denegado: tu usuario no tiene una zona válida asignada.');
+                    }
+                    if (!current.salida_at && actorMetaForTaller.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden retomar la unidad.');
                     }
+                    targetZoneId = current.salida_at ? actorMetaForTaller.zone_id : current.zone_id;
+                }
+                else if (current.salida_at) {
+                    targetZoneId =
+                        (patch.boxId && index.boxesMap.get(patch.boxId)?.zone_id) ||
+                            patch.zoneId ||
+                            current.zone_id;
                 }
                 const targetEstado = patch.targetEstado || (current.ingreso_box_at ? 'INICIO' : 'LLEGADA');
+                const sameZoneAsSource = targetZoneId === current.zone_id;
                 const resolvedBoxId = targetEstado === 'INICIO'
-                    ? (updates.boxId || patch.boxId || current.box_id || null)
+                    ? updates.boxId ||
+                        patch.boxId ||
+                        (sameZoneAsSource ? current.box_id : actorMetaForTaller?.box_id) ||
+                        null
                     : null;
                 const resolvedEstado = targetEstado === 'INICIO'
                     ? (patch.estado !== undefined
@@ -4330,8 +4649,17 @@ class HotRamBaseService {
                 if (targetEstado === 'INICIO' && !resolvedBoxId) {
                     throw new ConflictError('Debe asignarse un Box antes de retomar en TRABAJANDO.');
                 }
-                if (resolvedBoxId && resolvedEstado) {
-                    this.assertBoxAllowsEstado(index, resolvedBoxId, resolvedEstado);
+                if (resolvedBoxId) {
+                    const boxMeta = index.boxesMap.get(resolvedBoxId);
+                    if (!boxMeta) {
+                        throw new NotFoundError(`El box (${resolvedBoxId}) no existe en base.boxes.`);
+                    }
+                    if (boxMeta.zone_id !== targetZoneId) {
+                        throw new ForbiddenError('Permiso denegado: el box seleccionado no pertenece a tu zona.');
+                    }
+                    if (resolvedEstado) {
+                        this.assertBoxAllowsEstado(index, resolvedBoxId, resolvedEstado);
+                    }
                 }
                 if (currentCirc?.egresoAt) {
                     await this.assertSinCircuitoAbiertoColision(tx, {
@@ -4350,124 +4678,67 @@ class HotRamBaseService {
                     })
                         .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, current.circuito_id));
                 }
-                // Caso 1: Si el actor es encargado_zona y posee un PREASIGNADO faltante en esa zona, activar su propia fila sin revertir el TERMINADO anterior
-                const ownPendingHoldRes = current.salida_at && actorMetaForTaller?.rol === 'encargado_zona'
-                    ? await tx.execute((0, drizzle_orm_1.sql) `SELECT id, box_id, estado, usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at, pendiente_at
-                        FROM base.procesos
-                        WHERE circuito_id = ${current.circuito_id}::uuid
-                          AND alcance = ${currentAlcance}::text
-                          AND zone_id = ${current.zone_id}::uuid
-                          AND encargado_id = ${actorMetaForTaller.id}::uuid
-                          AND llegada_zona_at IS NULL
-                          AND ingreso_box_at IS NULL
-                          AND salida_at IS NULL
-                          AND anulado_at IS NULL
-                        ORDER BY orden ASC NULLS LAST, pendiente_at ASC
-                        LIMIT 1
-                        FOR UPDATE`)
-                    : { rows: [] };
-                if (ownPendingHoldRes.rows.length > 0) {
-                    const ownHold = ownPendingHoldRes.rows[0];
+                const boxOps = targetEstado === 'INICIO' && resolvedBoxId
+                    ? (actorMetaForTaller?.rol === 'operario'
+                        ? Array.from(new Set([...(index.operariosByBoxMap.get(resolvedBoxId) || []).map((o) => o.id), actorMetaForTaller.id]))
+                        : (index.operariosByBoxMap.get(resolvedBoxId) || []).map((o) => o.id))
+                    : [];
+                if (current.salida_at) {
+                    // Toma desde 4·TERMINADO (misma zona u otra zona del pool global): jamás revertir salida_at previo; insertar nueva fila en base.ubicacion
+                    await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos WHERE id = ${current.circuito_id}::uuid FOR UPDATE`);
                     await this.assertSinProcesoActivoColision(tx, {
-                        excludeProcesoId: ownHold.id,
+                        excludeProcesoId: '00000000-0000-0000-0000-000000000000',
                         circuitoId: current.circuito_id,
                         alcance: currentAlcance,
                     });
-                    const boxOps = targetEstado === 'INICIO' && resolvedBoxId
-                        ? (index.operariosByBoxMap.get(resolvedBoxId) || []).map((o) => o.id)
-                        : [];
-                    const [activatedRow] = await tx
-                        .update(schema_js_1.procesos)
-                        .set({
+                    const nowTs = new Date();
+                    const [spawnedRow] = await tx
+                        .insert(schema_js_1.ubicacion)
+                        .values({
+                        circuitoId: current.circuito_id,
+                        alcance: currentAlcance,
+                        zoneId: targetZoneId,
                         boxId: targetEstado === 'INICIO' ? resolvedBoxId : null,
                         estado: resolvedEstado,
-                        usuariosIds: targetEstado === 'INICIO' ? boxOps : [],
-                        llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`,
-                        ingresoBoxAt: targetEstado === 'INICIO'
-                            ? (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.procesos.pendienteAt})`
-                            : null,
-                        encargadoConfirmadoAt: this.toDateOrNull(ownHold.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`,
-                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                        llegadaZonaAt: nowTs,
+                        ingresoBoxAt: targetEstado === 'INICIO' ? nowTs : null,
+                        salidaAt: null,
+                        vistaPendienteTaller: targetEstado === 'PENDIENTE',
+                        usuariosIds: targetEstado === 'INICIO' ? (updates.usuariosIds ?? boxOps) : [],
+                        updatedAt: nowTs,
                     })
-                        .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, ownHold.id))
                         .returning();
-                    skipStandardUpdateRow = activatedRow;
+                    const existingOpenIv = await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.circuitos_intervenciones
+                        WHERE circuito_id = ${current.circuito_id}::uuid
+                          AND alcance = ${currentAlcance}::text
+                          AND zone_id = ${targetZoneId}::uuid
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL
+                        LIMIT 1`);
+                    if (existingOpenIv.rows.length === 0) {
+                        const encIds = actorMetaForTaller?.rol === 'encargado_zona'
+                            ? [actorMetaForTaller.id]
+                            : await this.resolveIntervencionesEncargados(undefined, undefined, targetZoneId, index, tx);
+                        await this.upsertCircuitosIntervenciones(tx, {
+                            circuitoId: current.circuito_id,
+                            alcance: currentAlcance,
+                            zoneId: targetZoneId,
+                            encargadosIds: encIds,
+                        });
+                    }
+                    skipStandardUpdateRow = spawnedRow;
                 }
                 else {
-                    const isDifferentEncargado = Boolean(actorMetaForTaller?.rol === 'encargado_zona' &&
-                        current.encargado_id !== actorMetaForTaller.id);
-                    const isDifferentBox = Boolean(targetEstado === 'INICIO' &&
-                        resolvedBoxId &&
-                        current.box_id &&
-                        resolvedBoxId !== current.box_id);
-                    const shouldSpawnNewRow = Boolean(current.salida_at &&
-                        (current.salio_con_pendientes || isDifferentEncargado || isDifferentBox));
-                    if (shouldSpawnNewRow) {
-                        await this.assertSinProcesoActivoColision(tx, {
-                            excludeProcesoId: '00000000-0000-0000-0000-000000000000',
-                            circuitoId: current.circuito_id,
-                            alcance: currentAlcance,
-                        });
-                        const nowTs = new Date();
-                        const newEncargadoId = actorMetaForTaller?.rol === 'encargado_zona'
-                            ? actorMetaForTaller.id
-                            : (updates.encargadoId !== undefined ? updates.encargadoId : current.encargado_id);
-                        const boxOps = targetEstado === 'INICIO' && resolvedBoxId
-                            ? (actorMetaForTaller?.rol === 'operario'
-                                ? [actorMetaForTaller.id]
-                                : (index.operariosByBoxMap.get(resolvedBoxId) || []).map((o) => o.id))
-                            : [];
-                        const [spawnedRow] = await tx
-                            .insert(schema_js_1.procesos)
-                            .values({
-                            circuitoId: current.circuito_id,
-                            alcance: currentAlcance,
-                            zoneId: current.zone_id,
-                            boxId: targetEstado === 'INICIO' ? resolvedBoxId : null,
-                            estado: resolvedEstado,
-                            pendienteAt: nowTs,
-                            llegadaZonaAt: nowTs,
-                            ingresoBoxAt: targetEstado === 'INICIO' ? nowTs : null,
-                            salidaAt: null,
-                            salioConPendientes: false,
-                            usuariosIds: targetEstado === 'INICIO' ? (updates.usuariosIds ?? boxOps) : [],
-                            encargadoId: newEncargadoId || null,
-                            encargadoAt: newEncargadoId ? nowTs : null,
-                            encargadoConfirmadoAt: newEncargadoId ? nowTs : null,
-                            updatedAt: nowTs,
-                        })
-                            .returning();
-                        skipStandardUpdateRow = spawnedRow;
+                    updates.vistaPendienteTaller = targetEstado === 'PENDIENTE';
+                    if (targetEstado === 'LLEGADA' || targetEstado === 'PENDIENTE') {
+                        updates.ingresoBoxAt = null;
+                        updates.estado = null;
                     }
                     else {
-                        if (patch.origen === 'taller') {
-                            this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMetaForTaller, patch.origen, index);
+                        if (!current.ingreso_box_at) {
+                            updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.ubicacion.llegadaZonaAt})`;
                         }
-                        if (current.salida_at || currentCirc?.egresoAt) {
-                            await this.assertSinProcesoActivoColision(tx, {
-                                excludeProcesoId: procesoId,
-                                circuitoId: current.circuito_id,
-                                alcance: currentAlcance,
-                            });
-                        }
-                        updates.salidaAt = null;
-                        updates.salioConPendientes = false;
-                        updates.entregadoAt = null;
-                        updates.entregadoPorId = null;
-                        updates.entregadoDestinoZoneId = null;
-                        if (!current.llegada_zona_at) {
-                            updates.llegadaZonaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`;
-                        }
-                        if (targetEstado === 'LLEGADA') {
-                            updates.ingresoBoxAt = null;
-                            updates.estado = null;
-                        }
-                        else {
-                            if (!current.ingreso_box_at) {
-                                updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
-                            }
-                            updates.estado = resolvedEstado;
-                        }
+                        updates.estado = resolvedEstado;
                     }
                 }
             }
@@ -4478,12 +4749,10 @@ class HotRamBaseService {
                 if (!current.box_id && !patch.boxId && !updates.boxId) {
                     throw new ConflictError('Debe asignarse un Box antes de confirmar ingreso_box_at (TRABAJANDO).');
                 }
-                if (!current.llegada_zona_at) {
-                    updates.llegadaZonaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`;
-                }
                 if (!current.ingreso_box_at) {
-                    updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
+                    updates.ingresoBoxAt = (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.ubicacion.llegadaZonaAt})`;
                 }
+                updates.vistaPendienteTaller = false;
                 updates.estado =
                     patch.estado !== undefined
                         ? patch.estado
@@ -4493,96 +4762,62 @@ class HotRamBaseService {
                 updates.ingresoBoxAt = null;
                 updates.salidaAt = null;
                 updates.estado = null;
-                if (!current.llegada_zona_at) {
-                    updates.llegadaZonaAt = current.pendiente_at;
-                }
+                updates.vistaPendienteTaller = false;
             }
             else if (patch.action === 'FINALIZAR') {
-                const visitRowsRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, zone_id, orden, pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, salio_con_pendientes, encargado_id, encargado_at
-                FROM base.procesos
-                WHERE circuito_id = ${current.circuito_id}::uuid
-                  AND alcance = ${currentAlcance}::text
-                  AND anulado_at IS NULL
-                FOR UPDATE`);
-                const visits = this.groupZoneVisits(visitRowsRes.rows);
-                const currentVisit = visits.find((grp) => grp.some((vr) => vr.id === current.id)) || [];
-                const pendingSiblings = currentVisit.filter((vr) => vr.id !== current.id && !vr.salida_at);
-                const isPartialMultitaskExit = pendingSiblings.length > 0;
                 if (patch.origen === 'taller') {
-                    if (isPartialMultitaskExit) {
-                        if (!actorMetaForTaller ||
-                            actorMetaForTaller.rol !== 'encargado_zona' ||
-                            !actorMetaForTaller.zone_id ||
-                            actorMetaForTaller.zone_id !== current.zone_id) {
-                            throw new ForbiddenError('Permiso denegado: solo un Encargado de Zona de esta zona puede registrar salida con tareas pendientes.');
-                        }
-                    }
-                    else {
-                        this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMetaForTaller, patch.origen, index);
+                    if (!actorMetaForTaller || !actorMetaForTaller.zone_id || actorMetaForTaller.zone_id !== current.zone_id) {
+                        throw new ForbiddenError('Permiso denegado: solo usuarios autorizados de esta zona pueden pasar la unidad a Terminado.');
                     }
                 }
                 if (!current.salida_at) {
-                    updates.salidaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`;
+                    updates.salidaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`;
                 }
-                if (isPartialMultitaskExit) {
-                    // Salida con tareas pendientes: no anular, ni dejar tz terminado asignado al UUID del titular
-                    updates.salioConPendientes = true;
-                    updates.encargadoId = null;
-                    updates.encargadoAt = null;
-                    updates.encargadoConfirmadoAt = null;
-                    if (current.encargado_id) {
-                        const existingHoldForTitular = await tx.execute((0, drizzle_orm_1.sql) `SELECT id FROM base.procesos
-                            WHERE circuito_id = ${current.circuito_id}::uuid
-                              AND alcance = ${currentAlcance}::text
-                              AND zone_id = ${current.zone_id}::uuid
-                              AND encargado_id = ${current.encargado_id}::uuid
-                              AND llegada_zona_at IS NULL
-                              AND ingreso_box_at IS NULL
-                              AND salida_at IS NULL
-                              AND anulado_at IS NULL
-                            LIMIT 1`);
-                        if (existingHoldForTitular.rows.length === 0) {
-                            const siblingOrdens = pendingSiblings
-                                .map((s) => s.orden)
-                                .filter((o) => typeof o === 'number' && Number.isFinite(o));
-                            const minOrden = siblingOrdens.length > 0
-                                ? Math.min(...siblingOrdens)
-                                : (current.orden ?? null);
-                            const siblingTimes = pendingSiblings
-                                .map((s) => new Date(s.pendiente_at).getTime())
-                                .filter((t) => Number.isFinite(t));
-                            const minPendienteAt = siblingTimes.length > 0
-                                ? new Date(Math.min(...siblingTimes))
-                                : new Date();
-                            createdOrReusedHoldForFinalizar = {
-                                circuitoId: current.circuito_id,
-                                alcance: currentAlcance,
-                                zoneId: current.zone_id,
-                                orden: minOrden,
-                                pendienteAt: minPendienteAt,
-                                encargadoId: current.encargado_id,
-                                encargadoAt: this.toDateOrNull(current.encargado_at) ?? new Date(),
-                            };
-                        }
-                    }
-                }
-                else {
-                    updates.salioConPendientes = false;
-                    if (current.encargado_id && !current.encargado_confirmado_at) {
-                        updates.encargadoConfirmadoAt = (0, drizzle_orm_1.sql) `now()`;
-                    }
+                updates.vistaPendienteTaller = false;
+                // Cerrar intervenciones genéricas sin encargado asignado (zonas de 0 encargados)
+                await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                    SET termino_at = now(), updated_at = now()
+                    WHERE circuito_id = ${current.circuito_id}::uuid
+                      AND alcance = ${currentAlcance}::text
+                      AND zone_id = ${current.zone_id}::uuid
+                      AND encargado_id IS NULL
+                      AND termino_at IS NULL
+                      AND anulado_at IS NULL`);
+                // Si quedan intervenciones pendientes (termino_at IS NULL) en esta zona:
+                // actualizar su orden al final en base.circuitos_intervenciones (0 filas fantasma en base.ubicacion).
+                const openIntervRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
+                FROM base.circuitos_intervenciones
+                WHERE circuito_id = ${current.circuito_id}::uuid
+                  AND alcance = ${currentAlcance}::text
+                  AND zone_id = ${current.zone_id}::uuid
+                  AND termino_at IS NULL
+                  AND anulado_at IS NULL`);
+                if (Number(openIntervRes.rows[0]?.cnt || 0) > 0) {
+                    const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
+                        FROM base.circuitos_intervenciones
+                        WHERE circuito_id = ${current.circuito_id}::uuid
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL`);
+                    const nextOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
+                    await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                        SET orden = ${nextOrden}::smallint,
+                            updated_at = now()
+                        WHERE circuito_id = ${current.circuito_id}::uuid
+                          AND alcance = ${currentAlcance}::text
+                          AND zone_id = ${current.zone_id}::uuid
+                          AND termino_at IS NULL
+                          AND anulado_at IS NULL`);
                 }
                 const [holdRows, noteRows] = await Promise.all([
                     tx
                         .select({
-                        id: schema_js_1.procesos.id,
-                        zoneId: schema_js_1.procesos.zoneId,
-                        boxId: schema_js_1.procesos.boxId,
-                        usuariosIds: schema_js_1.procesos.usuariosIds,
+                        id: schema_js_1.circuitosIntervenciones.id,
+                        zoneId: schema_js_1.circuitosIntervenciones.zoneId,
+                        orden: schema_js_1.circuitosIntervenciones.orden,
                     })
-                        .from(schema_js_1.procesos)
-                        .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, currentAlcance), (0, drizzle_orm_1.ne)(schema_js_1.procesos.zoneId, current.zone_id), (0, drizzle_orm_1.ne)(schema_js_1.procesos.id, current.id), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                        .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.procesos.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt))
+                        .from(schema_js_1.circuitosIntervenciones)
+                        .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, current.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.alcance, currentAlcance), (0, drizzle_orm_1.ne)(schema_js_1.circuitosIntervenciones.zoneId, current.zone_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)))
+                        .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.asignadoAt))
                         .limit(1),
                     tx
                         .select({ texto: schema_js_1.procesosNotas.texto })
@@ -4596,15 +4831,14 @@ class HotRamBaseService {
                 }
                 if (holdRows.length > 0) {
                     const hr = holdRows[0];
-                    const bInfo = hr.boxId ? index.boxesMap.get(hr.boxId) : null;
                     pendingHold = {
                         id: hr.id,
                         zone_id: hr.zoneId,
-                        zone_name: bInfo?.zone_name || index.zonesMap.get(hr.zoneId) || '',
-                        box_id: hr.boxId,
-                        box_name: bInfo?.box_name || '',
-                        orden: 1,
-                        usuarios_ids: Array.isArray(hr.usuariosIds) ? hr.usuariosIds : [],
+                        zone_name: index.zonesMap.get(hr.zoneId) || '',
+                        box_id: null,
+                        box_name: '',
+                        orden: hr.orden ?? 1,
+                        usuarios_ids: [],
                     };
                 }
             }
@@ -4619,29 +4853,10 @@ class HotRamBaseService {
                 this.assertBoxAllowsEstado(index, effectiveBoxId, effectiveEstado);
             }
             const row = skipStandardUpdateRow || (await tx
-                .update(schema_js_1.procesos)
+                .update(schema_js_1.ubicacion)
                 .set(updates)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, procesoId))
+                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, procesoId))
                 .returning())[0];
-            if (createdOrReusedHoldForFinalizar) {
-                await tx.insert(schema_js_1.procesos).values({
-                    circuitoId: createdOrReusedHoldForFinalizar.circuitoId,
-                    alcance: createdOrReusedHoldForFinalizar.alcance,
-                    zoneId: createdOrReusedHoldForFinalizar.zoneId,
-                    orden: createdOrReusedHoldForFinalizar.orden,
-                    boxId: null,
-                    estado: null,
-                    pendienteAt: createdOrReusedHoldForFinalizar.pendienteAt,
-                    llegadaZonaAt: null,
-                    ingresoBoxAt: null,
-                    salidaAt: null,
-                    salioConPendientes: false,
-                    usuariosIds: [],
-                    encargadoId: createdOrReusedHoldForFinalizar.encargadoId,
-                    encargadoAt: createdOrReusedHoldForFinalizar.encargadoAt,
-                    encargadoConfirmadoAt: null,
-                });
-            }
             const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
             const boxInfo = row.boxId ? index.boxesMap.get(row.boxId) : null;
             return {
@@ -4652,13 +4867,12 @@ class HotRamBaseService {
                 semi_id: currentCirc?.semiId ?? null,
                 box_name: boxInfo?.box_name || '',
                 estado: this.normalizeBoxEstado(row.estado),
-                encargado_id: row.encargadoId || null,
-                encargado_nombre: row.encargadoId ? index.usersMap.get(row.encargadoId) || null : null,
-                encargado_at: row.encargadoAt ? row.encargadoAt.toISOString() : null,
-                llegada_at: (row.llegadaZonaAt || row.pendienteAt).toISOString(),
+                encargado_id: null,
+                encargado_nombre: null,
+                encargado_at: null,
+                llegada_at: row.llegadaZonaAt.toISOString(),
                 inicio_at: row.ingresoBoxAt ? row.ingresoBoxAt.toISOString() : null,
                 salida_at: row.salidaAt ? row.salidaAt.toISOString() : null,
-                salio_con_pendientes: Boolean(row.salioConPendientes),
                 ultima_tarea: lastNoteText,
                 pending_hold: pendingHold,
             };
@@ -4677,26 +4891,25 @@ class HotRamBaseService {
             throw new ConflictError('El texto de la nota no puede estar vacío.');
         const { index } = await this.ensureRuntimeIndex();
         const res = await this.runWriteTx(async (tx) => {
-            const procRows = await tx
-                .select({ id: schema_js_1.procesos.id, circuitoId: schema_js_1.procesos.circuitoId, boxId: schema_js_1.procesos.boxId, alcance: schema_js_1.procesos.alcance })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, procesoOrCircuitoId))
+            const ubiRows = await tx
+                .select({ id: schema_js_1.ubicacion.id, circuitoId: schema_js_1.ubicacion.circuitoId, boxId: schema_js_1.ubicacion.boxId, alcance: schema_js_1.ubicacion.alcance })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, procesoOrCircuitoId))
                 .limit(1);
-            let circuitoId = procRows.length > 0 ? procRows[0].circuitoId : null;
-            let boxId = procRows.length > 0 ? procRows[0].boxId : null;
-            let linkedProcesoId = procRows.length > 0 ? procRows[0].id : null;
-            let resolvedAlcance = procRows.length > 0 ? normalizeProcesoAlcance(procRows[0].alcance) : null;
+            let circuitoId = ubiRows.length > 0 ? ubiRows[0].circuitoId : null;
+            let boxId = ubiRows.length > 0 ? ubiRows[0].boxId : null;
+            let linkedProcesoId = ubiRows.length > 0 ? ubiRows[0].id : null;
+            let resolvedAlcance = ubiRows.length > 0 ? normalizeProcesoAlcance(ubiRows[0].alcance) : null;
             if (!circuitoId) {
-                const coldRows = await tx
-                    .select({ circuitoId: schema_js_1.procesosCold.circuitoId, boxId: schema_js_1.procesosCold.boxId, alcance: schema_js_1.procesosCold.alcance })
-                    .from(schema_js_1.procesosCold)
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesosCold.id, procesoOrCircuitoId))
+                const ivRows = await tx
+                    .select({ circuitoId: schema_js_1.circuitosIntervenciones.circuitoId, alcance: schema_js_1.circuitosIntervenciones.alcance })
+                    .from(schema_js_1.circuitosIntervenciones)
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.id, procesoOrCircuitoId))
                     .limit(1);
-                if (coldRows.length > 0) {
-                    circuitoId = coldRows[0].circuitoId;
-                    boxId = coldRows[0].boxId;
+                if (ivRows.length > 0) {
+                    circuitoId = ivRows[0].circuitoId;
                     linkedProcesoId = null;
-                    resolvedAlcance = normalizeProcesoAlcance(coldRows[0].alcance);
+                    resolvedAlcance = normalizeProcesoAlcance(ivRows[0].alcance);
                 }
             }
             if (!circuitoId) {
@@ -4878,45 +5091,8 @@ class HotRamBaseService {
         return meta.id;
     }
     /**
-     * Resuelve el encargado efectivo para una nueva preasignación:
-     * - Si viene explícito (ej. TALLER), lo valida.
-     * - Si no viene y la zona tiene exactamente 1 encargado_zona, autocompleta ese encargado.
-     */
-    async resolveEffectiveEncargadoIdForHold(encargadoId, zoneId, index, tx = null) {
-        if (encargadoId !== undefined && encargadoId !== null) {
-            return this.resolveValidEncargadoId(encargadoId, zoneId, index, tx);
-        }
-        const zoneEncargados = new Set();
-        for (const meta of index.tallerUsersMetaMap.values()) {
-            if (meta.rol === 'encargado_zona' && meta.zone_id === zoneId) {
-                zoneEncargados.add(meta.id);
-            }
-        }
-        if (zoneEncargados.size === 1) {
-            return Array.from(zoneEncargados)[0];
-        }
-        return encargadoId;
-    }
-    /**
-     * Opción A: valida que los movimientos en /taller sobre una parada con encargado preasignado
-     * sean confirmados por ese encargado (en TALLER bloquea también a operarios; en zonas únicas
-     * permite al operario operar su propio box).
-     */
-    assertEncargadoPreasignado(preassignedEncargadoId, zoneId, actorMeta, origen, index) {
-        if (origen !== 'taller' || !preassignedEncargadoId)
-            return;
-        const zoneName = (index.zonesMap.get(zoneId) || '').trim().toUpperCase();
-        const isTallerZone = zoneName === 'TALLER';
-        const encName = index.usersMap.get(preassignedEncargadoId) || 'el encargado asignado';
-        if (actorMeta?.rol === 'encargado_zona' && actorMeta.id !== preassignedEncargadoId) {
-            throw new ForbiddenError(`Esta parada está preasignada a ${encName}; solo ese encargado puede confirmar este movimiento.`);
-        }
-        if (isTallerZone && actorMeta?.rol !== 'encargado_zona') {
-            throw new ForbiddenError(`En Taller, esta parada está preasignada a ${encName}; requiere confirmación de ese encargado.`);
-        }
-    }
-    /**
-     * Gestión de PREASIGNADO (en base.procesos vinculado por FK a base.circuitos).
+     * Gestión estandarizada de PREASIGNADO 100% sobre base.circuitos_intervenciones (0 filas en base.ubicacion).
+     * 0 reglas exclusivas por nombre de zona; admite encargado_id NULL para zonas sin encargado_zona.
      */
     async crearHold(input) {
         const { index } = await this.ensureRuntimeIndex();
@@ -4935,79 +5111,37 @@ class HotRamBaseService {
                 semiId,
             });
             const holdAlcance = resolveEffectiveAlcance(circ, input.alcance, { tractorId, semiId });
-            const resolvedEncargadoId = await this.resolveEffectiveEncargadoIdForHold(input.encargadoId, targetZoneId, index, tx);
-            const isTallerZone = (index.zonesMap.get(targetZoneId) || '').trim().toUpperCase() === 'TALLER';
-            // Anti-duplicación en TALLER: impide duplicar un proceso activo con el mismo encargado;
-            // en el resto de zonas permite generar una nueva instancia PREASIGNADO desde TRABAJANDO.
-            if (isTallerZone && resolvedEncargadoId) {
-                const activeSameZone = await tx
-                    .select({ id: schema_js_1.procesos.id })
-                    .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, holdAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), (0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt)), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                    .limit(1);
-                if (activeSameZone.length > 0) {
-                    throw new ConflictError('La unidad ya se encuentra activa con este encargado en Taller.');
-                }
-            }
-            // Multi-PREASIGNADO: permite múltiples cards PREASIGNADO por alcance, zona (y encargado en TALLER)
-            const existingPendingSameZone = await tx
-                .select({ id: schema_js_1.procesos.id })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circ.id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, holdAlcance), (0, drizzle_orm_1.eq)(schema_js_1.procesos.zoneId, targetZoneId), ...(resolvedEncargadoId
-                ? [(0, drizzle_orm_1.eq)(schema_js_1.procesos.encargadoId, resolvedEncargadoId)]
-                : [(0, drizzle_orm_1.isNull)(schema_js_1.procesos.encargadoId)]), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.ingresoBoxAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                .limit(1);
-            let holdRow;
-            if (existingPendingSameZone.length > 0) {
-                const [updated] = await tx
-                    .update(schema_js_1.procesos)
-                    .set({
-                    zoneId: targetZoneId,
-                    boxId: input.boxId ?? null,
-                    ...(input.usuariosIds ? { usuariosIds: input.usuariosIds } : {}),
-                    ...(resolvedEncargadoId !== undefined
-                        ? {
-                            encargadoId: resolvedEncargadoId,
-                            encargadoAt: resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null,
-                        }
-                        : {}),
-                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, existingPendingSameZone[0].id))
-                    .returning();
-                holdRow = updated;
-            }
-            else {
-                const [created] = await tx
-                    .insert(schema_js_1.procesos)
-                    .values({
-                    circuitoId: circ.id,
-                    alcance: holdAlcance,
-                    zoneId: targetZoneId,
-                    boxId: input.boxId || null,
-                    pendienteAt: (0, drizzle_orm_1.sql) `now()`,
-                    usuariosIds: input.usuariosIds || [],
-                    ...(resolvedEncargadoId
-                        ? {
-                            encargadoId: resolvedEncargadoId,
-                            encargadoAt: (0, drizzle_orm_1.sql) `now()`,
-                        }
-                        : {}),
-                })
-                    .returning();
-                holdRow = created;
+            const encargadosIds = await this.resolveIntervencionesEncargados(input.encargadosIds, input.encargadoId, targetZoneId, index, tx);
+            const primaryIv = await this.upsertCircuitosIntervenciones(tx, {
+                circuitoId: circ.id,
+                alcance: holdAlcance,
+                zoneId: targetZoneId,
+                encargadosIds,
+                orden: input.orden,
+            });
+            if (!primaryIv) {
+                throw new ConflictError('No se pudo registrar la preasignación en base.circuitos_intervenciones.');
             }
             if (input.notaPlanificacion && input.notaPlanificacion.trim()) {
                 await tx.insert(schema_js_1.procesosNotas).values({
                     circuitoId: circ.id,
-                    procesoId: holdRow.id,
+                    procesoId: null,
                     alcance: holdAlcance,
                     usuarioId: null,
                     location: 'Coordinación',
                     texto: input.notaPlanificacion.trim(),
                 });
             }
-            return holdRow;
+            return {
+                id: primaryIv.id,
+                hold_id: primaryIv.id,
+                circuitoId: circ.id,
+                alcance: holdAlcance,
+                zoneId: targetZoneId,
+                orden: primaryIv.orden,
+                encargadoId: null,
+                asignadoAt: primaryIv.asignadoAt,
+            };
         });
         this.invalidate();
         await this.hydrateBoard();
@@ -5016,101 +5150,121 @@ class HotRamBaseService {
     async actualizarHold(holdId, patch) {
         const { index } = await this.ensureRuntimeIndex();
         const updated = await this.runWriteTx(async (tx) => {
-            const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, zone_id, box_id, usuarios_ids, encargado_id, anulado_at
-            FROM base.procesos
-            WHERE id = ${holdId}::uuid
-            FOR UPDATE`);
+            const lockedRes = await tx.execute((0, drizzle_orm_1.sql) `
+              SELECT id, circuito_id, alcance, zone_id, encargado_id, orden, termino_at, anulado_at, asignado_at
+              FROM base.circuitos_intervenciones
+              WHERE id = ${holdId}::uuid
+              FOR UPDATE
+            `);
             if (lockedRes.rows.length === 0) {
-                throw new NotFoundError(`Preasignación ${holdId} no encontrada en base.procesos.`);
+                throw new NotFoundError(`Preasignación ${holdId} no encontrada en base.circuitos_intervenciones.`);
             }
             const current = lockedRes.rows[0];
             if (current.anulado_at) {
                 throw new ConflictError('No se puede editar una preasignación deshecha.');
             }
-            const updates = {
-                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-            };
+            const currentAlcance = normalizeProcesoAlcance(current.alcance);
             const actorMetaForTaller = patch.origen === 'taller'
                 ? await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx)
                 : null;
             if (patch.origen === 'taller') {
-                const actorMeta = actorMetaForTaller;
-                const deferPreassignedCheck = patch.action === 'FINALIZAR' || (patch.action === 'REABRIR' && Boolean(current.salida_at));
-                if (!deferPreassignedCheck) {
-                    this.assertEncargadoPreasignado(current.encargado_id, current.zone_id, actorMeta, patch.origen, index);
-                }
                 if (patch.zoneId !== undefined && patch.zoneId !== current.zone_id) {
                     throw new ForbiddenError('Permiso denegado: usuarios de taller no pueden reasignar zone_id entre zonas.');
                 }
-                const isEditingBox = patch.boxId !== undefined && patch.boxId !== current.box_id;
-                const isEditingUsuarios = patch.usuariosIds !== undefined;
-                if (isEditingBox || isEditingUsuarios) {
-                    if (!actorMeta || actorMeta.rol !== 'encargado_zona') {
-                        throw new ForbiddenError('Permiso denegado: solo el rol encargado_zona puede editar usuarios_ids o box_id en preasignaciones.');
+                if (patch.boxId !== undefined || patch.usuariosIds !== undefined) {
+                    if (!actorMetaForTaller || actorMetaForTaller.rol !== 'encargado_zona') {
+                        throw new ForbiddenError('Permiso denegado: solo el rol encargado_zona puede editar preasignaciones.');
                     }
-                    if (!actorMeta.zone_id || actorMeta.zone_id !== current.zone_id) {
+                    if (!actorMetaForTaller.zone_id || actorMetaForTaller.zone_id !== current.zone_id) {
                         throw new ForbiddenError('Permiso denegado: el encargado_zona solo puede editar preasignaciones dentro de su zona asignada.');
                     }
-                    if (patch.boxId) {
-                        const targetBoxInfo = index.boxesMap.get(patch.boxId);
-                        if (!targetBoxInfo || targetBoxInfo.zone_id !== actorMeta.zone_id) {
-                            throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona del encargado.');
-                        }
-                    }
-                    updates.encargadoId = actorMeta.id;
-                    updates.encargadoAt = (0, drizzle_orm_1.sql) `now()`;
                 }
             }
-            if (patch.zoneId !== undefined)
-                updates.zoneId = patch.zoneId;
-            if (patch.boxId !== undefined) {
-                updates.boxId = patch.boxId;
-                if (patch.boxId) {
-                    const bInfo = index.boxesMap.get(patch.boxId);
-                    if (bInfo)
-                        updates.zoneId = bInfo.zone_id;
-                }
+            let targetZoneId = patch.zoneId || current.zone_id;
+            if (patch.boxId) {
+                const bInfo = index.boxesMap.get(patch.boxId);
+                if (bInfo)
+                    targetZoneId = bInfo.zone_id;
             }
-            if (patch.usuariosIds !== undefined) {
-                const effectiveZoneId = updates.zoneId || current.zone_id;
-                updates.usuariosIds = await this.sanitizeAndValidateUsuariosIds(patch.usuariosIds, effectiveZoneId, patch.origen === 'taller', index, tx);
+            let resultIv = {
+                id: String(current.id),
+                circuitoId: String(current.circuito_id),
+                alcance: currentAlcance,
+                zoneId: targetZoneId,
+                encargadoId: current.encargado_id ? String(current.encargado_id) : null,
+                orden: current.orden !== null && current.orden !== undefined ? Number(current.orden) : 1,
+                asignadoAt: this.toDateOrNull(current.asignado_at) || new Date(),
+            };
+            const hasEncargadosPatch = patch.origen !== 'taller' && (patch.encargadosIds !== undefined || patch.encargadoId !== undefined);
+            if (targetZoneId !== current.zone_id) {
+                await tx.execute((0, drizzle_orm_1.sql) `
+                  UPDATE base.circuitos_intervenciones
+                  SET anulado_at = now(), updated_at = now()
+                  WHERE circuito_id = ${current.circuito_id}::uuid
+                    AND alcance = ${currentAlcance}::text
+                    AND zone_id = ${current.zone_id}::uuid
+                    AND termino_at IS NULL
+                    AND anulado_at IS NULL
+                `);
+                const nextEncargados = await this.resolveIntervencionesEncargados(patch.encargadosIds, patch.encargadoId, targetZoneId, index, tx);
+                const moved = await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: targetZoneId,
+                    encargadosIds: nextEncargados,
+                    orden: patch.orden ?? resultIv.orden,
+                });
+                if (moved)
+                    resultIv = moved;
             }
-            if (patch.encargadoId !== undefined && patch.origen !== 'taller') {
-                const effectiveZoneId = updates.zoneId || current.zone_id;
-                const resolvedEncargadoId = await this.resolveValidEncargadoId(patch.encargadoId, effectiveZoneId, index, tx);
-                if (resolvedEncargadoId !== undefined) {
-                    updates.encargadoId = resolvedEncargadoId;
-                    updates.encargadoAt = resolvedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null;
-                }
+            else if (hasEncargadosPatch) {
+                const nextEncargados = await this.resolveIntervencionesEncargados(patch.encargadosIds, patch.encargadoId, targetZoneId, index, tx);
+                const upserted = await this.upsertCircuitosIntervenciones(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: targetZoneId,
+                    encargadosIds: nextEncargados,
+                    orden: patch.orden ?? resultIv.orden,
+                });
+                if (upserted)
+                    resultIv = upserted;
             }
-            const [row] = await tx
-                .update(schema_js_1.procesos)
-                .set(updates)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, holdId))
-                .returning();
-            if (!row) {
-                throw new NotFoundError(`Preasignación ${holdId} no encontrada en base.procesos.`);
+            else if (typeof patch.orden === 'number' && Number.isFinite(patch.orden) && patch.orden >= 1) {
+                const nextOrden = Math.trunc(patch.orden);
+                await tx.execute((0, drizzle_orm_1.sql) `
+                  UPDATE base.circuitos_intervenciones
+                  SET orden = ${nextOrden}::smallint, updated_at = now()
+                  WHERE circuito_id = ${current.circuito_id}::uuid
+                    AND alcance = ${currentAlcance}::text
+                    AND zone_id = ${targetZoneId}::uuid
+                    AND termino_at IS NULL
+                    AND anulado_at IS NULL
+                `);
+                resultIv.orden = nextOrden;
             }
             if (patch.notaPlanificacion && patch.notaPlanificacion.trim()) {
                 const isTallerOrigen = patch.origen === 'taller' && Boolean(patch.actorUsuarioId);
                 let notaUsuarioId = null;
                 let notaLocation = 'Coordinación';
                 if (isTallerOrigen) {
-                    const actorMeta = await this.resolveTallerActorMeta(patch.actorUsuarioId, index);
+                    const actorMeta = actorMetaForTaller || (await this.resolveTallerActorMeta(patch.actorUsuarioId, index, tx));
                     notaUsuarioId = actorMeta?.id || patch.actorUsuarioId || null;
-                    const boxName = (row.boxId ? index.boxesMap.get(row.boxId)?.box_name : null) ||
-                        (actorMeta?.box_id ? index.boxesMap.get(actorMeta.box_id)?.box_name : null);
-                    notaLocation = boxName || index.zonesMap.get(row.zoneId) || 'Box';
+                    const boxName = actorMeta?.box_id ? index.boxesMap.get(actorMeta.box_id)?.box_name : null;
+                    notaLocation = boxName || index.zonesMap.get(targetZoneId) || 'Box';
                 }
                 await tx.insert(schema_js_1.procesosNotas).values({
-                    circuitoId: row.circuitoId,
-                    procesoId: row.id,
+                    circuitoId: current.circuito_id,
+                    procesoId: null,
+                    alcance: currentAlcance,
                     usuarioId: notaUsuarioId,
                     location: notaLocation,
                     texto: patch.notaPlanificacion.trim(),
                 });
             }
-            return row;
+            return {
+                ...resultIv,
+                hold_id: resultIv.id,
+            };
         });
         this.invalidate();
         await this.hydrateBoard();
@@ -5118,165 +5272,116 @@ class HotRamBaseService {
     }
     async eliminarHold(holdId) {
         await this.runWriteTx(async (tx) => {
-            const [deleted] = await tx
-                .delete(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, holdId))
-                .returning();
-            // Si el circuito quedó sin pasos abiertos (vacío o solo con pasos ya finalizados), cerrar el circuito en base.circuitos
-            if (deleted) {
-                const remainingOpen = await tx
-                    .select({ id: schema_js_1.procesos.id })
-                    .from(schema_js_1.procesos)
-                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, deleted.circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                    .limit(1);
-                if (remainingOpen.length === 0) {
-                    await tx
-                        .update(schema_js_1.circuitos)
-                        .set({
-                        egresoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.circuitos.ingresoAt})`,
-                        cierreMotivo: 'EGRESO',
-                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                    })
-                        .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, deleted.circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.circuitos.egresoAt)));
-                }
+            const targetRes = await tx.execute((0, drizzle_orm_1.sql) `
+              SELECT id, circuito_id, alcance, zone_id
+              FROM base.circuitos_intervenciones
+              WHERE id = ${holdId}::uuid
+              LIMIT 1
+              FOR UPDATE
+            `);
+            if (targetRes.rows.length === 0)
+                return;
+            const target = targetRes.rows[0];
+            const targetAlcance = normalizeProcesoAlcance(target.alcance);
+            await tx.execute((0, drizzle_orm_1.sql) `
+              UPDATE base.circuitos_intervenciones
+              SET anulado_at = now(), updated_at = now()
+              WHERE circuito_id = ${target.circuito_id}::uuid
+                AND alcance = ${targetAlcance}::text
+                AND zone_id = ${target.zone_id}::uuid
+                AND termino_at IS NULL
+                AND anulado_at IS NULL
+            `);
+            // Si el circuito quedó sin ubicaciones abiertas ni intervenciones pendientes, cerrar el circuito en base.circuitos
+            const remainingUbi = await tx
+                .select({ id: schema_js_1.ubicacion.id })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, target.circuito_id), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt)))
+                .limit(1);
+            const remainingIv = await tx
+                .select({ id: schema_js_1.circuitosIntervenciones.id })
+                .from(schema_js_1.circuitosIntervenciones)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, target.circuito_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)))
+                .limit(1);
+            if (remainingUbi.length === 0 && remainingIv.length === 0) {
+                await tx
+                    .update(schema_js_1.circuitos)
+                    .set({
+                    egresoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.circuitos.ingresoAt})`,
+                    cierreMotivo: 'EGRESO',
+                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                })
+                    .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, target.circuito_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitos.egresoAt)));
             }
         });
         this.invalidate();
         await this.hydrateBoard();
     }
     /**
-     * Completa la asignación individual de un encargado en una card mergeada de zona (Checkbox propio).
-     * - Caso A: si es un asignado secundario (pendiente) mientras otro encargado es titular del box, cierra su fila sin mover la unidad.
-     * - Caso B: si es el titular actual del box y quedan otros encargados pendientes en la misma visita, cierra su fila y delega atómicamente (ACID) el box/estado/llegada al siguiente encargado pendiente.
-     * - Caso C: si es el último encargado abierto en la zona, rechaza con 409 Conflict para que cierre vía Drop/Swipe a Terminado.
+     * Completa la intervención individual de un encargado en base.circuitos_intervenciones (Checkbox propio).
+     * 100% desacoplado de la ubicación física en base.procesos: funciona incluso si es el único o último pendiente.
      */
-    async completarAsignacionZona(procesoId, actorUsuarioId) {
+    async completarAsignacionZona(intervencionOrProcesoId, actorUsuarioId) {
         const { index } = await this.ensureRuntimeIndex();
         const actorMeta = actorUsuarioId
             ? await this.resolveTallerActorMeta(actorUsuarioId, index)
             : null;
         if (!actorMeta || actorMeta.rol !== 'encargado_zona') {
-            throw new ForbiddenError('Solo un Encargado de Zona autenticado puede completar su asignación mediante checkbox.');
+            throw new ForbiddenError('Solo un Encargado de Zona autenticado puede completar su intervención mediante checkbox.');
         }
         const result = await this.runWriteTx(async (tx) => {
-            const targetRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, box_id, estado, orden,
-                   pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, anulado_at,
-                   usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
-            FROM base.procesos
-            WHERE id = ${procesoId}::uuid
+            let targetRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, encargado_id, empezo_at, termino_at, anulado_at
+            FROM base.circuitos_intervenciones
+            WHERE id = ${intervencionOrProcesoId}::uuid
             FOR UPDATE`);
+            // Fallback por proceso_id si el cliente envió el id de la card física en lugar del id de la intervención
             if (targetRes.rows.length === 0) {
-                throw new NotFoundError(`Proceso (${procesoId}) no encontrado.`);
+                const procRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT circuito_id, alcance, zone_id
+                FROM base.ubicacion
+                WHERE id = ${intervencionOrProcesoId}::uuid
+                LIMIT 1`);
+                if (procRes.rows.length > 0) {
+                    const pr = procRes.rows[0];
+                    targetRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, encargado_id, empezo_at, termino_at, anulado_at
+                    FROM base.circuitos_intervenciones
+                    WHERE circuito_id = ${pr.circuito_id}::uuid
+                      AND alcance = ${normalizeProcesoAlcance(pr.alcance)}::text
+                      AND zone_id = ${pr.zone_id}::uuid
+                      AND encargado_id = ${actorMeta.id}::uuid
+                      AND anulado_at IS NULL
+                    LIMIT 1
+                    FOR UPDATE`);
+                }
+            }
+            if (targetRes.rows.length === 0) {
+                throw new NotFoundError(`Intervención (${intervencionOrProcesoId}) no encontrada.`);
             }
             const target = targetRes.rows[0];
-            const targetAlcance = normalizeProcesoAlcance(target.alcance);
             if (target.anulado_at) {
-                throw new ConflictError('La asignación fue anulada.');
+                throw new ConflictError('La intervención fue anulada.');
             }
-            if (target.salida_at) {
-                throw new ConflictError('Esta asignación ya fue marcada como terminada.');
+            if (target.termino_at) {
+                throw new ConflictError('Esta intervención ya fue marcada como terminada.');
             }
             if (!actorMeta.zone_id || actorMeta.zone_id !== target.zone_id) {
-                throw new ForbiddenError('No pertenecés a la zona de esta asignación.');
+                throw new ForbiddenError('No pertenecés a la zona de esta intervención.');
             }
             if (target.encargado_id !== actorMeta.id) {
-                throw new ForbiddenError('Solo podés marcar como terminada tu propia asignación.');
+                throw new ForbiddenError('Solo podés marcar como terminada tu propia intervención.');
             }
-            const circRowsRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, box_id, estado, orden,
-                   pendiente_at, llegada_zona_at, ingreso_box_at, salida_at, salio_con_pendientes,
-                   usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at
-            FROM base.procesos
-            WHERE circuito_id = ${target.circuito_id}::uuid
-              AND alcance = ${targetAlcance}::text
-              AND anulado_at IS NULL
-            FOR UPDATE`);
-            const visits = this.groupZoneVisits(circRowsRes.rows);
-            const visitGroup = visits.find((grp) => grp.some((vr) => vr.id === target.id)) || [target];
-            const openSiblings = visitGroup.filter((vr) => vr.id !== target.id && !vr.salida_at);
-            if (openSiblings.length === 0) {
-                throw new ConflictError('Sos el último encargado pendiente en la zona: arrastrá o deslizá la unidad a Terminado para cerrar el proceso.');
-            }
-            const isTargetActiveHolder = Boolean(target.llegada_zona_at || target.ingreso_box_at);
-            const activeHolder = visitGroup.find((vr) => !vr.salida_at && Boolean(vr.llegada_zona_at || vr.ingreso_box_at)) ||
-                null;
-            if (!isTargetActiveHolder) {
-                if (!activeHolder) {
-                    throw new ConflictError('La unidad todavía no ingresó a la zona/box; activala primero antes de completar tareas.');
-                }
-                // Caso A: Encargado secundario pendiente completa su tarea mientras el titular sigue en el box
-                const holderArrival = this.toDateOrNull(activeHolder.llegada_zona_at) ||
-                    this.toDateOrNull(activeHolder.pendiente_at) ||
-                    new Date();
-                await tx
-                    .update(schema_js_1.procesos)
-                    .set({
-                    boxId: activeHolder.box_id,
-                    estado: activeHolder.estado,
-                    llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(${holderArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt})`,
-                    salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), GREATEST(${holderArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt}))`,
-                    encargadoConfirmadoAt: this.toDateOrNull(target.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`,
-                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, target.id));
-                return {
-                    completedProcesoId: target.id,
-                    delegatedTo: null,
-                };
-            }
-            // Caso B: El titular actual del box completa su tarea y delega atómicamente el box al siguiente encargado pendiente
-            const nextHolder = [...openSiblings].sort((a, b) => {
-                const oA = a.orden ?? Number.MAX_SAFE_INTEGER;
-                const oB = b.orden ?? Number.MAX_SAFE_INTEGER;
-                if (oA !== oB)
-                    return oA - oB;
-                const pDiff = new Date(a.pendiente_at).getTime() - new Date(b.pendiente_at).getTime();
-                if (pDiff !== 0)
-                    return pDiff;
-                return a.id.localeCompare(b.id);
-            })[0];
-            // 1. Cerrar fila del titular actual (libera uq_procesos_activo dentro de la misma tx)
-            await tx
-                .update(schema_js_1.procesos)
+            const [updatedIv] = await tx
+                .update(schema_js_1.circuitosIntervenciones)
                 .set({
-                salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
-                encargadoConfirmadoAt: this.toDateOrNull(target.encargado_confirmado_at) ?? (0, drizzle_orm_1.sql) `now()`,
+                terminoAt: (0, drizzle_orm_1.sql) `now()`,
                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
             })
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, target.id));
-            // 2. Promover al siguiente encargado pendiente preservando box_id, estado y timestamps válidos
-            const inheritedArrival = this.toDateOrNull(target.llegada_zona_at) ||
-                this.toDateOrNull(target.pendiente_at) ||
-                new Date();
-            const inheritedBoxStart = this.toDateOrNull(target.ingreso_box_at);
-            const inheritedUsers = Array.isArray(nextHolder.usuarios_ids) && nextHolder.usuarios_ids.length > 0
-                ? nextHolder.usuarios_ids
-                : Array.isArray(target.usuarios_ids)
-                    ? target.usuarios_ids
-                    : [];
-            await tx
-                .update(schema_js_1.procesos)
-                .set({
-                boxId: target.box_id,
-                estado: target.estado,
-                usuariosIds: inheritedUsers,
-                llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(${inheritedArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt})`,
-                ingresoBoxAt: inheritedBoxStart
-                    ? (0, drizzle_orm_1.sql) `GREATEST(${inheritedBoxStart}::timestamptz, GREATEST(${inheritedArrival}::timestamptz, ${schema_js_1.procesos.pendienteAt}))`
-                    : null,
-                encargadoConfirmadoAt: this.toDateOrNull(nextHolder.encargado_confirmado_at) ??
-                    (0, drizzle_orm_1.sql) `now()`,
-                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-            })
-                .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, nextHolder.id));
+                .where((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.id, target.id))
+                .returning();
             return {
-                completedProcesoId: target.id,
-                delegatedTo: {
-                    proceso_id: nextHolder.id,
-                    encargado_id: nextHolder.encargado_id,
-                    encargado_nombre: nextHolder.encargado_id
-                        ? index.usersMap.get(nextHolder.encargado_id) || null
-                        : null,
-                },
+                completedIntervencionId: updatedIv.id,
+                completedProcesoId: updatedIv.id,
+                termino_at: updatedIv.terminoAt ? updatedIv.terminoAt.toISOString() : new Date().toISOString(),
+                delegatedTo: null,
             };
         });
         this.invalidate();
@@ -5284,8 +5389,9 @@ class HotRamBaseService {
         return result;
     }
     /**
-     * Activa una tarjeta PREASIGNADO -> ESPERANDO A SER INGRESADO A BOX (llegada_zona_at) o TRABAJANDO (ingreso_box_at)
-     * mediante 1 solo UPDATE in-place preservando el mismo UUID!
+     * Activa una tarjeta PENDIENTE -> RESERVADO (llegada_zona_at) o TRABAJANDO (ingreso_box_at) en base.ubicacion.
+     * - Si holdId está en base.ubicacion (vista_pendiente_taller = true dentro de la misma zona), conserva llegada_zona_at original.
+     * - Si holdId está en base.circuitos_intervenciones, valida bloqueo estricto inter-zona (409 si está activa en otra zona) e inserta la fila en base.ubicacion.
      */
     async activarHold(holdId, boxId, iniciarInmediato = false, actorUsuarioId, estado) {
         const { index } = await this.ensureRuntimeIndex();
@@ -5293,104 +5399,16 @@ class HotRamBaseService {
             ? await this.resolveTallerActorMeta(actorUsuarioId, index)
             : null;
         const res = await this.runWriteTx(async (tx) => {
-            const locked = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, box_id, estado, usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at, pendiente_at, anulado_at
-            FROM base.procesos
-            WHERE id = ${holdId}::uuid
-            FOR UPDATE`);
-            if (locked.rows.length === 0) {
-                throw new NotFoundError(`Preasignación (${holdId}) no encontrada en base.procesos`);
-            }
-            let hold = locked.rows[0];
-            const holdAlcance = normalizeProcesoAlcance(hold.alcance);
-            if (hold.anulado_at) {
-                throw new ConflictError('No se puede activar una preasignación deshecha.');
-            }
-            // Si la card estaba mergeada en PENDIENTE y el encargado actor tiene su propia fila pendiente en la misma zona y alcance, activar su propia fila
-            if (actorMeta?.rol === 'encargado_zona' &&
-                hold.encargado_id &&
-                hold.encargado_id !== actorMeta.id) {
-                const ownPending = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, circuito_id, alcance, zone_id, box_id, estado, usuarios_ids, encargado_id, encargado_at, encargado_confirmado_at, pendiente_at, anulado_at
-              FROM base.procesos
-              WHERE circuito_id = ${hold.circuito_id}::uuid
-                AND alcance = ${holdAlcance}::text
-                AND zone_id = ${hold.zone_id}::uuid
-                AND encargado_id = ${actorMeta.id}::uuid
-                AND llegada_zona_at IS NULL
-                AND ingreso_box_at IS NULL
-                AND salida_at IS NULL
-                AND anulado_at IS NULL
-              ORDER BY pendiente_at ASC
-              LIMIT 1
-              FOR UPDATE`);
-                if (ownPending.rows.length > 0) {
-                    hold = ownPending.rows[0];
-                }
-            }
-            const [circ] = await tx
-                .select({
-                id: schema_js_1.circuitos.id,
-                parentCircuitoId: schema_js_1.circuitos.parentCircuitoId,
-                tractorId: schema_js_1.circuitos.tractorId,
-                semiId: schema_js_1.circuitos.semiId,
-                desenganchado: schema_js_1.circuitos.desenganchado,
-                desunionAt: schema_js_1.circuitos.desunionAt,
-                egresoAt: schema_js_1.circuitos.egresoAt,
-            })
-                .from(schema_js_1.circuitos)
-                .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, hold.circuito_id))
-                .limit(1);
-            if (!isCircuitoAbierto(circ)) {
-                throw new ConflictError('No se puede activar una preasignación cuyo circuito está cerrado.');
-            }
-            if (actorMeta && (!actorMeta.zone_id || actorMeta.zone_id !== hold.zone_id)) {
-                throw new ForbiddenError('Permiso denegado: solo usuarios de esta zona pueden mover unidades desde Pendiente.');
-            }
-            if (actorMeta) {
-                this.assertEncargadoPreasignado(hold.encargado_id, hold.zone_id, actorMeta, 'taller', index);
-            }
-            // Cerrar cualquier estadía activa previa no finalizada del mismo circuito y alcance (Doble Carta)
-            await tx
-                .update(schema_js_1.procesos)
-                .set({
-                salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.procesos.ingresoBoxAt}, ${schema_js_1.procesos.llegadaZonaAt}, ${schema_js_1.procesos.pendienteAt}))`,
-                updatedAt: (0, drizzle_orm_1.sql) `now()`,
-            })
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, hold.circuito_id), (0, drizzle_orm_1.eq)(schema_js_1.procesos.alcance, holdAlcance), (0, drizzle_orm_1.ne)(schema_js_1.procesos.id, hold.id), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.salidaAt), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt), (0, drizzle_orm_1.or)((0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.llegadaZonaAt), (0, drizzle_orm_1.isNotNull)(schema_js_1.procesos.ingresoBoxAt))));
-            let activated;
-            // PENDIENTE -> RESERVADO (Taller y Web App QR): preserva encargado preasignado y confirma al sacar de pendiente
-            if (!iniciarInmediato) {
-                const isEncargadoActor = actorMeta?.rol === 'encargado_zona';
-                const preservedEncargadoId = hold.encargado_id || (isEncargadoActor ? actorMeta.id : null);
-                const [reserved] = await tx
-                    .update(schema_js_1.procesos)
-                    .set({
-                    zoneId: hold.zone_id,
-                    boxId: null,
-                    estado: null,
-                    usuariosIds: [],
-                    encargadoId: preservedEncargadoId,
-                    encargadoAt: this.toDateOrNull(hold.encargado_at) ??
-                        (preservedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null),
-                    encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
-                        (preservedEncargadoId ? (0, drizzle_orm_1.sql) `now()` : null),
-                    llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`,
-                    ingresoBoxAt: null,
-                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
-                })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, hold.id))
-                    .returning();
-                activated = reserved;
-            }
-            else {
+            const resolveBoxPlacement = (targetZoneId, fallbackBoxId = null) => {
                 const actorOwnBoxInZone = actorMeta?.rol === 'operario' &&
                     actorMeta.box_id &&
-                    index.boxesMap.get(actorMeta.box_id)?.zone_id === hold.zone_id
+                    index.boxesMap.get(actorMeta.box_id)?.zone_id === targetZoneId
                     ? actorMeta.box_id
                     : null;
                 if (actorMeta?.rol === 'operario') {
                     if (boxId) {
                         const reqBox = index.boxesMap.get(boxId);
-                        if (!reqBox || reqBox.zone_id !== hold.zone_id) {
+                        if (!reqBox || reqBox.zone_id !== targetZoneId) {
                             throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona del operario.');
                         }
                     }
@@ -5398,9 +5416,9 @@ class HotRamBaseService {
                         throw new ConflictError('El operario no tiene un box asignado en esta zona.');
                     }
                 }
-                let targetBoxId = actorOwnBoxInZone || boxId || hold.box_id || null;
+                let targetBoxId = actorOwnBoxInZone || boxId || fallbackBoxId || null;
                 if (!targetBoxId) {
-                    const firstZoneBox = Array.from(index.boxesMap.entries()).find(([, b]) => b.zone_id === hold.zone_id);
+                    const firstZoneBox = Array.from(index.boxesMap.entries()).find(([, b]) => b.zone_id === targetZoneId);
                     if (firstZoneBox)
                         targetBoxId = firstZoneBox[0];
                 }
@@ -5411,45 +5429,218 @@ class HotRamBaseService {
                 if (!boxInfo) {
                     throw new NotFoundError(`El Box indicado (${targetBoxId}) no existe en base.boxes.`);
                 }
-                if (actorMeta && boxInfo.zone_id !== hold.zone_id) {
+                if (actorMeta && boxInfo.zone_id !== targetZoneId) {
                     throw new ForbiddenError('Permiso denegado: el box destino no pertenece a la zona asignada.');
                 }
                 const resolvedEstado = estado ?? 'adentro';
                 this.assertBoxAllowsEstado(index, targetBoxId, resolvedEstado);
-                const existingUsers = Array.isArray(hold.usuarios_ids) ? hold.usuarios_ids : [];
                 const boxOperariosIds = (index.operariosByBoxMap.get(targetBoxId) || []).map((o) => o.id);
-                const nextUsuariosIds = actorMeta?.rol === 'encargado_zona'
+                const usuariosIds = actorMeta?.rol === 'encargado_zona'
                     ? boxOperariosIds
                     : actorMeta?.rol === 'operario'
-                        ? Array.from(new Set([...existingUsers, actorMeta.id]))
-                        : existingUsers;
-                const [started] = await tx
-                    .update(schema_js_1.procesos)
-                    .set({
-                    zoneId: boxInfo.zone_id,
-                    boxId: targetBoxId,
-                    estado: resolvedEstado,
-                    usuariosIds: nextUsuariosIds,
-                    ...(actorMeta?.rol === 'encargado_zona'
-                        ? {
-                            encargadoId: hold.encargado_id || actorMeta.id,
-                            encargadoAt: this.toDateOrNull(hold.encargado_at) ?? (0, drizzle_orm_1.sql) `now()`,
-                            encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
-                                (0, drizzle_orm_1.sql) `now()`,
-                        }
-                        : hold.encargado_id
-                            ? {
-                                encargadoConfirmadoAt: this.toDateOrNull(hold.encargado_confirmado_at) ??
-                                    (0, drizzle_orm_1.sql) `now()`,
-                            }
-                            : {}),
-                    llegadaZonaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.procesos.pendienteAt})`,
-                    ingresoBoxAt: (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.procesos.pendienteAt})`,
-                    updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                        ? [actorMeta.id]
+                        : [];
+                return { targetBoxId, boxInfo, resolvedEstado, usuariosIds };
+            };
+            const existingUbiRes = await tx.execute((0, drizzle_orm_1.sql) `
+              SELECT id, circuito_id, alcance, zone_id, box_id, estado, usuarios_ids,
+                     llegada_zona_at, ingreso_box_at, salida_at, vista_pendiente_taller, anulado_at
+              FROM base.ubicacion
+              WHERE id = ${holdId}::uuid
+              FOR UPDATE
+            `);
+            let activated = null;
+            let circ = null;
+            if (existingUbiRes.rows.length > 0) {
+                const ubi = existingUbiRes.rows[0];
+                if (ubi.anulado_at || ubi.salida_at) {
+                    throw new ConflictError('No se puede activar una estadía finalizada o anulada.');
+                }
+                const ubiAlcance = normalizeProcesoAlcance(ubi.alcance);
+                const [foundCirc] = await tx
+                    .select({
+                    id: schema_js_1.circuitos.id,
+                    parentCircuitoId: schema_js_1.circuitos.parentCircuitoId,
+                    tractorId: schema_js_1.circuitos.tractorId,
+                    semiId: schema_js_1.circuitos.semiId,
+                    desenganchado: schema_js_1.circuitos.desenganchado,
+                    desunionAt: schema_js_1.circuitos.desunionAt,
+                    egresoAt: schema_js_1.circuitos.egresoAt,
                 })
-                    .where((0, drizzle_orm_1.eq)(schema_js_1.procesos.id, hold.id))
-                    .returning();
-                activated = started;
+                    .from(schema_js_1.circuitos)
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, ubi.circuito_id))
+                    .limit(1);
+                if (!isCircuitoAbierto(foundCirc)) {
+                    throw new ConflictError('No se puede activar una preasignación cuyo circuito está cerrado.');
+                }
+                circ = foundCirc;
+                if (actorMeta && (!actorMeta.zone_id || actorMeta.zone_id !== ubi.zone_id)) {
+                    throw new ForbiddenError('Permiso denegado: solo usuarios de esta zona pueden mover unidades desde Pendiente.');
+                }
+                await this.assertSinProcesoActivoColision(tx, {
+                    circuitoId: ubi.circuito_id,
+                    alcance: ubiAlcance,
+                    excludeProcesoId: ubi.id,
+                });
+                if (!iniciarInmediato) {
+                    const [reserved] = await tx
+                        .update(schema_js_1.ubicacion)
+                        .set({
+                        zoneId: ubi.zone_id,
+                        boxId: null,
+                        estado: null,
+                        usuariosIds: [],
+                        vistaPendienteTaller: false,
+                        ingresoBoxAt: null,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, ubi.id))
+                        .returning();
+                    activated = reserved;
+                }
+                else {
+                    const placement = resolveBoxPlacement(ubi.zone_id, ubi.box_id);
+                    const existingUsers = Array.isArray(ubi.usuarios_ids) ? ubi.usuarios_ids : [];
+                    const mergedUsers = actorMeta?.rol === 'operario'
+                        ? Array.from(new Set([...existingUsers, actorMeta.id]))
+                        : placement.usuariosIds;
+                    const [started] = await tx
+                        .update(schema_js_1.ubicacion)
+                        .set({
+                        zoneId: placement.boxInfo.zone_id,
+                        boxId: placement.targetBoxId,
+                        estado: placement.resolvedEstado,
+                        usuariosIds: mergedUsers,
+                        vistaPendienteTaller: false,
+                        ingresoBoxAt: (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.ubicacion.llegadaZonaAt})`,
+                        updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                    })
+                        .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, ubi.id))
+                        .returning();
+                    activated = started;
+                }
+            }
+            else {
+                const ivLocked = await tx.execute((0, drizzle_orm_1.sql) `
+                  SELECT id, circuito_id, alcance, zone_id, anulado_at, asignado_at
+                  FROM base.circuitos_intervenciones
+                  WHERE id = ${holdId}::uuid
+                  FOR UPDATE
+                `);
+                if (ivLocked.rows.length === 0) {
+                    throw new NotFoundError(`Preasignación (${holdId}) no encontrada en base.circuitos_intervenciones.`);
+                }
+                const iv = ivLocked.rows[0];
+                const ivAlcance = normalizeProcesoAlcance(iv.alcance);
+                if (iv.anulado_at) {
+                    throw new ConflictError('No se puede activar una preasignación deshecha.');
+                }
+                const [foundCirc] = await tx
+                    .select({
+                    id: schema_js_1.circuitos.id,
+                    parentCircuitoId: schema_js_1.circuitos.parentCircuitoId,
+                    tractorId: schema_js_1.circuitos.tractorId,
+                    semiId: schema_js_1.circuitos.semiId,
+                    desenganchado: schema_js_1.circuitos.desenganchado,
+                    desunionAt: schema_js_1.circuitos.desunionAt,
+                    egresoAt: schema_js_1.circuitos.egresoAt,
+                })
+                    .from(schema_js_1.circuitos)
+                    .where((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, iv.circuito_id))
+                    .limit(1)
+                    .for('update');
+                if (!isCircuitoAbierto(foundCirc)) {
+                    throw new ConflictError('No se puede activar una preasignación cuyo circuito está cerrado.');
+                }
+                circ = foundCirc;
+                if (actorMeta && (!actorMeta.zone_id || actorMeta.zone_id !== iv.zone_id)) {
+                    throw new ForbiddenError('Permiso denegado: solo usuarios de esta zona pueden mover unidades desde Pendiente.');
+                }
+                // Bloqueo estricto inter-zona: no puede sacarse una unidad activa de otra zona
+                await this.assertUnidadDisponibleParaZona(tx, {
+                    circuitoId: iv.circuito_id,
+                    alcance: ivAlcance,
+                    targetZoneId: iv.zone_id,
+                    index,
+                });
+                const sameZoneOpenRes = await tx.execute((0, drizzle_orm_1.sql) `
+                  SELECT id, zone_id, box_id, usuarios_ids, ingreso_box_at, vista_pendiente_taller, llegada_zona_at
+                  FROM base.ubicacion
+                  WHERE circuito_id = ${iv.circuito_id}::uuid
+                    AND alcance = ${ivAlcance}::text
+                    AND zone_id = ${iv.zone_id}::uuid
+                    AND salida_at IS NULL
+                    AND anulado_at IS NULL
+                  LIMIT 1
+                  FOR UPDATE
+                `);
+                if (sameZoneOpenRes.rows.length > 0) {
+                    const openUbi = sameZoneOpenRes.rows[0];
+                    if (!openUbi.ingreso_box_at && openUbi.vista_pendiente_taller) {
+                        if (!iniciarInmediato) {
+                            const [unhid] = await tx
+                                .update(schema_js_1.ubicacion)
+                                .set({ vistaPendienteTaller: false, updatedAt: (0, drizzle_orm_1.sql) `now()` })
+                                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, openUbi.id))
+                                .returning();
+                            activated = unhid;
+                        }
+                        else {
+                            const placement = resolveBoxPlacement(iv.zone_id, openUbi.box_id);
+                            const [started] = await tx
+                                .update(schema_js_1.ubicacion)
+                                .set({
+                                boxId: placement.targetBoxId,
+                                estado: placement.resolvedEstado,
+                                usuariosIds: placement.usuariosIds,
+                                vistaPendienteTaller: false,
+                                ingresoBoxAt: (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.ubicacion.llegadaZonaAt})`,
+                                updatedAt: (0, drizzle_orm_1.sql) `now()`,
+                            })
+                                .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, openUbi.id))
+                                .returning();
+                            activated = started;
+                        }
+                    }
+                    else {
+                        throw new ConflictError('La unidad ya posee una estadía física activa en esta zona.');
+                    }
+                }
+                else if (!iniciarInmediato) {
+                    const [inserted] = await tx
+                        .insert(schema_js_1.ubicacion)
+                        .values({
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        zoneId: iv.zone_id,
+                        boxId: null,
+                        estado: null,
+                        usuariosIds: [],
+                        vistaPendienteTaller: false,
+                        llegadaZonaAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                        ingresoBoxAt: null,
+                    })
+                        .returning();
+                    activated = inserted;
+                }
+                else {
+                    const placement = resolveBoxPlacement(iv.zone_id, null);
+                    const [inserted] = await tx
+                        .insert(schema_js_1.ubicacion)
+                        .values({
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        zoneId: placement.boxInfo.zone_id,
+                        boxId: placement.targetBoxId,
+                        estado: placement.resolvedEstado,
+                        usuariosIds: placement.usuariosIds,
+                        vistaPendienteTaller: false,
+                        llegadaZonaAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                        ingresoBoxAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                    })
+                        .returning();
+                    activated = inserted;
+                }
             }
             const vu = this.resolveVirtualUnit(index, circ.tractorId, circ.semiId);
             const idsToFetch = circ.parentCircuitoId
@@ -5466,7 +5657,9 @@ class HotRamBaseService {
                 semi_id: circ.semiId,
                 box_id: activated.boxId,
                 estado: this.normalizeBoxEstado(activated.estado),
-                llegada_at: (activated.llegadaZonaAt || activated.pendienteAt).toISOString(),
+                encargado_id: null,
+                encargado_nombre: null,
+                llegada_at: activated.llegadaZonaAt.toISOString(),
                 inicio_at: activated.ingresoBoxAt ? activated.ingresoBoxAt.toISOString() : null,
                 salida_at: activated.salidaAt ? activated.salidaAt.toISOString() : null,
                 notes: mergedNotes,
@@ -5633,24 +5826,20 @@ class HotRamBaseService {
            RETURNING id, nombre_usuario, rol, zone_id, box_id, box_ids;`, [effectiveBoxId, effectiveZoneId, opId]);
             }
             if (opRol === 'operario' && effectiveBoxId !== null) {
-                const procUpdRes = await client.query(`UPDATE base.procesos
+                const procUpdRes = await client.query(`UPDATE base.ubicacion
            SET usuarios_ids = array_append(COALESCE(usuarios_ids, '{}'::uuid[]), $1::uuid),
-               encargado_id = COALESCE($2::uuid, encargado_id),
-               encargado_at = CASE WHEN $2::uuid IS NOT NULL THEN now() ELSE encargado_at END,
                updated_at = now()
-           WHERE box_id = $3::uuid
-             AND zone_id = $4::uuid
+           WHERE box_id = $2::uuid
+             AND zone_id = $3::uuid
              AND ingreso_box_at IS NOT NULL
              AND salida_at IS NULL
              AND anulado_at IS NULL
              AND NOT ($1::uuid = ANY(COALESCE(usuarios_ids, '{}'::uuid[])))
-           RETURNING id, usuarios_ids, encargado_id, encargado_at;`, [opId, actorMeta?.id ?? null, effectiveBoxId, effectiveZoneId]);
+           RETURNING id, usuarios_ids;`, [opId, effectiveBoxId, effectiveZoneId]);
                 for (const r of procUpdRes.rows) {
                     updatedProcesosRows.push({
                         id: String(r.id),
                         usuarios_ids: Array.isArray(r.usuarios_ids) ? r.usuarios_ids.map(String) : [],
-                        encargado_id: r.encargado_id ? String(r.encargado_id) : null,
-                        encargado_at: r.encargado_at ?? null,
                     });
                 }
             }
@@ -5700,18 +5889,11 @@ class HotRamBaseService {
             if (this.cache) {
                 if (updatedProcesosRows.length > 0) {
                     const patchByProcId = new Map(updatedProcesosRows.map((r) => [r.id, r]));
-                    const encargadoNombre = actorMeta?.id ? index.usersMap.get(actorMeta.id) || null : null;
                     for (const card of this.cache.activos) {
                         const patched = patchByProcId.get(card.proceso_id);
                         if (patched) {
                             card.usuarios_ids = patched.usuarios_ids;
                             card.usuarios_nombres = patched.usuarios_ids.map((uid) => index.usersMap.get(uid) || 'Operario');
-                            card.encargado_id = patched.encargado_id;
-                            if (encargadoNombre)
-                                card.encargado_nombre = encargadoNombre;
-                            card.encargado_at = patched.encargado_at
-                                ? new Date(patched.encargado_at).toISOString()
-                                : null;
                         }
                     }
                 }
@@ -5744,8 +5926,8 @@ class HotRamBaseService {
         };
     }
     /**
-     * Jerarquía j1 (encargado_zona): Quita un operario de base.procesos.usuarios_ids
-     * en un proceso activo de su zona (sin modificar base.usuarios_taller.box_id).
+     * Jerarquía j1/j2 (encargado_zona): Quita un operario de base.ubicacion.usuarios_ids
+     * en una estadía activa de su zona (sin modificar base.usuarios_taller.box_id).
      * Actualización quirúrgica O(1) en Hot RAM C1.
      */
     async quitarOperarioDeProceso(procesoId, operarioId, actorUsuarioId) {
@@ -5758,11 +5940,11 @@ class HotRamBaseService {
             throw new ForbiddenError('Permiso denegado: el encargado_zona no tiene una zona asignada.');
         }
         const procRes = await index_js_1.pool.query(`SELECT id, zone_id, salida_at, anulado_at, usuarios_ids
-       FROM base.procesos
+       FROM base.ubicacion
        WHERE id = $1::uuid
        LIMIT 1;`, [procesoId]);
         if (procRes.rows.length === 0) {
-            throw new NotFoundError('Proceso no encontrado en base.procesos.');
+            throw new NotFoundError('Proceso no encontrado en base.ubicacion.');
         }
         const procRow = procRes.rows[0];
         const procZoneId = String(procRow.zone_id);
@@ -5772,17 +5954,15 @@ class HotRamBaseService {
         if (procRow.salida_at || procRow.anulado_at) {
             throw new ConflictError('No se puede modificar un proceso finalizado o anulado.');
         }
-        const updRes = await this.runWriteTx((tx) => tx.execute((0, drizzle_orm_1.sql) `UPDATE base.procesos
+        const updRes = await this.runWriteTx((tx) => tx.execute((0, drizzle_orm_1.sql) `UPDATE base.ubicacion
             SET usuarios_ids = array_remove(COALESCE(usuarios_ids, '{}'::uuid[]), ${operarioId}::uuid),
-                encargado_id = ${actorMeta.id}::uuid,
-                encargado_at = now(),
                 updated_at = now()
             WHERE id = ${procesoId}::uuid
               AND zone_id = ${actorMeta.zone_id}::uuid
               AND salida_at IS NULL
               AND anulado_at IS NULL
               AND ${operarioId}::uuid = ANY(COALESCE(usuarios_ids, '{}'::uuid[]))
-            RETURNING id, usuarios_ids, encargado_id, encargado_at;`));
+            RETURNING id, usuarios_ids;`));
         if (updRes.rows.length === 0) {
             const currentIds = Array.isArray(procRow.usuarios_ids)
                 ? procRow.usuarios_ids.map(String)
@@ -5806,11 +5986,6 @@ class HotRamBaseService {
             if (card) {
                 card.usuarios_ids = nextIds;
                 card.usuarios_nombres = nextNombres;
-                card.encargado_id = updatedRow.encargado_id ? String(updatedRow.encargado_id) : null;
-                card.encargado_nombre = index.usersMap.get(actorMeta.id) || null;
-                card.encargado_at = updatedRow.encargado_at
-                    ? new Date(updatedRow.encargado_at).toISOString()
-                    : null;
             }
             this.cache.tallerZoneMaps = this.buildTallerZoneMaps(this.cachedCatalog, this.cache.activos);
             this.cache.etag = this.computeBoardEtag(this.cache.activos, this.cache.holds, this.cache.circuitos_abiertos, this.cachedCatalog, this.cache.circuitos_timelines);
@@ -5878,59 +6053,76 @@ class HotRamBaseService {
             if (!isCircuitoAbierto(circRow)) {
                 throw new ConflictError('No se puede reordenar un circuito cerrado.');
             }
-            const circProcesos = await tx
-                .select({
-                id: schema_js_1.procesos.id,
-                orden: schema_js_1.procesos.orden,
-                pendienteAt: schema_js_1.procesos.pendienteAt,
-                llegadaZonaAt: schema_js_1.procesos.llegadaZonaAt,
-                ingresoBoxAt: schema_js_1.procesos.ingresoBoxAt,
-                salidaAt: schema_js_1.procesos.salidaAt,
-                salioConPendientes: schema_js_1.procesos.salioConPendientes,
-                anuladoAt: schema_js_1.procesos.anuladoAt,
-            })
-                .from(schema_js_1.procesos)
-                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.procesos.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.procesos.anuladoAt)))
-                .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.procesos.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.procesos.pendienteAt), (0, drizzle_orm_1.asc)(schema_js_1.procesos.id));
-            const preasignadosMap = new Map();
-            const nonPreasignadosSet = new Set();
-            for (const p of circProcesos) {
-                if (!p.llegadaZonaAt && !p.ingresoBoxAt && !p.salidaAt) {
-                    preasignadosMap.set(p.id, p);
-                }
-                else {
-                    nonPreasignadosSet.add(p.id);
-                }
+            const activeOrDoneRes = await tx
+                .select({ id: schema_js_1.ubicacion.id })
+                .from(schema_js_1.ubicacion)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.ubicacion.anuladoAt), (0, drizzle_orm_1.inArray)(schema_js_1.ubicacion.id, uniqueRequestedIds)))
+                .limit(1);
+            if (activeOrDoneRes.length > 0) {
+                throw new ConflictError('Solo los procesos PREASIGNADO pueden reordenarse; los procesos en curso o terminados son inmutables.');
             }
+            const openIvs = await tx
+                .select({
+                id: schema_js_1.circuitosIntervenciones.id,
+                alcance: schema_js_1.circuitosIntervenciones.alcance,
+                zoneId: schema_js_1.circuitosIntervenciones.zoneId,
+                orden: schema_js_1.circuitosIntervenciones.orden,
+                asignadoAt: schema_js_1.circuitosIntervenciones.asignadoAt,
+            })
+                .from(schema_js_1.circuitosIntervenciones)
+                .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.circuitoId, circuitoId), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.terminoAt), (0, drizzle_orm_1.isNull)(schema_js_1.circuitosIntervenciones.anuladoAt)))
+                .orderBy((0, drizzle_orm_1.sql) `${schema_js_1.circuitosIntervenciones.orden} ASC NULLS LAST`, (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.asignadoAt), (0, drizzle_orm_1.asc)(schema_js_1.circuitosIntervenciones.id));
+            const ivIdsByGroup = new Map();
+            const groupKeyByIvId = new Map();
+            for (const iv of openIvs) {
+                const gk = `${normalizeProcesoAlcance(iv.alcance)}:${iv.zoneId}`;
+                const list = ivIdsByGroup.get(gk) || [];
+                list.push(iv.id);
+                ivIdsByGroup.set(gk, list);
+                groupKeyByIvId.set(iv.id, gk);
+            }
+            const orderedGroupKeys = [];
+            const seenGroups = new Set();
             for (const reqId of uniqueRequestedIds) {
-                if (nonPreasignadosSet.has(reqId)) {
-                    throw new ConflictError('Solo los procesos PREASIGNADO pueden reordenarse; los procesos en curso o terminados son inmutables.');
-                }
-                if (!preasignadosMap.has(reqId)) {
+                const gk = groupKeyByIvId.get(reqId);
+                if (!gk) {
                     throw new NotFoundError(`El proceso (${reqId}) no pertenece al circuito (${circuitoId}) o fue anulado.`);
                 }
-            }
-            // Conservar al final cualquier preasignado nuevo creado concurrentemente no incluido en la lista
-            const finalOrderedIds = [...uniqueRequestedIds];
-            const requestedSet = new Set(uniqueRequestedIds);
-            for (const p of circProcesos) {
-                if (preasignadosMap.has(p.id) && !requestedSet.has(p.id)) {
-                    finalOrderedIds.push(p.id);
+                if (!seenGroups.has(gk)) {
+                    seenGroups.add(gk);
+                    orderedGroupKeys.push(gk);
                 }
             }
-            const pgUuidArrayLiteral = `{${finalOrderedIds.join(',')}}`;
-            await tx.execute((0, drizzle_orm_1.sql) `
-        UPDATE base.procesos p
-        SET orden = u.ord::smallint,
-            updated_at = now()
-        FROM unnest(${pgUuidArrayLiteral}::uuid[]) WITH ORDINALITY AS u(id, ord)
-        WHERE p.id = u.id
-          AND p.circuito_id = ${circuitoId}::uuid
-          AND p.llegada_zona_at IS NULL
-          AND p.ingreso_box_at IS NULL
-          AND p.salida_at IS NULL
-          AND p.anulado_at IS NULL
-      `);
+            for (const gk of ivIdsByGroup.keys()) {
+                if (!seenGroups.has(gk)) {
+                    seenGroups.add(gk);
+                    orderedGroupKeys.push(gk);
+                }
+            }
+            const flatIds = [];
+            const flatOrds = [];
+            orderedGroupKeys.forEach((gk, idx) => {
+                const ord = idx + 1;
+                const rowIds = ivIdsByGroup.get(gk) || [];
+                for (const id of rowIds) {
+                    flatIds.push(id);
+                    flatOrds.push(ord);
+                }
+            });
+            if (flatIds.length > 0) {
+                const pgIdsLiteral = `{${flatIds.join(',')}}`;
+                const pgOrdsLiteral = `{${flatOrds.join(',')}}`;
+                await tx.execute((0, drizzle_orm_1.sql) `
+                  UPDATE base.circuitos_intervenciones ci
+                  SET orden = u.ord::smallint,
+                      updated_at = now()
+                  FROM unnest(${pgIdsLiteral}::uuid[], ${pgOrdsLiteral}::smallint[]) AS u(id, ord)
+                  WHERE ci.id = u.id
+                    AND ci.circuito_id = ${circuitoId}::uuid
+                    AND ci.termino_at IS NULL
+                    AND ci.anulado_at IS NULL
+                `);
+            }
         });
         this.invalidate(false);
         const snapshot = await this.hydrateBoard(false);

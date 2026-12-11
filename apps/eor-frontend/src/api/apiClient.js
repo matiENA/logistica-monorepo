@@ -367,13 +367,30 @@ class ApiClient {
       console.warn('⚠️ [ApiClient] Fallback a Supabase upsert para diagramas:', err.message);
     }
 
-    // Fallback directo a Supabase con UPSERT real (incluyendo meses nuevos como Dic-26 / Ene-27)
+    // Fallback directo a Supabase con UPSERT real: consulta primero tira_dias existente en BD
+    // si monthsMap aún no estaba hidratado en memoria para jamás pisar días previos con '-'.
+    const dbTiraByTab = {};
+    const requestedTabs = Object.keys(updatesPorMes || {});
+    const needsDbHydration = requestedTabs.some((t) => !monthsMap[t]?.tira_dias);
+    if (needsDbHydration && requestedTabs.length > 0) {
+      const { data: existingRows, error: readErr } = await supabase
+        .from('diagramas')
+        .select('mes_tab, tira_dias')
+        .eq('chofer_id', choferId)
+        .in('mes_tab', requestedTabs);
+      if (readErr) throw readErr;
+      (existingRows || []).forEach((r) => {
+        if (r.mes_tab && r.tira_dias) dbTiraByTab[r.mes_tab] = r.tira_dias;
+      });
+    }
+
     const rowsToUpsert = [];
     for (const [tabKey, dayUpdates] of Object.entries(updatesPorMes || {})) {
       const parsed = parseMesTab(tabKey);
       if (!parsed || !Array.isArray(dayUpdates) || dayUpdates.length === 0) continue;
 
-      const arr = buildUpdatedTira(monthsMap[tabKey]?.tira_dias || '', dayUpdates, parsed.daysInMonth);
+      const baseTira = dbTiraByTab[tabKey] || monthsMap[tabKey]?.tira_dias || '';
+      const arr = buildUpdatedTira(baseTira, dayUpdates, parsed.daysInMonth);
       rowsToUpsert.push({
         chofer_id: choferId,
         mes_tab: parsed.mesTab,

@@ -6,6 +6,7 @@ const {
     serviceAccountAuth, 
     fetchRango, 
     ID_SPREADSHEET_DIAGRAMAS, 
+    getDiagramasSpreadsheetId,
     ID_SHEET_OBSERVACIONES, 
     ID_SHEET_DOCUMENTOS, 
     ID_SHEET_HABILITACIONES, 
@@ -315,8 +316,9 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
 
                     for (let tab in updatesByTab) {
                         try {
+                            const diagSheetId = getDiagramasSpreadsheetId({ mesTab: tab }) || ID_SPREADSHEET_DIAGRAMAS;
                             const resSheet = await serviceAccountAuth.request({ 
-                                url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SPREADSHEET_DIAGRAMAS}/values/'${tab}'!A:AI` 
+                                url: `https://sheets.googleapis.com/v4/spreadsheets/${diagSheetId}/values/'${tab}'!A:AI` 
                             });
                             const rowsTab = resSheet.data.values || [];
                             if (rowsTab.length === 0) continue;
@@ -350,7 +352,7 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
 
                             if (batchDataUpdates.length > 0) {
                                 await serviceAccountAuth.request({
-                                    url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SPREADSHEET_DIAGRAMAS}/values:batchUpdate`,
+                                    url: `https://sheets.googleapis.com/v4/spreadsheets/${diagSheetId}/values:batchUpdate`,
                                     method: 'POST',
                                     data: {
                                         valueInputOption: 'USER_ENTERED',

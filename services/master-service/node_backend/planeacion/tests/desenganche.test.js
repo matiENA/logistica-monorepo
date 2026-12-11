@@ -116,13 +116,13 @@ test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRA
         assert.equal(trHold.alcance, "TRACTOR");
         assert.equal(smHold.alcance, "SEMI");
 
-        await hotRamBaseService.activarHold(trHold.id, null, false, null, null);
-        await hotRamBaseService.activarHold(smHold.id, null, false, null, null);
+        const trAct = await hotRamBaseService.activarHold(trHold.id, null, false, null, null);
+        const smAct = await hotRamBaseService.activarHold(smHold.id, null, false, null, null);
 
         snap = await hotRamBaseService.getBoardSnapshot();
         const activeIds = new Set(snap.activos.filter((a) => a.circuito_id === circuitoId).map((a) => a.proceso_id));
-        assert.ok(activeIds.has(trHold.id), "El paso TRACTOR debe estar activo");
-        assert.ok(activeIds.has(smHold.id), "El paso SEMI debe estar activo en paralelo sin haber sido cerrado por TRACTOR");
+        assert.ok(activeIds.has(trAct.proceso_id), "El paso TRACTOR debe estar activo");
+        assert.ok(activeIds.has(smAct.proceso_id), "El paso SEMI debe estar activo en paralelo sin haber sido cerrado por TRACTOR");
 
         // 4. Re-enganchar debe fallar con ConflictError mientras TRACTOR/SEMI sigan abiertos
         await assert.rejects(
@@ -130,9 +130,18 @@ test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRA
             ConflictError
         );
 
-        // 5. Finalizar ambos y re-enganchar -> circuito sigue visible (aun con desunion_at != null) y CONJUNTO se reactiva
-        await hotRamBaseService.actualizarProceso(trHold.id, { action: "FINALIZAR", origen: "coordinacion" });
-        await hotRamBaseService.actualizarProceso(smHold.id, { action: "FINALIZAR", origen: "coordinacion" });
+        // 5. Completar intervenciones abiertas de TRACTOR/SEMI, finalizar ambos y re-enganchar -> circuito sigue visible y CONJUNTO se reactiva
+        const openIvs = await pool.query(
+            `SELECT id, encargado_id FROM base.circuitos_intervenciones WHERE circuito_id = $1::uuid AND alcance IN ('TRACTOR', 'SEMI') AND termino_at IS NULL AND anulado_at IS NULL`,
+            [circuitoId]
+        );
+        for (const iv of openIvs.rows) {
+            if (iv.encargado_id) {
+                await hotRamBaseService.completarAsignacionZona(iv.id, iv.encargado_id);
+            }
+        }
+        await hotRamBaseService.actualizarProceso(trAct.proceso_id, { action: "FINALIZAR", origen: "coordinacion" });
+        await hotRamBaseService.actualizarProceso(smAct.proceso_id, { action: "FINALIZAR", origen: "coordinacion" });
 
         const reRes = await hotRamBaseService.reengancharCircuito(circuitoId, null);
         assert.equal(reRes.desenganchado, false);
@@ -168,9 +177,9 @@ test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRA
     }
     finally {
         if (circuitoId) {
+            await pool.query(`DELETE FROM base.circuitos_intervenciones WHERE circuito_id = $1::uuid`, [circuitoId]);
             await pool.query(`DELETE FROM base.procesos_notas WHERE circuito_id = $1::uuid`, [circuitoId]);
-            await pool.query(`DELETE FROM base.procesos_cold WHERE circuito_id = $1::uuid`, [circuitoId]);
-            await pool.query(`DELETE FROM base.procesos WHERE circuito_id = $1::uuid`, [circuitoId]);
+            await pool.query(`DELETE FROM base.ubicacion WHERE circuito_id = $1::uuid`, [circuitoId]);
             await pool.query(`DELETE FROM base.circuitos WHERE id = $1::uuid`, [circuitoId]);
             hotRamBaseService.invalidate(false);
         }

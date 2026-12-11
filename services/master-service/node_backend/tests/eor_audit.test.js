@@ -209,4 +209,56 @@ test('EOR dateCycleUtils and diagramaUtils handle Argentina TZ (-03:00) and 26-2
     assert.equal(stats.vacaciones, 1);
     assert.equal(stats.ausencias, 1);
     assert.equal(stats.inactivos, 1);
+
+    // Parseo multi-año 2027 en frontend utils
+    const ene27 = await import(diagUtilsUrl).then((m) => m.parseMesTab('Ene-27'));
+    assert.deepEqual(ene27, {
+        mesTab: 'Ene-27',
+        anio: 2027,
+        mesNumero: 1,
+        daysInMonth: 31,
+    });
+});
+
+test('Multi-year Diagramas config routes 2026 and 2027 tabs without legacy env override collision', async (t) => {
+    const {
+        getDiagramasSpreadsheetId,
+        getDiagramasSpreadsheetsMap,
+        parseDiagramaMesTab,
+    } = require('../utils/sheetsConfig');
+
+    const prevLegacyEnv = process.env.ID_SPREADSHEET_DIAGRAMAS;
+    const prev2026Env = process.env.ID_SPREADSHEET_DIAGRAMAS_2026;
+    const prev2027Env = process.env.ID_SPREADSHEET_DIAGRAMAS_2027;
+    t.after(() => {
+        if (prevLegacyEnv === undefined) delete process.env.ID_SPREADSHEET_DIAGRAMAS;
+        else process.env.ID_SPREADSHEET_DIAGRAMAS = prevLegacyEnv;
+        if (prev2026Env === undefined) delete process.env.ID_SPREADSHEET_DIAGRAMAS_2026;
+        else process.env.ID_SPREADSHEET_DIAGRAMAS_2026 = prev2026Env;
+        if (prev2027Env === undefined) delete process.env.ID_SPREADSHEET_DIAGRAMAS_2027;
+        else process.env.ID_SPREADSHEET_DIAGRAMAS_2027 = prev2027Env;
+    });
+
+    delete process.env.ID_SPREADSHEET_DIAGRAMAS_2026;
+    delete process.env.ID_SPREADSHEET_DIAGRAMAS_2027;
+    process.env.ID_SPREADSHEET_DIAGRAMAS = '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
+
+    assert.equal(getDiagramasSpreadsheetId('Dic-26'), '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU');
+    assert.equal(getDiagramasSpreadsheetId('Ene-27'), '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
+    assert.equal(getDiagramasSpreadsheetId(2027), '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
+    assert.equal(getDiagramasSpreadsheetId({ mesTab: 'Feb-27' }), '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
+    assert.deepEqual(parseDiagramaMesTab('Ene-27'), { mesTab: 'Ene-27', anio: 2027, mesNumero: 1 });
+
+    const map = getDiagramasSpreadsheetsMap();
+    assert.equal(map['2026'], '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU');
+    assert.equal(map['2027'], '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
+
+    const { server, baseUrl } = await startTestServer();
+    t.after(() => server.close());
+
+    const statusRes = await fetch(`${baseUrl}/api/sync/diagramas/status`);
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.spreadsheetsPorAnio?.['2026'], '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU');
+    assert.equal(statusJson.spreadsheetsPorAnio?.['2027'], '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
 });

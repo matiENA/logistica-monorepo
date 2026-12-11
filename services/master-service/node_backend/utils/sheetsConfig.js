@@ -60,6 +60,103 @@ function getLatestCalendarioEntry(calendario) {
     return calendario[keys[keys.length - 1]];
 }
 
+function parseDiagramaMesTab(mesTab) {
+    const str = String(mesTab || '').trim();
+    const parts = str.split('-');
+    if (parts.length !== 2) return null;
+    const mIdx = mesesAbrev.findIndex((m) => m.toLowerCase() === parts[0].trim().toLowerCase());
+    const yyDigits = parts[1].replace(/\D/g, '');
+    if (mIdx === -1 || !yyDigits) return null;
+    const anio = yyDigits.length <= 2
+        ? parseInt('20' + yyDigits.padStart(2, '0'), 10)
+        : parseInt(yyDigits, 10);
+    const mesNumero = mIdx + 1;
+    const canonicalTab = `${mesesAbrev[mIdx]}-${String(anio).slice(-2)}`;
+    return { mesTab: canonicalTab, anio, mesNumero };
+}
+
+function getDiagramasSpreadsheetsMap(rawCfg = null) {
+    const raw = rawCfg || loadRawSheetsConfig();
+    const anual = raw.anual || {};
+    const map = {};
+
+    if (anual.diagramas_por_anio && typeof anual.diagramas_por_anio === 'object') {
+        for (const [k, v] of Object.entries(anual.diagramas_por_anio)) {
+            const yr = String(k).trim();
+            if (/^\d{4}$/.test(yr) && v) {
+                map[yr] = String(v).trim();
+            }
+        }
+    }
+
+    if (!map['2026'] && anual.diagramas_id) {
+        map['2026'] = String(anual.diagramas_id).trim();
+    }
+    if (!map['2027'] && anual.diagramas_2027_id) {
+        map['2027'] = String(anual.diagramas_2027_id).trim();
+    }
+
+    // Overrides explícitos por año: ID_SPREADSHEET_DIAGRAMAS_2026, ID_SPREADSHEET_DIAGRAMAS_2027, etc.
+    for (const [envKey, envVal] of Object.entries(process.env)) {
+        const m = envKey.match(/^ID_SPREADSHEET_DIAGRAMAS_(\d{4})$/);
+        if (m && envVal && String(envVal).trim()) {
+            map[m[1]] = String(envVal).trim();
+        }
+    }
+
+    // Env var legacy ID_SPREADSHEET_DIAGRAMAS aplica solo a 2026 si no hay override específico de 2026
+    // para jamás pisar 2027 ni otros años configurados en diagramas_por_anio.
+    if (process.env.ID_SPREADSHEET_DIAGRAMAS && !process.env.ID_SPREADSHEET_DIAGRAMAS_2026) {
+        map['2026'] = String(process.env.ID_SPREADSHEET_DIAGRAMAS).trim();
+    }
+
+    return map;
+}
+
+function getDiagramasSpreadsheetId(target = null, rawCfg = null) {
+    const map = getDiagramasSpreadsheetsMap(rawCfg);
+    let anio = null;
+
+    if (target instanceof Date && !isNaN(target.getTime())) {
+        anio = target.getFullYear();
+    } else if (typeof target === 'number' && Number.isFinite(target)) {
+        anio = target;
+    } else if (typeof target === 'string') {
+        const trimmed = target.trim();
+        if (/^\d{4}$/.test(trimmed)) {
+            anio = parseInt(trimmed, 10);
+        } else {
+            const parsed = parseDiagramaMesTab(trimmed);
+            if (parsed) anio = parsed.anio;
+        }
+    } else if (target && typeof target === 'object') {
+        if (target.anio !== undefined && target.anio !== null && !isNaN(Number(target.anio))) {
+            anio = parseInt(target.anio, 10);
+        } else if (target.mesTab) {
+            const parsed = parseDiagramaMesTab(target.mesTab);
+            if (parsed) anio = parsed.anio;
+        } else if (target.dateObj instanceof Date && !isNaN(target.dateObj.getTime())) {
+            anio = target.dateObj.getFullYear();
+        }
+    }
+
+    if (!anio || isNaN(anio)) {
+        anio = getFechaArgentina().getFullYear();
+    }
+
+    const exact = map[String(anio)];
+    if (exact) return exact;
+
+    const years = Object.keys(map).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    if (years.length > 0) {
+        const prevOrEqual = years.filter((y) => y <= anio);
+        const chosenYear = prevOrEqual.length > 0 ? prevOrEqual[prevOrEqual.length - 1] : years[years.length - 1];
+        return map[String(chosenYear)] || '';
+    }
+
+    return process.env.ID_SPREADSHEET_DIAGRAMAS || '';
+}
+
 /**
  * Retorna la configuración completa de IDs y pestañas combinando Env Vars > sheets.config.json.
  */
@@ -69,6 +166,11 @@ function getSheetConfig() {
     const anual = raw.anual || {};
     const perm = raw.permanente || {};
     const calendario = mensual.calendario || {};
+    const diagramasPorAnio = getDiagramasSpreadsheetsMap(raw);
+    const activeDiagramasId = getDiagramasSpreadsheetId({ dateObj: getFechaArgentina() }, raw)
+        || process.env.ID_SPREADSHEET_DIAGRAMAS
+        || anual.diagramas_id
+        || '';
 
     return {
         mensual: {
@@ -79,7 +181,8 @@ function getSheetConfig() {
             diasTransicionLecturaDual: Number(mensual.dias_transicion_lectura_dual) || 7
         },
         anual: {
-            diagramasId: process.env.ID_SPREADSHEET_DIAGRAMAS || anual.diagramas_id || '',
+            diagramasPorAnio,
+            diagramasId: activeDiagramasId,
             kmId: process.env.ID_SHEET_KM || process.env.SHEET_KM_ID || anual.km_id || '',
             kmTab: process.env.TAB_SHEET_KM || process.env.SHEET_KM_TAB || anual.km_tab || 'Reporte Novedades',
             confViajeId: process.env.CONF_SPREADSHEET_ID || anual.conf_viaje_id || ''
@@ -182,6 +285,9 @@ module.exports = {
     getActiveMovimientosConfig,
     getTargetMovimientosSheetsForDate,
     getDiagramasTabForDate,
+    parseDiagramaMesTab,
+    getDiagramasSpreadsheetsMap,
+    getDiagramasSpreadsheetId,
     loadRawSheetsConfig,
     findConfigPath
 };

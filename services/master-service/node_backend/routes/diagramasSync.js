@@ -17,6 +17,12 @@ const {
     mesesAbrev,
     serviceAccountAuth
 } = require('../utils/shared');
+const {
+    getSheetConfig,
+    getDiagramasSpreadsheetId,
+    getDiagramasSpreadsheetsMap,
+    parseDiagramaMesTab
+} = require('../utils/sheetsConfig');
 
 function normText(str) {
     if (!str) return '';
@@ -81,28 +87,52 @@ const blacklist = new Set([
 async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null, mesTabParam = null, anioParam = null, forceOverwrite = false) {
     const t0 = Date.now();
     const hoyAr = getFechaArgentina();
-    const { getSheetConfig } = require('../utils/sheetsConfig');
-    const spreadsheetId = getSheetConfig().anual.diagramasId || ID_SPREADSHEET_DIAGRAMAS;
-    const yyDefault = String(hoyAr.getFullYear()).slice(-2);
-    const defaultTab = `${mesesAbrev[hoyAr.getMonth()]}-${yyDefault}`;
+    const parsedParam = mesTabParam ? parseDiagramaMesTab(mesTabParam) : null;
+    const anioObjetivo = anioParam ? parseInt(anioParam, 10) : (parsedParam ? parsedParam.anio : hoyAr.getFullYear());
+    const spreadsheetId = getDiagramasSpreadsheetId({ mesTab: mesTabParam, anio: anioObjetivo, dateObj: hoyAr }) || ID_SPREADSHEET_DIAGRAMAS;
+    const yyTarget = String(anioObjetivo).slice(-2);
+    const defaultTab = `${mesesAbrev[hoyAr.getMonth()]}-${yyTarget}`;
     const mesTab = mesTabParam || await getTabName(spreadsheetId, defaultTab, defaultTab);
 
-    // Deducir mesNumero y anio dinámicamente desde el nombre de la pestaña (ej. 'Oct-26' -> mes 10, anio 2026)
+    // Deducir mesNumero y anio dinámicamente desde el nombre de la pestaña (ej. 'Dic-26' -> 12/2026, 'Ene-27' -> 1/2027)
     const tabParts = mesTab.split('-');
     const mIdx = mesesAbrev.findIndex(m => m.toLowerCase() === tabParts[0].toLowerCase());
     const mesNumero = mIdx !== -1 ? (mIdx + 1) : (hoyAr.getMonth() + 1);
-    const anio = anioParam ? parseInt(anioParam, 10) : (tabParts[1] ? parseInt('20' + tabParts[1].replace(/\D/g, ''), 10) : hoyAr.getFullYear());
+    const yyDigits = tabParts[1] ? tabParts[1].replace(/\D/g, '') : '';
+    const anio = anioParam
+        ? parseInt(anioParam, 10)
+        : (yyDigits ? parseInt((yyDigits.length <= 2 ? '20' + yyDigits.padStart(2, '0') : yyDigits), 10) : hoyAr.getFullYear());
     const mesStr = String(mesNumero).padStart(2, '0');
     const maxDays = new Date(anio, mesNumero, 0).getDate();
     
-    console.log(`🔄 [Partición 5 Auto-Sync] Sincronizando Días Diagrama (Pestaña: ${mesTab}, Mes: ${mesNumero}, Año: ${anio}, Días: ${maxDays}, Force: ${forceOverwrite})...`);
+    console.log(`🔄 [Partición 5 Auto-Sync] Sincronizando Días Diagrama (Spreadsheet: ${spreadsheetId}, Pestaña: ${mesTab}, Mes: ${mesNumero}, Año: ${anio}, Días: ${maxDays}, Force: ${forceOverwrite})...`);
 
     if (!db.isConfigured()) {
         console.warn("⚠️ [Partición 5] Base de datos no configurada en db.js");
         return { success: false, error: "DB not configured" };
     }
 
-    // 1. Obtener catálogo y estado preexistente
+    // 0. Prioridad Front -> DB -> Sheets: si hay ediciones pendientes en eor_sync_queue para esta pestaña,
+    //    volcarlas primero a Google Sheets antes de leer la planilla para jamás pisar un dato recién ingresado.
+    try {
+        const pendingQ = await db.query(
+            `SELECT COUNT(*)::int AS cnt
+             FROM public.eor_sync_queue
+             WHERE entidad = 'DIAGRAMA'
+               AND UPPER(COALESCE(destino_sheet, '')) = UPPER($1)
+               AND estado_sync = 'PENDIENTE'`,
+            [mesTab]
+        );
+        if ((pendingQ.rows[0]?.cnt || 0) > 0) {
+            const { executeSync } = require('./syncQueue');
+            console.log(`⚡ [Partición 5 Anti-Race] Drenando ${pendingQ.rows[0].cnt} edición(es) pendiente(s) hacia Sheets [${mesTab}] antes de leer...`);
+            await executeSync({ batchLimit: 50, dryRun: false });
+        }
+    } catch (qErr) {
+        console.warn(`⚠️ [Partición 5 Anti-Race] Advertencia verificando cola previa:`, qErr.message);
+    }
+
+    // 1. Obtener catálogo, estado preexistente y choferes protegidos por edición reciente/en vuelo en eor_sync_queue
     const pgDataRes = await db.query(`
         SELECT 
           (SELECT COALESCE(json_agg(json_build_object(
@@ -120,11 +150,21 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
               'nombre', UPPER(TRIM(nombre)),
               'legajo', legajo
             )), '[]'::json)
-           FROM public.choferes WHERE nombre IS NOT NULL) AS choferes;
+           FROM public.choferes WHERE nombre IS NOT NULL) AS choferes,
+          (SELECT COALESCE(json_agg(DISTINCT chofer_id), '[]'::json)
+           FROM public.eor_sync_queue
+           WHERE entidad = 'DIAGRAMA'
+             AND UPPER(COALESCE(destino_sheet, '')) = UPPER($2)
+             AND chofer_id IS NOT NULL
+             AND (
+               estado_sync IN ('PENDIENTE', 'EN_PROCESO')
+               OR (estado_sync = 'COMPLETADO' AND COALESCE(sincronizado_el, creado_el) > NOW() - INTERVAL '90 seconds')
+             )) AS protegidos_cola;
     `, [anio, mesTab, mesNumero]);
 
     const dbPreexistentes = pgDataRes.rows[0]?.preexistentes || [];
     const dbChoferes = pgDataRes.rows[0]?.choferes || [];
+    const protectedChoferIds = new Set(pgDataRes.rows[0]?.protegidos_cola || []);
 
     const diagDbMap = new Map();
     for (const d of dbPreexistentes) {
@@ -180,6 +220,12 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
         const choferId = choferesMap.get('NOM:' + normText(cleanNombre)) || 
                          (rawLegajo && rawLegajo !== '-' && rawLegajo !== 'null' ? choferesMap.get('LEG:' + rawLegajo) : null);
         if (!choferId) continue;
+
+        // Escudo Anti-Race: no sobrescribir desde Sheets si el chofer tiene una edición reciente/en vuelo en eor_sync_queue
+        if (!forceOverwrite && protectedChoferIds.has(choferId)) {
+            omitidosCount++;
+            continue;
+        }
 
         totalEvaluados++;
 
@@ -293,6 +339,8 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
 
     return {
         success: true,
+        spreadsheet_id: spreadsheetId,
+        anio,
         mes_tab: mesTab,
         total_evaluados: totalEvaluados,
         nuevos: nuevosCount,
@@ -303,48 +351,115 @@ async function sincronizarDiagramasDesdeSheets(cacheDatosGlobales = null, io = n
     };
 }
 
+async function fetchSpreadsheetTitles(spreadsheetId) {
+    if (!serviceAccountAuth || !spreadsheetId) return [];
+    try {
+        const resMeta = await serviceAccountAuth.request({
+            url: `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`
+        });
+        return (resMeta.data?.sheets || []).map(s => s.properties?.title).filter(Boolean);
+    } catch (errMeta) {
+        console.warn(`⚠️ [Partición 5] No se pudo consultar metadata de pestañas (${spreadsheetId}):`, errMeta.message);
+        return [];
+    }
+}
+
 /**
- * Sincroniza la ventana operativa activa (mes vigente + próximo mes si su pestaña ya existe en Sheets).
- * Evita que meses próximos (ej. Dic-26 al cierre de noviembre) queden sin datos o sin soporte de UPSERT.
+ * Sincroniza la ventana operativa activa multi-año:
+ *  - Días 1..diasTransicionLecturaDual del mes: incluye mes anterior (cierre tardío, ej. Dic-26 en Ene-27)
+ *  - Siempre: mes vigente (ej. Dic-26)
+ *  - Siempre que la pestaña exista en su libro: próximo mes (ej. Ene-27 en Sheet 2027 durante Dic-26)
  */
 async function sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales = null, io = null, ioDash = null, forceOverwrite = false) {
     const hoyAr = getFechaArgentina();
-    const { getSheetConfig } = require('../utils/sheetsConfig');
-    const spreadsheetId = getSheetConfig().anual.diagramasId || ID_SPREADSHEET_DIAGRAMAS;
+    const cfg = getSheetConfig();
+    const transitionDays = Number(cfg.mensual?.diasTransicionLecturaDual) || 7;
 
-    const curAnio = hoyAr.getFullYear();
-    const curTabTarget = `${mesesAbrev[hoyAr.getMonth()]}-${String(curAnio).slice(-2)}`;
+    const curDate = new Date(hoyAr.getFullYear(), hoyAr.getMonth(), 1);
+    const prevDate = new Date(hoyAr.getFullYear(), hoyAr.getMonth() - 1, 1);
+    const nextDate = new Date(hoyAr.getFullYear(), hoyAr.getMonth() + 1, 1);
 
-    const nextDate = new Date(curAnio, hoyAr.getMonth() + 1, 1);
-    const nextAnio = nextDate.getFullYear();
-    const nextTabTarget = `${mesesAbrev[nextDate.getMonth()]}-${String(nextAnio).slice(-2)}`;
+    const buildTarget = (d, required = false) => {
+        const anio = d.getFullYear();
+        const tabTarget = `${mesesAbrev[d.getMonth()]}-${String(anio).slice(-2)}`;
+        const spreadsheetId = getDiagramasSpreadsheetId({ anio, mesTab: tabTarget, dateObj: d }) || ID_SPREADSHEET_DIAGRAMAS;
+        return { anio, tabTarget, spreadsheetId, required };
+    };
 
-    let sheetTitles = [];
-    if (serviceAccountAuth) {
-        try {
-            const resMeta = await serviceAccountAuth.request({
-                url: `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`
-            });
-            sheetTitles = (resMeta.data?.sheets || []).map(s => s.properties?.title).filter(Boolean);
-        } catch (errMeta) {
-            console.warn('⚠️ [Partición 5] No se pudo consultar metadata de pestañas:', errMeta.message);
-        }
+    const targets = {};
+    if (hoyAr.getDate() <= transitionDays) {
+        targets.mes_anterior = buildTarget(prevDate, false);
+    }
+    targets.mes_actual = buildTarget(curDate, true);
+    targets.mes_siguiente = buildTarget(nextDate, false);
+
+    // Consultar metadata una sola vez por cada spreadsheetId involucrado (2026 y/o 2027)
+    const titlesBySheetId = new Map();
+    const uniqueSheetIds = Array.from(new Set(Object.values(targets).map(t => t.spreadsheetId).filter(Boolean)));
+    for (const sid of uniqueSheetIds) {
+        titlesBySheetId.set(sid, await fetchSpreadsheetTitles(sid));
     }
 
-    const findExactTab = (target) => sheetTitles.find(t => t.toLowerCase().trim() === target.toLowerCase());
-    const curTab = findExactTab(curTabTarget) || curTabTarget;
-    const resActual = await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, curTab, curAnio, forceOverwrite);
+    const findExactTab = (sheetId, target) => {
+        const list = titlesBySheetId.get(sheetId) || [];
+        return list.find(t => t.toLowerCase().trim() === target.toLowerCase());
+    };
 
-    const nextTab = findExactTab(nextTabTarget);
-    let resSiguiente = null;
-    if (nextTab) {
-        resSiguiente = await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, nextTab, nextAnio, forceOverwrite);
+    const ejecutarTarget = async (t) => {
+        if (!t || !t.spreadsheetId) return null;
+        const exactTab = findExactTab(t.spreadsheetId, t.tabTarget);
+        if (!exactTab && !t.required) return null;
+        const tabToSync = exactTab || t.tabTarget;
+        try {
+            return await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, tabToSync, t.anio, forceOverwrite);
+        } catch (err) {
+            if (t.required) throw err;
+            console.warn(`⚠️ [Partición 5 Ventana] Fallo no bloqueante en ${tabToSync} (${t.spreadsheetId}):`, err.message);
+            return { success: false, mes_tab: tabToSync, anio: t.anio, spreadsheet_id: t.spreadsheetId, error: err.message };
+        }
+    };
+
+    const resAnterior = targets.mes_anterior ? await ejecutarTarget(targets.mes_anterior) : null;
+    const resActual = await ejecutarTarget(targets.mes_actual);
+    const resSiguiente = await ejecutarTarget(targets.mes_siguiente);
+
+    return {
+        success: true,
+        mes_anterior: resAnterior,
+        mes_actual: resActual,
+        mes_siguiente: resSiguiente
+    };
+}
+
+/**
+ * Sincroniza todas las pestañas mensuales (Ene-YY..Dic-YY) existentes en la planilla de un año dado.
+ */
+async function sincronizarAnioCompletoDiagramas(cacheDatosGlobales = null, io = null, ioDash = null, anioTarget = null, forceOverwrite = false) {
+    const hoyAr = getFechaArgentina();
+    const anio = anioTarget ? parseInt(anioTarget, 10) : hoyAr.getFullYear();
+    const spreadsheetId = getDiagramasSpreadsheetId({ anio }) || ID_SPREADSHEET_DIAGRAMAS;
+    const titles = await fetchSpreadsheetTitles(spreadsheetId);
+    const yy = String(anio).slice(-2);
+
+    const monthTabs = titles.filter((t) => {
+        const parsed = parseDiagramaMesTab(t);
+        return parsed && parsed.anio === anio && t.trim().endsWith(`-${yy}`);
+    });
+
+    monthTabs.sort((a, b) => (parseDiagramaMesTab(a)?.mesNumero || 0) - (parseDiagramaMesTab(b)?.mesNumero || 0));
+
+    const resultados = [];
+    for (const tab of monthTabs) {
+        const r = await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, tab, anio, forceOverwrite);
+        resultados.push(r);
     }
 
     return {
         success: true,
-        mes_actual: resActual,
-        mes_siguiente: resSiguiente
+        anio,
+        spreadsheet_id: spreadsheetId,
+        pestanas_procesadas: monthTabs,
+        resultados
     };
 }
 
@@ -354,11 +469,18 @@ module.exports = function(cacheDatosGlobales, io, ioDash) {
     // POST /api/sync/diagramas o /api/sync/diagramas/sync
     router.post(['/', '/sync', '/sync-supabase'], async (req, res) => {
         try {
-            const { mesTab, anio, forceOverwrite, overwrite } = req.body || {};
+            const { mesTab, anio, forceOverwrite, overwrite, allTabs } = req.body || {};
             const isOverwrite = Boolean(forceOverwrite || overwrite);
-            const resultado = mesTab
-                ? await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, mesTab, anio, isOverwrite)
-                : await sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, isOverwrite);
+            const isAllTabs = Boolean(allTabs || req.query?.allTabs === 'true');
+
+            let resultado;
+            if (isAllTabs) {
+                resultado = await sincronizarAnioCompletoDiagramas(cacheDatosGlobales, io, ioDash, anio, isOverwrite);
+            } else if (mesTab) {
+                resultado = await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, mesTab, anio, isOverwrite);
+            } else {
+                resultado = await sincronizarVentanaDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, isOverwrite);
+            }
             res.json(resultado);
         } catch (err) {
             console.error('❌ Error en sincronización de diagramas:', err.message);
@@ -371,7 +493,8 @@ module.exports = function(cacheDatosGlobales, io, ioDash) {
         res.json({
             servicio: 'Partición 5: Sincronizador de Días Diagrama (Google Sheets -> Supabase)',
             estado: 'activo',
-            spreadsheetId: process.env.ID_SPREADSHEET_DIAGRAMAS || ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU'
+            spreadsheetId: getDiagramasSpreadsheetId() || ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU',
+            spreadsheetsPorAnio: getDiagramasSpreadsheetsMap()
         });
     });
 
@@ -380,3 +503,4 @@ module.exports = function(cacheDatosGlobales, io, ioDash) {
 
 module.exports.sincronizarDiagramasDesdeSheets = sincronizarDiagramasDesdeSheets;
 module.exports.sincronizarVentanaDiagramasDesdeSheets = sincronizarVentanaDiagramasDesdeSheets;
+module.exports.sincronizarAnioCompletoDiagramas = sincronizarAnioCompletoDiagramas;

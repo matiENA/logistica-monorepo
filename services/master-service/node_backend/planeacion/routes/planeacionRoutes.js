@@ -278,8 +278,9 @@ const patchProcesoSchema = zod_1.z.object({
     zoneId: zod_1.z.string().uuid().optional(),
     estado: zod_1.z.enum(['adentro', 'afuera']).nullable().optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
-    targetEstado: zod_1.z.enum(['LLEGADA', 'INICIO']).optional(),
+    targetEstado: zod_1.z.enum(['LLEGADA', 'INICIO', 'PENDIENTE']).optional(),
     encargadoId: zod_1.z.string().uuid().nullable().optional(),
+    encargadosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     action: zod_1.z.enum([
         'INICIAR',
         'FINALIZAR',
@@ -287,6 +288,7 @@ const patchProcesoSchema = zod_1.z.object({
         'DESHACER_INICIO',
         'DESHACER',
         'REVERTIR_A_HOLD',
+        'MOVER_A_PENDIENTE_TALLER',
         'VOLVER_A_RESERVADO',
         'REINTEGRAR_A_PREASIGNADO',
         'ARCHIVAR',
@@ -311,6 +313,7 @@ const createHoldSchema = zod_1.z.object({
     orden: zod_1.z.number().min(0).optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     encargadoId: zod_1.z.string().uuid().nullable().optional(),
+    encargadosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     notaPlanificacion: zod_1.z.string().max(1000).nullable().optional(),
     procesoOrigenId: zod_1.z.string().uuid().nullable().optional(),
 });
@@ -348,19 +351,13 @@ const patchHoldSchema = zod_1.z.object({
     orden: zod_1.z.number().min(0).optional(),
     usuariosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     encargadoId: zod_1.z.string().uuid().nullable().optional(),
+    encargadosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     notaPlanificacion: zod_1.z.string().max(1000).nullable().optional(),
 });
 const activarHoldSchema = zod_1.z.object({
     boxId: zod_1.z.string().uuid().nullable().optional(),
     iniciarInmediato: zod_1.z.boolean().optional(),
     estado: zod_1.z.enum(['adentro', 'afuera']).nullable().optional(),
-});
-const archiveColdSchema = zod_1.z.object({
-    retencion: zod_1.z
-        .string()
-        .trim()
-        .regex(/^\d+\s+(seconds?|minutes?|hours?|days?|weeks?)$/i, 'Intervalo de retención inválido (ej: "7 days")')
-        .optional(),
 });
 const loginTallerSchema = zod_1.z.object({
     nombre_usuario: zod_1.z.string().trim().min(1, 'El nombre de usuario es requerido'),
@@ -638,13 +635,13 @@ function createPlaneacionRouter(io) {
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v11-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v11"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v13-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v13"`
                 : sectorZoneId
                     ? includeTimelines
-                        ? `${snapshot.etag.slice(0, -1)}-taller-v12-${sectorZoneId}"`
-                        : `${snapshot.etag.slice(0, -1)}-qr-v12-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v12"`;
+                        ? `${snapshot.etag.slice(0, -1)}-taller-v14-${sectorZoneId}"`
+                        : `${snapshot.etag.slice(0, -1)}-qr-v14-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v14"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -929,7 +926,6 @@ function createPlaneacionRouter(io) {
                 zone_id: result.zone_id,
                 zone_name: result.zone_name,
                 salida_at: u.salida_at || new Date().toISOString(),
-                salio_con_pendientes: Boolean(u.salio_con_pendientes),
             });
         }
         catch (err) {
@@ -1148,39 +1144,7 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error reordenando procesos del circuito');
         }
     });
-    // Sweep semanal hacia base.procesos_cold (circuitos cerrados con >= retencion, default '7 days')
-    router.post('/board/archive-cold', async (req, res) => {
-        if (!(await requireCoordinacionAuth(req, res, 'ejecutar el archivado a cold')))
-            return;
-        const parsed = archiveColdSchema.safeParse(req.body || {});
-        if (!parsed.success) {
-            res.status(400).json({ success: false, error: parsed.error.flatten() });
-            return;
-        }
-        try {
-            const retencion = parsed.data.retencion || '7 days';
-            const result = await hotRamBaseService_js_1.hotRamBaseService.ejecutarSweepSemanalCold(retencion);
-            if (result.archivedRows > 0 || result.archivedCircuits > 0) {
-                hotRamBaseService_js_1.hotRamBaseService.invalidate();
-                const snap = await hotRamBaseService_js_1.hotRamBaseService.hydrateBoard();
-                io.emit('planeacion_board_updated', {
-                    reason: 'cold_sweep',
-                    archivedRows: result.archivedRows,
-                    archivedCircuits: result.archivedCircuits,
-                    updatedAt: snap.updatedAt,
-                });
-            }
-            res.json({
-                success: true,
-                retencion,
-                ...result,
-            });
-        }
-        catch (err) {
-            sendRouteError(res, err, 'Error ejecutando archivado semanal a base.procesos_cold');
-        }
-    });
-    // C2 On-Demand: Procesos finalizados paginados (ventana reciente base.procesos + store semanal base.procesos_cold)
+    // C2 On-Demand: Estadías físicas finalizadas paginadas (base.ubicacion)
     router.get('/finalizados', async (req, res) => {
         if (!(await requireTallerOrCoordinacionAuth(req, res, 'consultar procesos finalizados')))
             return;
@@ -1327,31 +1291,32 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error actualizando proceso');
         }
     });
-    // Completar asignación individual de encargado en card mergeada de zona (Checkbox propio + delegación ACID)
-    router.post('/procesos/:id/completar-asignacion', async (req, res) => {
-        const auth = await requireTallerOrCoordinacionAuth(req, res, 'completar asignación de zona');
+    // Completar intervención individual de encargado en base.circuitos_intervenciones (Checkbox propio, 100% desacoplado de boxes)
+    const handleCompletarIntervencion = async (req, res) => {
+        const auth = await requireTallerOrCoordinacionAuth(req, res, 'completar intervención de zona');
         if (!auth)
             return;
-        const procesoId = String(req.params.id || '').trim();
-        if (!UUID_REGEX.test(procesoId)) {
-            res.status(400).json({ success: false, error: 'ID de proceso inválido.' });
+        const targetId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(targetId)) {
+            res.status(400).json({ success: false, error: 'ID de intervención inválido.' });
             return;
         }
         try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.completarAsignacionZona(procesoId, auth.userId);
+            const result = await hotRamBaseService_js_1.hotRamBaseService.completarAsignacionZona(targetId, auth.userId);
             io.emit('planeacion_board_updated', {
                 action: 'ASIGNACION_COMPLETADA',
+                intervencionId: result.completedIntervencionId,
                 procesoId: result.completedProcesoId,
-                ...(result.zone_id || result.zoneId ? { zoneId: result.zone_id || result.zoneId } : {}),
-                delegatedToProcesoId: result.delegatedTo?.proceso_id ?? null,
                 updatedAt: Date.now(),
             });
             res.json({ success: true, ...result });
         }
         catch (err) {
-            sendRouteError(res, err, 'Error completando asignación de zona');
+            sendRouteError(res, err, 'Error completando intervención de zona');
         }
-    });
+    };
+    router.post('/procesos/:id/completar-asignacion', handleCompletarIntervencion);
+    router.post('/intervenciones/:id/completar', handleCompletarIntervencion);
     // Confirmar entrega de proceso TERMINADO hacia siguiente zona (Encargado de Zona o Coordinación)
     router.post('/procesos/:id/entregar', async (req, res) => {
         const auth = await requireTallerOrCoordinacionAuth(req, res, 'confirmar entrega de proceso');

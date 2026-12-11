@@ -136,6 +136,7 @@ export const useUpdateDiagramaRange = (choferId) => {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: ['upsert_diagrama', choferId],
     mutationFn: async ({ updatesPorMes, monthsMap, usuario }) => {
       if (!choferId) throw new Error('ID de chofer requerido para actualizar diagrama');
       const usuarioActivo = usuario || localStorage.getItem('usuarioActivo') || 'OPERADOR';
@@ -225,6 +226,44 @@ export const useUpdateDiagramaRange = (choferId) => {
       return { prevCalendars, prevDetail, prevDiaria };
     },
 
+    // Consolidar respuesta autoritativa de PostgreSQL en caché sin parpadeo ni retroceso de Optimistic UI
+    onSuccess: (res) => {
+      const actualizados = Array.isArray(res?.actualizados) ? res.actualizados : [];
+      if (actualizados.length === 0) return;
+
+      // Si hay otra mutación consecutiva en vuelo del mismo chofer, no pisar su estado optimista más nuevo
+      if (queryClient.isMutating({ mutationKey: ['upsert_diagrama', choferId] }) > 1) {
+        return;
+      }
+
+      const byTab = new Map(actualizados.map((r) => [r.mes_tab, r]));
+      queryClient.setQueriesData(
+        { queryKey: queryKeys.individual.calendar(choferId) },
+        (oldData) => {
+          if (!oldData || !Array.isArray(oldData.months)) return oldData;
+          const nextMonths = oldData.months.map((m) => {
+            const serverRow = byTab.get(m.mes_tab);
+            if (!serverRow) return m;
+            return {
+              ...m,
+              diagrama_id: serverRow.diagrama_id || m.diagrama_id,
+              tira_dias: serverRow.tira_dias,
+              contabilizador: serverRow.contabilizador || m.contabilizador,
+            };
+          });
+          const nextMonthsMap = {};
+          nextMonths.forEach((m) => {
+            if (m.mes_tab) nextMonthsMap[m.mes_tab] = m;
+          });
+          return {
+            ...oldData,
+            months: nextMonths,
+            monthsMap: nextMonthsMap,
+          };
+        }
+      );
+    },
+
     // Rollback ante errores
     onError: (err, vars, context) => {
       console.warn('⚠️ [useUpdateDiagramaRange] Error en mutación de diagrama, ejecutando rollback:', err.message);
@@ -239,13 +278,15 @@ export const useUpdateDiagramaRange = (choferId) => {
       }
     },
 
-    // Sincronización canónica posterior con las SQL Views
+    // Sincronización canónica posterior con las SQL Views (solo cuando no quedan ediciones consecutivas en vuelo)
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.individual.calendar(choferId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.individual.detail(choferId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.diaria.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.flota.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.diagramas.mensual() });
+      if (queryClient.isMutating({ mutationKey: ['upsert_diagrama', choferId] }) <= 1) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.individual.calendar(choferId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.individual.detail(choferId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.diaria.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.flota.all });
+        queryClient.invalidateQueries({ queryKey: queryKeys.diagramas.mensual() });
+      }
     },
   });
 };

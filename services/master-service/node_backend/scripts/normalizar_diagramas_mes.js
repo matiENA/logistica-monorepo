@@ -27,7 +27,9 @@ if (!process.env.DATABASE_URL) {
     require('dotenv').config({ path: path.join(__dirname, '../extractor_local/.env') });
 }
 
-let ID_SPREADSHEET_DIAGRAMAS = process.env.ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
+const { getDiagramasSpreadsheetId } = require('../utils/sheetsConfig');
+let OVERRIDE_SPREADSHEET_ID = null;
+const DEFAULT_DIAGRAMAS_ID = process.env.ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
 const mesesAbrev = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 // Parsing CLI args
@@ -42,7 +44,7 @@ for (const arg of args) {
     } else if (arg.startsWith('--mes=')) {
         targetTabs = [arg.replace('--mes=', '').trim()];
     } else if (arg.startsWith('--id=')) {
-        ID_SPREADSHEET_DIAGRAMAS = arg.replace('--id=', '').trim();
+        OVERRIDE_SPREADSHEET_ID = arg.replace('--id=', '').trim();
     }
 }
 
@@ -124,7 +126,13 @@ const blacklist = new Set([
     'DIAGRAMA', 'TOTAL', 'CHOFER', 'NOMBRE', 'FECHA', 'PASIVO EN BASE', 'PASIVO', 'NOMENCLATURAS'
 ]);
 
-async function getDoc() {
+const docsBySpreadsheetId = new Map();
+
+async function getDoc(spreadsheetId) {
+    const targetId = OVERRIDE_SPREADSHEET_ID || spreadsheetId || DEFAULT_DIAGRAMAS_ID;
+    if (docsBySpreadsheetId.has(targetId)) {
+        return docsBySpreadsheetId.get(targetId);
+    }
     let creds = null;
     const credPaths = [
         path.join(__dirname, '../extractor_local/service_account.json'),
@@ -154,8 +162,9 @@ async function getDoc() {
         scopes: ['https://www.googleapis.com/auth/spreadsheets']
     });
 
-    const doc = new GoogleSpreadsheet(ID_SPREADSHEET_DIAGRAMAS, serviceAccountAuth);
+    const doc = new GoogleSpreadsheet(targetId, serviceAccountAuth);
     await doc.loadInfo();
+    docsBySpreadsheetId.set(targetId, doc);
     return doc;
 }
 
@@ -221,7 +230,7 @@ async function normalizarMes(pool, doc, mesTab) {
     // 2. Leer hoja de Google Sheets
     const sheet = doc.sheetsByTitle[mesTab];
     if (!sheet) {
-        console.warn(`⚠️ Pestaña '${mesTab}' no existe en el spreadsheet ${ID_SPREADSHEET_DIAGRAMAS}`);
+        console.warn(`⚠️ Pestaña '${mesTab}' no existe en el spreadsheet ${doc.spreadsheetId}`);
         return { success: false, error: 'Pestaña inexistente' };
     }
 
@@ -428,11 +437,12 @@ async function main() {
     console.log(`========================================================================`);
 
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    const doc = await getDoc();
 
     const report = [];
     for (const tab of targetTabs) {
         try {
+            const targetSheetId = OVERRIDE_SPREADSHEET_ID || getDiagramasSpreadsheetId({ mesTab: tab }) || DEFAULT_DIAGRAMAS_ID;
+            const doc = await getDoc(targetSheetId);
             const res = await normalizarMes(pool, doc, tab);
             report.push(res);
         } catch (err) {
