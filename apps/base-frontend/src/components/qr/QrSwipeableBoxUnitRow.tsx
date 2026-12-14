@@ -11,6 +11,7 @@ interface QrSwipeableBoxUnitRowProps {
   card: PlaneacionCard;
   estado: EstadoBox;
   currentUserId?: string | null;
+  isFocused?: boolean;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
   onTapUnit: () => void;
@@ -25,6 +26,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   card,
   estado,
   currentUserId = null,
+  isFocused = false,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
   onTapUnit,
@@ -125,7 +127,12 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   });
 
   return (
-    <div className="relative overflow-hidden select-none">
+    <div
+      data-qr-card-id={card.proceso_id}
+      className={`relative overflow-hidden select-none ${
+        isFocused ? 'ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400' : ''
+      }`}
+    >
       {/* Fondo revelado al deslizar -> Pasar a Terminados */}
       <div
         aria-hidden="true"

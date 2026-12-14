@@ -947,6 +947,17 @@ export interface PlaneacionBoardUpdateEvent {
     circuitoId?: string;
     zoneName?: string;
   };
+  coEncargadoMovedIds?: string[];
+  movedNotification?: {
+    title: string;
+    body: string;
+    procesoId?: string;
+    circuitoId?: string;
+    zoneName?: string;
+    boxId?: string;
+    boxName?: string;
+    stage?: 'LLEGADA' | 'INICIO';
+  };
   updatedAt?: number;
 }
 

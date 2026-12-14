@@ -101,6 +101,7 @@ dependencies {
 
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging-ktx")
+    implementation("com.google.firebase:firebase-crashlytics-ktx")
 }
 
 val googleServicesFile = file("google-services.json")
@@ -108,6 +109,7 @@ if (googleServicesFile.exists()) {
     val rawGs = googleServicesFile.readText()
     if (rawGs.contains("\"$targetApplicationId\"")) {
         apply(plugin = "com.google.gms.google-services")
+        apply(plugin = "com.google.firebase.crashlytics")
     } else {
         logger.warn(
             "⚠️ [BaseQR] google-services.json existe pero no contiene package_name '$targetApplicationId'. " +

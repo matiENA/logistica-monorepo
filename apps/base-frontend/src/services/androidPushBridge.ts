@@ -6,6 +6,8 @@ declare global {
       getFcmToken?: () => string;
       getAppVersion?: () => string;
       getPushDiagnostics?: () => string;
+      setCrashlyticsContext?: (userName: string, role: string) => void;
+      requestDiagnosticTestCrash?: (confirmToken: string) => void;
       retryFcmToken?: () => void;
       clearWebCache?: () => void;
     };
@@ -55,6 +57,18 @@ export function getAndroidAppVersion(): string {
 
 export function isInsideAndroidBridge(): boolean {
   return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+}
+
+export function requestAndroidCrashlyticsTest(): boolean {
+  if (typeof window === 'undefined') return false;
+  const trigger = window.AndroidBridge?.requestDiagnosticTestCrash;
+  if (typeof trigger !== 'function') return false;
+  try {
+    trigger('BASEQR_CRASH_TEST');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function getAndroidPushDiagnostics(): AndroidPushDiagnostics | null {
@@ -119,11 +133,20 @@ export async function registerAndroidPushTokenIfAvailable(
 }
 
 export function syncAndroidPushWithRetry(
-  user: { id: string; rol?: string } | null,
+  user: { id: string; nombre_usuario?: string; rol?: string } | null,
   onDiagnosticWarning?: (message: string) => void
 ): () => void {
   if (!user?.id || user.rol !== 'encargado_zona' || !isInsideAndroidBridge()) {
     return () => {};
+  }
+
+  try {
+    window.AndroidBridge?.setCrashlyticsContext?.(
+      user.nombre_usuario || user.id,
+      user.rol || 'encargado_zona'
+    );
+  } catch {
+    // ignore
   }
 
   let cancelled = false;

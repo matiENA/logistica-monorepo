@@ -44,6 +44,13 @@ export function useQrZoneBoard(
     body: string;
     procesoId?: string;
     intervencionId: string;
+  }) => void,
+  onCoEncargadoMovedNotification?: (notif: {
+    title: string;
+    body: string;
+    procesoId?: string;
+    boxId?: string;
+    stage?: 'LLEGADA' | 'INICIO';
   }) => void
 ) {
   const [board, setBoard] = useState<QrZoneBoardData | null>(null);
@@ -56,6 +63,8 @@ export function useQrZoneBoard(
   onAssignedNotificationRef.current = onAssignedNotification;
   const onTerminadoPendingTaskRef = useRef(onTerminadoPendingTask);
   onTerminadoPendingTaskRef.current = onTerminadoPendingTask;
+  const onCoEncargadoMovedRef = useRef(onCoEncargadoMovedNotification);
+  onCoEncargadoMovedRef.current = onCoEncargadoMovedNotification;
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasBoardRef = useRef(false);
 
@@ -116,6 +125,19 @@ export function useQrZoneBoard(
           title: payload.notification?.title || 'Nueva asignación',
           body: payload.notification?.body || 'Tenés una unidad asignada en Pendientes.',
           holdId: payload.notification?.holdId || payload.holdId,
+        });
+      }
+      if (
+        userId &&
+        Array.isArray(payload?.coEncargadoMovedIds) &&
+        payload.coEncargadoMovedIds.includes(userId)
+      ) {
+        onCoEncargadoMovedRef.current?.({
+          title: payload.movedNotification?.title || 'Unidad ubicada en zona',
+          body: payload.movedNotification?.body || 'Tenés una tarea pendiente en esta zona.',
+          procesoId: payload.movedNotification?.procesoId || payload.procesoId,
+          boxId: payload.movedNotification?.boxId,
+          stage: payload.movedNotification?.stage,
         });
       }
       if (

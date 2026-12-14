@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -10,6 +10,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { GerLogo } from '../common/GerLogo';
+import { MisTareasDropdown } from '../common/MisTareasDropdown';
+import {
+  isInsideAndroidBridge,
+  requestAndroidCrashlyticsTest,
+} from '../../services/androidPushBridge';
+import type { MyZoneInterventionItem } from '../../hooks/useMyZoneInterventions';
 import type { EncargadoZonaSession } from '../../services/qrApi';
 import type { QrThemeMode } from '../../hooks/useQrTheme';
 
@@ -24,6 +30,8 @@ interface QrMobileShellProps {
   boxesOcupados: number;
   totalBoxes: number;
   terminadosCount: number;
+  myTaskItems?: MyZoneInterventionItem[];
+  onSelectMyTask?: (item: MyZoneInterventionItem) => void;
   onSelectTab: (tab: FieldTab) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
@@ -50,17 +58,44 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
   boxesOcupados,
   totalBoxes,
   terminadosCount,
+  myTaskItems = [],
+  onSelectMyTask,
   onSelectTab,
   onToggleTheme,
   onLogout,
   children,
 }) => {
+  const crashTapStateRef = useRef<{ count: number; startedAt: number }>({
+    count: 0,
+    startedAt: 0,
+  });
+
+  const handleDiagnosticLogoTap = () => {
+    if (!isInsideAndroidBridge()) return;
+    const now = Date.now();
+    const state = crashTapStateRef.current;
+    if (now - state.startedAt > 3000) {
+      crashTapStateRef.current = { count: 1, startedAt: now };
+      return;
+    }
+    const nextCount = state.count + 1;
+    if (nextCount >= 7) {
+      crashTapStateRef.current = { count: 0, startedAt: 0 };
+      requestAndroidCrashlyticsTest();
+    } else {
+      crashTapStateRef.current = { count: nextCount, startedAt: state.startedAt };
+    }
+  };
+
   return (
     <div className="min-h-[100dvh] bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex flex-col transition-colors duration-150">
       {/* Header compacto (56px + safe-area-inset-top, targets >= 44px, Light Default + Toggle Dark) */}
       <header className="sticky top-0 z-20 min-h-[3.5rem] pt-[env(safe-area-inset-top)] bg-white dark:bg-[#11161F] border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <div
+            onClick={handleDiagnosticLogoTap}
+            className="w-9 h-9 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0"
+          >
             <GerLogo className="w-7 h-7" />
           </div>
 
@@ -75,7 +110,15 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onSelectMyTask && (
+            <MisTareasDropdown
+              items={myTaskItems}
+              theme="auto"
+              onSelectItem={onSelectMyTask}
+            />
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -97,7 +140,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
             className="h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             <LogOut className="w-4 h-4" strokeWidth={2} aria-hidden="true" focusable="false" />
-            <span>Salir</span>
+            <span className="hidden min-[420px]:inline">Salir</span>
           </button>
         </div>
       </header>

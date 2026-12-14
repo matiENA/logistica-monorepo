@@ -100,6 +100,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
         return (
           <article
             key={card.proceso_id}
+            data-qr-card-id={card.proceso_id}
             className={`w-full text-left rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-2.5 transition-all ${
               isFocused
                 ? 'ring-2 ring-emerald-500 border-emerald-500 dark:border-emerald-400'

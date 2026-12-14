@@ -2,6 +2,7 @@ package com.transer.baseqr
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -63,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.firebase.FirebaseApp
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 
@@ -100,6 +102,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         BaseQrFirebaseMessagingService.ensureNotificationChannel(this)
+        initCrashlytics()
         requestStartupPermissions()
         initFirebaseTokenSync()
 
@@ -137,6 +140,18 @@ class MainActivity : ComponentActivity() {
                         },
                         getPushDiagnosticsJson = { buildPushDiagnosticsJson() },
                         onRetryFcmToken = { fetchFcmToken(resetBackoff = true) },
+                        onWebMainFrameError = { code, desc ->
+                            recordCrashlyticsNonFatal(
+                                "webview_main_frame_error code=$code desc=$desc",
+                                IllegalStateException("WebView load error ($code): $desc")
+                            )
+                        },
+                        onSetCrashlyticsContext = { userName, role ->
+                            setCrashlyticsOperatorContext(userName, role)
+                        },
+                        onRequestDiagnosticTestCrash = {
+                            showDiagnosticTestCrashPrompt()
+                        },
                         onRequestCameraPermission = { request ->
                             val originHost = request.origin?.host.orEmpty()
                             val allowedHost = Uri.parse(BuildConfig.BASE_QR_URL).host.orEmpty()
@@ -220,10 +235,7 @@ class MainActivity : ComponentActivity() {
             fcmRetryAttempt = 0
         }
         try {
-            if (FirebaseApp.getApps(this).isEmpty()) {
-                FirebaseApp.initializeApp(this)
-            }
-            if (FirebaseApp.getApps(this).isEmpty()) {
+            if (!ensureFirebaseAppReady()) {
                 lastFcmError = "firebase_app_not_initialized"
                 return
             }
@@ -241,10 +253,12 @@ class MainActivity : ComponentActivity() {
                 }
                 .addOnFailureListener { err ->
                     lastFcmError = "${err.javaClass.simpleName}: ${err.message ?: "unknown"}".take(160)
+                    recordCrashlyticsNonFatal("fcm_token_fetch_failed attempt=$fcmRetryAttempt", err)
                     scheduleFcmRetry()
                 }
         } catch (err: Throwable) {
             lastFcmError = "${err.javaClass.simpleName}: ${err.message ?: "init_error"}".take(160)
+            recordCrashlyticsNonFatal("fcm_token_fetch_exception attempt=$fcmRetryAttempt", err)
             scheduleFcmRetry()
         }
     }
@@ -263,11 +277,7 @@ class MainActivity : ComponentActivity() {
 
     private fun buildPushDiagnosticsJson(): String {
         val savedToken = BaseQrFirebaseMessagingService.getSavedFcmToken(this)
-        val hasFirebase = try {
-            FirebaseApp.getApps(this).isNotEmpty()
-        } catch (_: Throwable) {
-            false
-        }
+        val hasFirebase = ensureFirebaseAppReady()
         val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 this,
@@ -294,6 +304,76 @@ class MainActivity : ComponentActivity() {
             put("appVersion", BuildConfig.APP_VERSION_LABEL)
             put("sdkInt", Build.VERSION.SDK_INT)
         }.toString()
+    }
+
+    private fun ensureFirebaseAppReady(): Boolean {
+        return try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+            FirebaseApp.getApps(this).isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun initCrashlytics() {
+        if (!ensureFirebaseAppReady()) return
+        try {
+            FirebaseCrashlytics.getInstance().apply {
+                setCrashlyticsCollectionEnabled(true)
+                setCustomKey("app_version", BuildConfig.APP_VERSION_LABEL)
+                setCustomKey("device_model", "${Build.MANUFACTURER} ${Build.MODEL}".take(64))
+                setCustomKey("sdk_int", Build.VERSION.SDK_INT)
+            }
+        } catch (_: Throwable) {
+            // Compilado sin Crashlytics o sin google-services.json
+        }
+    }
+
+    private fun setCrashlyticsOperatorContext(userName: String, role: String) {
+        if (!ensureFirebaseAppReady()) return
+        try {
+            val cleanUser = userName.trim().take(64)
+            val cleanRole = role.trim().take(32)
+            FirebaseCrashlytics.getInstance().apply {
+                if (cleanUser.isNotEmpty()) setUserId(cleanUser)
+                if (cleanRole.isNotEmpty()) setCustomKey("operator_role", cleanRole)
+            }
+        } catch (_: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun recordCrashlyticsNonFatal(tag: String, err: Throwable) {
+        if (!ensureFirebaseAppReady()) return
+        try {
+            FirebaseCrashlytics.getInstance().apply {
+                log(tag.take(180))
+                recordException(err)
+            }
+        } catch (_: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun showDiagnosticTestCrashPrompt() {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            AlertDialog.Builder(this)
+                .setTitle("Prueba de Crashlytics")
+                .setMessage(
+                    "¿Forzar una falla de prueba en Base QR ${BuildConfig.APP_VERSION_LABEL}? " +
+                        "Luego reabrí la app para enviar el informe a Firebase."
+                )
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Forzar falla") { _, _ ->
+                    mainHandler.post {
+                        throw RuntimeException("BaseQR Test Crash (${BuildConfig.APP_VERSION_LABEL})")
+                    }
+                }
+                .show()
+        }
     }
 
     private fun extractNotificationNav(intent: Intent?): Pair<String, String>? {
@@ -347,7 +427,9 @@ private class AndroidWebBridge(
     private val appContext: Context,
     private val getWebView: () -> WebView?,
     private val getPushDiagnosticsJson: () -> String,
-    private val onRetryFcmToken: () -> Unit
+    private val onRetryFcmToken: () -> Unit,
+    private val onSetCrashlyticsContext: (String, String) -> Unit,
+    private val onRequestDiagnosticTestCrash: () -> Unit
 ) {
     @JavascriptInterface
     fun getFcmToken(): String = BaseQrFirebaseMessagingService.getSavedFcmToken(appContext)
@@ -357,6 +439,22 @@ private class AndroidWebBridge(
 
     @JavascriptInterface
     fun getPushDiagnostics(): String = getPushDiagnosticsJson()
+
+    @JavascriptInterface
+    fun setCrashlyticsContext(userName: String?, role: String?) {
+        onSetCrashlyticsContext(userName.orEmpty(), role.orEmpty())
+    }
+
+    @JavascriptInterface
+    fun requestDiagnosticTestCrash(confirmToken: String?) {
+        if (confirmToken != "BASEQR_CRASH_TEST") return
+        val wv = getWebView()
+        if (wv != null) {
+            wv.post { onRequestDiagnosticTestCrash() }
+        } else {
+            onRequestDiagnosticTestCrash()
+        }
+    }
 
     @JavascriptInterface
     fun retryFcmToken() {
@@ -388,6 +486,9 @@ private fun BaseQrShell(
     onPageReady: () -> Unit,
     getPushDiagnosticsJson: () -> String,
     onRetryFcmToken: () -> Unit,
+    onWebMainFrameError: (Int, String) -> Unit,
+    onSetCrashlyticsContext: (String, String) -> Unit,
+    onRequestDiagnosticTestCrash: () -> Unit,
     onRequestCameraPermission: (PermissionRequest) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -450,7 +551,9 @@ private fun BaseQrShell(
                             appContext = appContext,
                             getWebView = { webViewRef },
                             getPushDiagnosticsJson = getPushDiagnosticsJson,
-                            onRetryFcmToken = onRetryFcmToken
+                            onRetryFcmToken = onRetryFcmToken,
+                            onSetCrashlyticsContext = onSetCrashlyticsContext,
+                            onRequestDiagnosticTestCrash = onRequestDiagnosticTestCrash
                         ),
                         "AndroidBridge"
                     )
@@ -504,8 +607,11 @@ private fun BaseQrShell(
                         ) {
                             if (request?.isForMainFrame == true) {
                                 isLoading = false
-                                loadError = error?.description?.toString()
+                                val code = error?.errorCode ?: -1
+                                val desc = error?.description?.toString()
                                     ?: "No se pudo conectar con Base QR."
+                                loadError = desc
+                                onWebMainFrameError(code, desc)
                             }
                         }
                     }

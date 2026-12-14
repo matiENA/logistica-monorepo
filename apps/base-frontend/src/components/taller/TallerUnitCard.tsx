@@ -114,6 +114,7 @@ interface TallerUnitCardProps {
   isContainerHovered?: boolean;
   canManageOperarios?: boolean;
   currentUserId?: string | null;
+  isHighlighted?: boolean;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
   onRemoveOperario?: (procesoId: string, operarioId: string, operarioNombre: string) => void;
@@ -280,6 +281,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   isContainerHovered = false,
   canManageOperarios = false,
   currentUserId = null,
+  isHighlighted = false,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
   onRemoveOperario,
@@ -1114,6 +1116,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     return (
       <div
         data-drag-card="true"
+        data-card-id={item.id}
         data-card-tone={holdTone}
         role="button"
         tabIndex={0}
@@ -1142,6 +1145,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             : isExpanded
             ? ''
             : 'hover:shadow-md'
+        } ${
+          isHighlighted
+            ? 'ring-2 ring-[#10B981] border-[#10B981] shadow-[0_0_24px_rgba(16,185,129,0.28)]'
+            : ''
         } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
       >
         <div className="flex flex-col gap-1.5 w-full min-h-0">
@@ -1414,6 +1421,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     <div
       ref={cardRef}
       data-drag-card="true"
+      data-card-id={item.id}
       data-card-state={isZoneMatrixCard ? zoneCardState : undefined}
       role="button"
       tabIndex={0}
@@ -1436,6 +1444,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           : isExpanded
           ? ''
           : 'hover:shadow-md'
+      } ${
+        isHighlighted
+          ? 'ring-2 ring-[#10B981] border-[#10B981] shadow-[0_0_24px_rgba(16,185,129,0.28)]'
+          : ''
       } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
     >
       {/* Micro-indicador de estado en reposo (zoom-out) para columnas laterales RESERVADO / TERMINADO */}

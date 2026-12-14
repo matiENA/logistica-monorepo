@@ -3283,7 +3283,13 @@ class HotRamBaseService {
                     })
                         .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, activeSameZone[0].id))
                         .returning({ id: schema_js_1.ubicacion.id });
-                    return { mode: 'PROMOTED_HOLD', procesoId: unhidden.id };
+                    const coEncargadoMovedIds = await this.collectPendingCoEncargadosTx(tx, {
+                        circuitoId,
+                        alcance: qrAlcance,
+                        zoneId: cleanZoneId,
+                        excludeUserId: encargadoUserId || null,
+                    });
+                    return { mode: 'PROMOTED_HOLD', procesoId: unhidden.id, coEncargadoMovedIds };
                 }
                 throw new ConflictError(activeSameZone[0].ingresoBoxAt
                     ? 'La unidad ya se encuentra trabajando en box dentro de esta zona.'
@@ -3324,13 +3330,36 @@ class HotRamBaseService {
                     encargadosIds: [encargadoUserId],
                 });
             }
+            const coEncargadoMovedIds = hadPreasignacion
+                ? await this.collectPendingCoEncargadosTx(tx, {
+                    circuitoId,
+                    alcance: qrAlcance,
+                    zoneId: cleanZoneId,
+                    excludeUserId: encargadoUserId || null,
+                })
+                : [];
             return {
                 mode: hadPreasignacion ? 'PROMOTED_HOLD' : 'CREATED_RESERVADO',
                 procesoId: inserted.id,
+                coEncargadoMovedIds,
             };
         });
         this.invalidate();
-        await this.hydrateBoard();
+        const snap = await this.hydrateBoard();
+        const coEncargadoMovedIds = Array.isArray(txResult.coEncargadoMovedIds)
+            ? txResult.coEncargadoMovedIds
+            : [];
+        const movedNotificationContext = coEncargadoMovedIds.length > 0
+            ? this.buildMovedNotificationContext(snap, {
+                procesoId: txResult.procesoId,
+                circuitoId,
+                zoneId: cleanZoneId,
+                boxId: null,
+                boxName: '',
+                estado: null,
+                stage: 'LLEGADA',
+            })
+            : null;
         return {
             mode: txResult.mode,
             circuito_id: circuitoId,
@@ -3338,6 +3367,9 @@ class HotRamBaseService {
             alcance: qrAlcance,
             zone_id: cleanZoneId,
             zone_name: index.zonesMap.get(cleanZoneId) || '',
+            ...(coEncargadoMovedIds.length > 0
+                ? { coEncargadoMovedIds, movedNotificationContext }
+                : {}),
         };
     }
     /**
@@ -4836,6 +4868,19 @@ class HotRamBaseService {
                 .returning())[0];
             const vu = this.resolveVirtualUnit(index, currentCirc?.tractorId ?? null, currentCirc?.semiId ?? null);
             const boxInfo = row.boxId ? index.boxesMap.get(row.boxId) : null;
+            const enteredBoxOrMovedBox = !effectiveClosed &&
+                !current.anulado_at &&
+                Boolean(row.ingresoBoxAt) &&
+                Boolean(row.boxId) &&
+                (!current.ingreso_box_at || row.boxId !== current.box_id);
+            const coEncargadoMovedIds = enteredBoxOrMovedBox
+                ? await this.collectPendingCoEncargadosTx(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: row.zoneId || current.zone_id,
+                    excludeUserId: patch.actorUsuarioId || null,
+                })
+                : [];
             return {
                 ...row,
                 proceso_id: row.id,
@@ -4854,6 +4899,7 @@ class HotRamBaseService {
                 pending_hold: pendingHold,
                 circuito_id: current.circuito_id,
                 zone_id: row.zoneId || current.zone_id,
+                ...(coEncargadoMovedIds.length > 0 ? { coEncargadoMovedIds } : {}),
                 ...(finIntervSummary
                     ? {
                         mi_tarea_completada: Boolean(finIntervSummary.completedOwnIntervencionId),
@@ -4867,6 +4913,17 @@ class HotRamBaseService {
         });
         this.invalidate();
         const snap = await this.hydrateBoard();
+        if (Array.isArray(updated?.coEncargadoMovedIds) && updated.coEncargadoMovedIds.length > 0) {
+            updated.movedNotificationContext = this.buildMovedNotificationContext(snap, {
+                procesoId: updated.proceso_id || procesoId,
+                circuitoId: updated.circuito_id || updated.circuitoId || null,
+                zoneId: updated.zone_id || updated.zoneId || null,
+                boxId: updated.boxId || updated.box_id || null,
+                boxName: updated.box_name || '',
+                estado: updated.estado || null,
+                stage: 'INICIO',
+            });
+        }
         if (patch.action === 'FINALIZAR' && Array.isArray(updated?.notifyEncargadoIds) && updated.notifyEncargadoIds.length > 0) {
             updated.terminadoNotificationContext = this.buildTerminadoNotificationContext(snap, {
                 procesoId: updated.proceso_id || procesoId,
@@ -5183,6 +5240,53 @@ class HotRamBaseService {
             salidaPreviaAt: src.salida_previa_at || null,
             salidaOrigenResponsable: matchedHold?.ubicacion_responsable || src.salida_origen_responsable || null,
             notaPlanificacion: notaPlanificacion ? String(notaPlanificacion).trim() : null,
+        };
+    }
+    async collectPendingCoEncargadosTx(tx, { circuitoId, alcance, zoneId, excludeUserId }) {
+        const res = await tx.execute((0, drizzle_orm_1.sql) `SELECT DISTINCT encargado_id
+            FROM base.circuitos_intervenciones
+            WHERE circuito_id = ${circuitoId}::uuid
+              AND alcance = ${alcance}::text
+              AND zone_id = ${zoneId}::uuid
+              AND encargado_id IS NOT NULL
+              AND termino_at IS NULL
+              AND anulado_at IS NULL`);
+        const excludeStr = excludeUserId ? String(excludeUserId) : null;
+        const out = [];
+        for (const r of res.rows || []) {
+            const encId = r.encargado_id ? String(r.encargado_id) : null;
+            if (!encId || encId === excludeStr)
+                continue;
+            out.push(encId);
+        }
+        return out;
+    }
+    buildMovedNotificationContext(snapshot, { procesoId, circuitoId, zoneId, boxId, boxName, estado, stage }) {
+        const activos = snapshot?.activos || [];
+        const matchedActivo = activos.find((a) => a.proceso_id === procesoId)
+            || activos.find((a) => a.circuito_id === circuitoId && a.zone_id === zoneId)
+            || activos.find((a) => a.circuito_id === circuitoId)
+            || null;
+        const fallbackCirc = matchedActivo
+            ? null
+            : (snapshot?.circuitos_abiertos || []).find((c) => c.circuito_id === circuitoId) || null;
+        const src = matchedActivo || fallbackCirc || {};
+        const resolvedZoneName = matchedActivo?.zone_name
+            || (zoneId ? snapshot?.catalog?.zones?.find((z) => z.id === zoneId)?.zone_name : '')
+            || '';
+        const resolvedBoxId = boxId || matchedActivo?.box_id || '';
+        const resolvedBoxName = boxName || matchedActivo?.box_name || '';
+        return {
+            procesoId: procesoId || matchedActivo?.proceso_id || '',
+            circuitoId: circuitoId || src.circuito_id || '',
+            zoneName: resolvedZoneName,
+            boxId: resolvedBoxId,
+            boxName: resolvedBoxName,
+            estado: estado || matchedActivo?.estado || null,
+            stage: stage || (resolvedBoxId ? 'INICIO' : 'LLEGADA'),
+            tractorPlate: src.tractor_plate || '',
+            semiPlate: src.semi_plate || '',
+            nUte: src.n_ute || '',
         };
     }
     async consolidateFinalizarIntervencionesTx(tx, { circuitoId, alcance, zoneId, actorMeta, completarMiTarea }) {
@@ -5797,14 +5901,24 @@ class HotRamBaseService {
                 : [activated.circuitoId];
             const notesMap = await this.fetchNotesMapByCircuitos(idsToFetch, index.usersMap);
             const mergedNotes = this.mergeCircuitoNotes(activated.circuitoId, circ.parentCircuitoId, notesMap);
+            const coEncargadoMovedIds = await this.collectPendingCoEncargadosTx(tx, {
+                circuitoId: activated.circuitoId,
+                alcance: normalizeProcesoAlcance(activated.alcance),
+                zoneId: activated.zoneId,
+                excludeUserId: actorUsuarioId || null,
+            });
+            const activatedBoxInfo = activated.boxId ? index.boxesMap.get(activated.boxId) : null;
             return {
                 ...activated,
                 id: activated.id,
                 proceso_id: activated.id,
+                circuito_id: activated.circuitoId,
+                zone_id: activated.zoneId,
                 unidad_id: vu.unidad_id,
                 tractor_id: circ.tractorId,
                 semi_id: circ.semiId,
                 box_id: activated.boxId,
+                box_name: activatedBoxInfo?.box_name || '',
                 estado: this.normalizeBoxEstado(activated.estado),
                 encargado_id: null,
                 encargado_nombre: null,
@@ -5812,10 +5926,22 @@ class HotRamBaseService {
                 inicio_at: activated.ingresoBoxAt ? activated.ingresoBoxAt.toISOString() : null,
                 salida_at: activated.salidaAt ? activated.salidaAt.toISOString() : null,
                 notes: mergedNotes,
+                ...(coEncargadoMovedIds.length > 0 ? { coEncargadoMovedIds } : {}),
             };
         });
         this.invalidate();
-        await this.hydrateBoard();
+        const snap = await this.hydrateBoard();
+        if (Array.isArray(res?.coEncargadoMovedIds) && res.coEncargadoMovedIds.length > 0) {
+            res.movedNotificationContext = this.buildMovedNotificationContext(snap, {
+                procesoId: res.proceso_id,
+                circuitoId: res.circuito_id,
+                zoneId: res.zone_id,
+                boxId: res.box_id || null,
+                boxName: res.box_name || '',
+                estado: res.estado || null,
+                stage: res.inicio_at ? 'INICIO' : 'LLEGADA',
+            });
+        }
         return res;
     }
     /**

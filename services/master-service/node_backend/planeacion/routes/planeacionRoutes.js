@@ -935,12 +935,32 @@ function createPlaneacionRouter(io) {
         }
         try {
             const result = await hotRamBaseService_js_1.hotRamBaseService.reservarEnZonaPorDominioQr(parsed.data.dominioTractor, actor.zone_id, actor.userId);
+            const coEncargadoMovedIds = Array.isArray(result.coEncargadoMovedIds)
+                ? result.coEncargadoMovedIds
+                : [];
+            const movedNotification = coEncargadoMovedIds.length > 0 && result.movedNotificationContext
+                ? pushNotificationService.buildCoEncargadoMovedMessage(result.movedNotificationContext)
+                : null;
             io.emit('planeacion_board_updated', {
                 action: 'QR_LLEGADA_ZONA',
                 procesoId: result.proceso_id,
                 circuitoId: result.circuito_id,
+                zoneId: result.zone_id,
+                ...(coEncargadoMovedIds.length > 0
+                    ? {
+                        coEncargadoMovedIds,
+                        ...(movedNotification ? { movedNotification } : {}),
+                    }
+                    : {}),
                 updatedAt: Date.now(),
             });
+            if (coEncargadoMovedIds.length > 0 && result.movedNotificationContext) {
+                pushNotificationService
+                    .notifyCoEncargadosUnitMoved(coEncargadoMovedIds, result.movedNotificationContext)
+                    .catch((pushErr) => {
+                    console.warn('⚠️ [Push FCM] Fallo asíncrono en QR_LLEGADA_ZONA:', pushErr?.message || pushErr);
+                });
+            }
             res.status(201).json({
                 success: true,
                 ...result,
@@ -1354,6 +1374,12 @@ function createPlaneacionRouter(io) {
             const terminadoNotification = notifyEncargadoIds.length > 0 && updatedRecord.terminadoNotificationContext
                 ? pushNotificationService.buildTerminadoPendingTaskMessage(updatedRecord.terminadoNotificationContext)
                 : null;
+            const coEncargadoMovedIds = Array.isArray(updatedRecord.coEncargadoMovedIds)
+                ? updatedRecord.coEncargadoMovedIds
+                : [];
+            const movedNotification = coEncargadoMovedIds.length > 0 && updatedRecord.movedNotificationContext
+                ? pushNotificationService.buildCoEncargadoMovedMessage(updatedRecord.movedNotificationContext)
+                : null;
             io.emit('planeacion_board_updated', {
                 action: parsed.data.action || 'UPDATED',
                 procesoId: updatedProcesoId,
@@ -1366,6 +1392,12 @@ function createPlaneacionRouter(io) {
                         notifyEncargadoIds,
                         pendingTasksByEncargado,
                         ...(terminadoNotification ? { terminadoNotification } : {}),
+                    }
+                    : {}),
+                ...(coEncargadoMovedIds.length > 0
+                    ? {
+                        coEncargadoMovedIds,
+                        ...(movedNotification ? { movedNotification } : {}),
                     }
                     : {}),
                 ...(parsed.data.action === 'DESHACER'
@@ -1383,6 +1415,13 @@ function createPlaneacionRouter(io) {
                     .notifyTerminadoPendingEncargados(notifyEncargadoIds, updatedRecord.terminadoNotificationContext)
                     .catch((pushErr) => {
                     console.warn('⚠️ [Push FCM] Fallo asíncrono en FINALIZAR:', pushErr?.message || pushErr);
+                });
+            }
+            if (coEncargadoMovedIds.length > 0 && updatedRecord.movedNotificationContext) {
+                pushNotificationService
+                    .notifyCoEncargadosUnitMoved(coEncargadoMovedIds, updatedRecord.movedNotificationContext)
+                    .catch((pushErr) => {
+                    console.warn('⚠️ [Push FCM] Fallo asíncrono en MOVER_BOX/INICIAR:', pushErr?.message || pushErr);
                 });
             }
             if (parsed.data.action === 'FINALIZAR') {
@@ -1701,7 +1740,32 @@ function createPlaneacionRouter(io) {
             const holdId = String(req.params.id);
             const { actorUsuarioId } = extractActorContext(req);
             const proceso = await hotRamBaseService_js_1.hotRamBaseService.activarHold(holdId, parsed.data.boxId, Boolean(parsed.data.iniciarInmediato), actorUsuarioId, parsed.data.estado);
-            io.emit('planeacion_board_updated', { action: 'HOLD_ACTIVATED', holdId, updatedAt: Date.now() });
+            const coEncargadoMovedIds = Array.isArray(proceso?.coEncargadoMovedIds)
+                ? proceso.coEncargadoMovedIds
+                : [];
+            const movedNotification = coEncargadoMovedIds.length > 0 && proceso?.movedNotificationContext
+                ? pushNotificationService.buildCoEncargadoMovedMessage(proceso.movedNotificationContext)
+                : null;
+            io.emit('planeacion_board_updated', {
+                action: 'HOLD_ACTIVATED',
+                holdId,
+                procesoId: proceso?.proceso_id || null,
+                ...(proceso?.zone_id ? { zoneId: proceso.zone_id } : {}),
+                ...(coEncargadoMovedIds.length > 0
+                    ? {
+                        coEncargadoMovedIds,
+                        ...(movedNotification ? { movedNotification } : {}),
+                    }
+                    : {}),
+                updatedAt: Date.now(),
+            });
+            if (coEncargadoMovedIds.length > 0 && proceso?.movedNotificationContext) {
+                pushNotificationService
+                    .notifyCoEncargadosUnitMoved(coEncargadoMovedIds, proceso.movedNotificationContext)
+                    .catch((pushErr) => {
+                    console.warn('⚠️ [Push FCM] Fallo asíncrono en HOLD_ACTIVATED:', pushErr?.message || pushErr);
+                });
+            }
             res.json({ success: true, proceso });
         }
         catch (err) {

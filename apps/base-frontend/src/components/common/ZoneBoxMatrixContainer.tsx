@@ -68,6 +68,7 @@ export interface ZoneBoxMatrixContainerProps {
   onDragEnd?: () => void;
   canManageOperarios?: boolean;
   currentUserId?: string | null;
+  highlightedCardId?: string | null;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
   busyOperarioIds?: Record<string, boolean>;
@@ -106,6 +107,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
   onDragEnd,
   canManageOperarios = false,
   currentUserId = null,
+  highlightedCardId = null,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
   busyOperarioIds = {},
@@ -525,6 +527,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
           return (
             <div
               key={slot.boxId ?? `sin-box-${slot.boxName}`}
+              data-box-id={slot.boxId ?? '__SIN_BOX__'}
               onDragOver={
                 canManageOperarios && slot.boxId !== null
                   ? (e) => handleOperarioBoxDragOver(e, slot.boxId)
@@ -691,6 +694,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         isBusy={Boolean(busyIds[item.id])}
                         canManageOperarios={canManageOperarios}
                         currentUserId={currentUserId}
+                        isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}
@@ -821,6 +825,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         isBusy={Boolean(busyIds[item.id])}
                         canManageOperarios={canManageOperarios}
                         currentUserId={currentUserId}
+                        isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}

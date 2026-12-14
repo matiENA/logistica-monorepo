@@ -24,6 +24,10 @@ import {
 } from '../services/androidPushBridge';
 import { useQrTheme } from '../hooks/useQrTheme';
 import { useQrZoneBoard } from '../hooks/useQrZoneBoard';
+import {
+  useMyZoneInterventions,
+  type MyTaskStage,
+} from '../hooks/useMyZoneInterventions';
 import { QrMobileShell, type FieldTab } from '../components/qr/QrMobileShell';
 import { QrScannerPanel } from '../components/qr/QrScannerPanel';
 import {
@@ -99,7 +103,11 @@ export const QrIngresoPage: React.FC = () => {
   const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
 
   const handledQueryRawRef = useRef(false);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleCompleteAsignacionRef = useRef<(procesoId: string) => Promise<void>>(async () => {});
+  const handleLocateMyTaskRef = useRef<
+    (target: { id: string; stage: MyTaskStage }) => void
+  >(() => {});
 
   const handleUnauthorized = useCallback((message: string) => {
     setSessionUser(null);
@@ -145,7 +153,76 @@ export const QrIngresoPage: React.FC = () => {
     []
   );
 
+  const handleLocateMyTask = useCallback((target: { id: string; stage: MyTaskStage }) => {
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    setFocusHoldId(target.id);
+
+    const nextTab: FieldTab =
+      target.stage === 'INICIO'
+        ? 'boxes'
+        : target.stage === 'SALIDA'
+        ? 'terminados'
+        : 'pendientes';
+    setActiveTab(nextTab);
+
+    const escapeAttr = (val: string) =>
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(val)
+        : val.replace(/"/g, '\\"');
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(
+          `[data-qr-card-id="${escapeAttr(target.id)}"]`
+        );
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+
+    focusTimerRef.current = setTimeout(() => {
+      setFocusHoldId((prev) => (prev === target.id ? null : prev));
+    }, 3200);
+  }, []);
+  handleLocateMyTaskRef.current = handleLocateMyTask;
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
+
+  const handleCoEncargadoMoved = useCallback(
+    (notif: {
+      title: string;
+      body: string;
+      procesoId?: string;
+      boxId?: string;
+      stage?: 'LLEGADA' | 'INICIO';
+    }) => {
+      playAssignmentNotificationTone();
+      toast.info(notif.title, {
+        description: notif.body,
+        duration: 9000,
+        ...(notif.procesoId
+          ? {
+              action: {
+                label: 'Ver',
+                onClick: () => {
+                  handleLocateMyTaskRef.current({
+                    id: notif.procesoId!,
+                    stage: notif.stage === 'INICIO' ? 'INICIO' : 'LLEGADA',
+                  });
+                },
+              },
+            }
+          : {}),
+      });
+    },
+    []
+  );
+
   const {
+    board: qrBoard,
     boxes,
     reservados,
     pendientes,
@@ -161,8 +238,31 @@ export const QrIngresoPage: React.FC = () => {
     sessionUser,
     handleUnauthorized,
     handleAssignedNotification,
-    handleTerminadoPendingTask
+    handleTerminadoPendingTask,
+    handleCoEncargadoMoved
   );
+
+  const { items: myZoneTasks } = useMyZoneInterventions({
+    holds: qrBoard?.holds,
+    activos: qrBoard?.activos,
+    currentUserId: sessionUser?.id,
+    currentZoneId: sessionUser?.zone_id,
+  });
+
+  useEffect(() => {
+    if (!focusHoldId || activeTab === 'scanner') return;
+    const escapeAttr = (val: string) =>
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(val)
+        : val.replace(/"/g, '\\"');
+    const raf1 = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-qr-card-id="${escapeAttr(focusHoldId)}"]`
+      );
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => cancelAnimationFrame(raf1);
+  }, [focusHoldId, activeTab, boxes.length, reservados.length, pendientes.length, terminados.length]);
 
   // 1. Verificación inicial de sesión persistente (30 días)
   useEffect(() => {
@@ -653,6 +753,8 @@ export const QrIngresoPage: React.FC = () => {
       boxesOcupados={counts.boxesOcupados}
       totalBoxes={counts.totalBoxes}
       terminadosCount={counts.terminados}
+      myTaskItems={myZoneTasks}
+      onSelectMyTask={handleLocateMyTask}
       onSelectTab={handleSelectTab}
       onToggleTheme={toggleTheme}
       onLogout={handleLogout}
@@ -764,6 +866,7 @@ export const QrIngresoPage: React.FC = () => {
               boxes={boxes}
               unassignedOperarios={unassignedOperarios}
               currentUserId={sessionUser.id}
+              focusProcesoId={focusHoldId}
               busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
               onCompleteAsignacion={handleCompleteAsignacion}

@@ -1,0 +1,220 @@
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { UnitLicensePlate } from './UnitLicensePlate';
+import type { MyTaskStage, MyZoneInterventionItem } from '../../hooks/useMyZoneInterventions';
+
+interface MisTareasDropdownProps {
+  items: MyZoneInterventionItem[];
+  theme: 'dark' | 'auto';
+  onSelectItem: (item: MyZoneInterventionItem) => void;
+}
+
+function getStageBadgeClass(stage: MyTaskStage, theme: 'dark' | 'auto'): string {
+  if (theme === 'dark') {
+    switch (stage) {
+      case 'INICIO':
+        return 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300';
+      case 'LLEGADA':
+        return 'bg-blue-500/15 border-blue-500/40 text-blue-300';
+      case 'HOLD':
+        return 'bg-amber-500/15 border-amber-500/40 text-amber-200';
+      case 'SALIDA':
+        return 'bg-zinc-700/40 border-zinc-500/40 text-zinc-200';
+    }
+  }
+
+  switch (stage) {
+    case 'INICIO':
+      return 'bg-emerald-100 border-emerald-300 text-emerald-900 dark:bg-emerald-950/80 dark:border-emerald-700/70 dark:text-emerald-300';
+    case 'LLEGADA':
+      return 'bg-blue-100 border-blue-300 text-blue-900 dark:bg-blue-950/80 dark:border-blue-700/70 dark:text-blue-200';
+    case 'HOLD':
+      return 'bg-amber-100 border-amber-300 text-amber-900 dark:bg-amber-950/80 dark:border-amber-700/70 dark:text-amber-200';
+    case 'SALIDA':
+      return 'bg-slate-100 border-slate-300 text-slate-800 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-200';
+  }
+}
+
+export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
+  items,
+  theme,
+  onSelectItem,
+}) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+  const count = items.length;
+  const isDark = theme === 'dark';
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [open]);
+
+  const triggerClass = isDark
+    ? `h-8 px-3 rounded-md border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0 ${
+        open
+          ? 'border-[#10B981] bg-[#10B981]/20 text-white'
+          : count > 0
+          ? 'border-emerald-500/45 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-200'
+          : 'border-[#263042] bg-transparent hover:bg-white/5 text-zinc-200'
+      }`
+    : `h-11 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-transform cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] shrink-0 ${
+        open
+          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-white'
+          : count > 0
+          ? 'border-emerald-600/70 bg-emerald-50/90 hover:bg-emerald-100/80 text-emerald-950 dark:border-emerald-500/50 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200'
+          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+      }`;
+
+  const countPillClass = isDark
+    ? count > 0
+      ? 'px-1.5 py-[1px] rounded-full bg-[#047857] text-white font-numeric tabular-nums text-[11px] font-bold leading-tight'
+      : 'px-1.5 py-[1px] rounded-full bg-zinc-800 text-zinc-300 font-numeric tabular-nums text-[11px] font-bold leading-tight'
+    : count > 0
+    ? 'px-1.5 py-[1px] rounded-full bg-[#047857] text-white font-numeric tabular-nums text-xs font-bold leading-tight'
+    : 'px-1.5 py-[1px] rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-numeric tabular-nums text-xs font-bold leading-tight';
+
+  const panelClass = isDark
+    ? 'absolute right-0 top-[calc(100%+8px)] z-50 w-[348px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0E131E] border border-[#1E2530] shadow-2xl overflow-hidden'
+    : 'absolute right-0 top-[calc(100%+8px)] z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden';
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((prev) => !prev)}
+        className={triggerClass}
+      >
+        <span>Mis tareas</span>
+        <span className={countPillClass}>{count}</span>
+      </button>
+
+      {open && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label="Mis tareas pendientes"
+          className={panelClass}
+        >
+          <div
+            className={`px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+              isDark
+                ? 'border-b border-[#1E2530] bg-[#0B0F17]/90'
+                : 'border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60'
+            }`}
+          >
+            <span
+              className={`text-xs font-bold uppercase tracking-wider ${
+                isDark ? 'text-white' : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              Mis tareas
+            </span>
+            <span
+              className={`font-numeric tabular-nums text-xs font-bold ${
+                isDark ? 'text-emerald-300' : 'text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              {count}
+            </span>
+          </div>
+
+          {count === 0 ? (
+            <div
+              className={`px-4 py-6 text-center text-xs ${
+                isDark ? 'text-zinc-400' : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Sin tareas pendientes en esta zona.
+            </div>
+          ) : (
+            <ul
+              className={`max-h-[380px] overflow-y-auto p-2 space-y-1.5 ${
+                isDark ? 'no-scrollbar' : ''
+              }`}
+            >
+              {items.map((item) => {
+                const hasTractor = Boolean(item.tractorPlate);
+                const hasSemi = Boolean(item.semiPlate);
+                const plateSize = isDark ? 'xs' : 'sm';
+
+                return (
+                  <li key={`${item.stage}-${item.id}`} role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpen(false);
+                        onSelectItem(item);
+                      }}
+                      className={`w-full text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 ${
+                        isDark
+                          ? 'min-h-[48px] px-2.5 py-2 rounded-lg bg-[#111827]/80 hover:bg-[#172033] border border-[#1E2530] hover:border-emerald-500/45 focus-visible:ring-[#10B981]'
+                          : 'min-h-[56px] px-3 py-2.5 rounded-xl bg-slate-50/80 dark:bg-[#0D131F] hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 hover:border-emerald-500/60 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-end gap-1.5 min-w-0">
+                        {hasTractor && (
+                          <UnitLicensePlate
+                            plate={item.tractorPlate}
+                            label="Tractor"
+                            size={plateSize}
+                            numberValue={item.tractorN}
+                          />
+                        )}
+                        {hasSemi && (
+                          <UnitLicensePlate
+                            plate={item.semiPlate}
+                            label="Semi"
+                            size={plateSize}
+                            numberValue={item.semiN}
+                          />
+                        )}
+                        {!hasTractor && !hasSemi && (
+                          <span
+                            className={`font-numeric font-bold text-xs ${
+                              isDark ? 'text-white' : 'text-slate-900 dark:text-white'
+                            }`}
+                          >
+                            UTE {item.nUte || 'S/N'}
+                          </span>
+                        )}
+                      </div>
+
+                      <span
+                        className={`shrink-0 px-2 py-1 rounded-md border font-mono text-[10.5px] font-bold uppercase tracking-wide whitespace-nowrap ${getStageBadgeClass(
+                          item.stage,
+                          theme
+                        )}`}
+                      >
+                        {item.locationLabel}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

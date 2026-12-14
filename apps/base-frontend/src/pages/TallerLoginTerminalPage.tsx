@@ -26,7 +26,12 @@ import {
   type ZoneDropTarget,
 } from '../components/common/ZoneBoxMatrixContainer';
 import { DragScrollContainer } from '../components/common/DragScrollContainer';
+import { MisTareasDropdown } from '../components/common/MisTareasDropdown';
 import { useDragAutoScroll, useIsCardDragging } from '../hooks/useDragAutoScroll';
+import {
+  useMyZoneInterventions,
+  type MyTaskStage,
+} from '../hooks/useMyZoneInterventions';
 import {
   PlaneacionApiError,
   TALLER_AUTH_STORAGE_KEY,
@@ -219,10 +224,15 @@ export const TallerLoginTerminalPage: React.FC = () => {
   }>({ HOLD: {}, LLEGADA: {}, SALIDA: {} });
   const [pendingMove, setPendingMove] = useState<PendingMoveConfirm | null>(null);
   const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const skipVerifyOnLogoutRef = useRef(false);
   const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleCompleteAsignacionRef = useRef<(procesoId: string) => Promise<void>>(async () => {});
+  const handleLocateTaskRef = useRef<
+    (target: { id: string; stage: MyTaskStage; boxId?: string | null }) => void
+  >(() => {});
 
   const isGlobalCardDragging = useIsCardDragging();
   const { setRef: setGridScrollRef } = useDragAutoScroll<HTMLDivElement>({
@@ -262,8 +272,49 @@ export const TallerLoginTerminalPage: React.FC = () => {
     return () => {
       if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
       if (holdLeaveTimerRef.current) clearTimeout(holdLeaveTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     };
   }, []);
+
+  const handleLocateMyTask = useCallback(
+    (target: { id: string; stage: MyTaskStage; boxId?: string | null }) => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      setHighlightedCardId(target.id);
+
+      if (target.stage === 'LLEGADA' || target.stage === 'SALIDA') {
+        setHoveredCol(target.stage);
+      } else if (target.stage === 'HOLD') {
+        setIsHoldHovered(true);
+      }
+
+      const escapeAttr = (val: string) =>
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(val)
+          : val.replace(/"/g, '\\"');
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const cardEl = document.querySelector<HTMLElement>(
+            `[data-card-id="${escapeAttr(target.id)}"]`
+          );
+          if (cardEl) {
+            cardEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+          } else if (target.boxId) {
+            const boxEl = document.querySelector<HTMLElement>(
+              `[data-box-id="${escapeAttr(target.boxId)}"]`
+            );
+            boxEl?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          }
+        });
+      });
+
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedCardId((prev) => (prev === target.id ? null : prev));
+      }, 3200);
+    },
+    []
+  );
+  handleLocateTaskRef.current = handleLocateMyTask;
 
   const handleSideMouseEnter = useCallback((sideCol: 'LLEGADA' | 'SALIDA') => {
     if (colLeaveTimerRef.current) {
@@ -310,6 +361,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
   );
 
   const isEncargado = user?.rol === 'encargado_zona';
+
+  const { items: myZoneTasks } = useMyZoneInterventions({
+    holds: board?.holds,
+    activos: board?.activos,
+    currentUserId: isEncargado ? user?.id : null,
+    currentZoneId: user?.zone_id,
+  });
 
   const activeZoneLabel = useMemo(() => {
     const fromMap =
@@ -501,6 +559,32 @@ export const TallerLoginTerminalPage: React.FC = () => {
         toast.info(event.notification?.title || 'Nueva asignación', {
           description: event.notification?.body || 'Tenés una unidad asignada en Pendiente.',
           duration: 7000,
+        });
+      }
+      if (
+        currentUserRol === 'encargado_zona' &&
+        Array.isArray(event?.coEncargadoMovedIds) &&
+        event.coEncargadoMovedIds.includes(currentUserId)
+      ) {
+        const moved = event.movedNotification;
+        playNotificationTone();
+        toast.info(moved?.title || 'Unidad ubicada en zona', {
+          description: moved?.body || 'Tenés una tarea pendiente en esta zona.',
+          duration: 9000,
+          ...(moved?.procesoId
+            ? {
+                action: {
+                  label: 'Ver',
+                  onClick: () => {
+                    handleLocateTaskRef.current({
+                      id: moved.procesoId!,
+                      stage: moved.stage === 'INICIO' ? 'INICIO' : 'LLEGADA',
+                      boxId: moved.boxId || null,
+                    });
+                  },
+                },
+              }
+            : {}),
         });
       }
       if (
@@ -2114,14 +2198,24 @@ export const TallerLoginTerminalPage: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="h-8 px-3 rounded-md bg-transparent hover:bg-red-950/50 border border-[#263042] hover:border-red-500/50 text-zinc-200 hover:text-red-300 text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0"
-        >
-          <LogOut size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
-          <span>Salir</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {isEncargado && (
+            <MisTareasDropdown
+              items={myZoneTasks}
+              theme="dark"
+              onSelectItem={handleLocateMyTask}
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="h-8 px-3 rounded-md bg-transparent hover:bg-red-950/50 border border-[#263042] hover:border-red-500/50 text-zinc-200 hover:text-red-300 text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0"
+          >
+            <LogOut size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
+            <span>Salir</span>
+          </button>
+        </div>
       </nav>
 
       {/* Body: Grid x9 con tracks interpolables (1fr 7fr 1fr <-> 2fr 6fr 1fr) + Dock Horizontal HOLD Abajo */}
@@ -2174,6 +2268,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       }
                       busyIds={busyIds}
                       currentUserId={user?.id}
+                      highlightedCardId={highlightedCardId}
                       busyAsignacionProcesoId={busyAsignacionProcesoId}
                       onCompleteAsignacion={handleCompleteAsignacion}
                       isDragging={dragging !== null}
@@ -2319,6 +2414,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                             }
                             isBusy={Boolean(busyIds[item.id])}
                             currentUserId={user?.id}
+                            isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
                             busyAsignacionProcesoId={busyAsignacionProcesoId}
                             onCompleteAsignacion={handleCompleteAsignacion}
                             isContainerHovered={isColExpanded}
@@ -2436,6 +2532,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                         isContainerHovered={isHoldExpanded}
                         isBusy={Boolean(busyIds[item.id])}
                         currentUserId={user?.id}
+                        isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={handleCompleteAsignacion}
                         onDeployChange={(id, isDeployed) =>

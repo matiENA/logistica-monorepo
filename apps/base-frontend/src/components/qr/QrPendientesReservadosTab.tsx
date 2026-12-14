@@ -94,6 +94,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
           {reservados.map((card) => {
             const hasTractor = Boolean(card.tractor_plate);
             const hasSemi = Boolean(card.semi_plate);
+            const isFocused = Boolean(focusHoldId && card.proceso_id === focusHoldId);
             const locMeta = resolveLocationMeta({
               isHold: false,
               isFinalizado: false,
@@ -112,7 +113,12 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             return (
               <article
                 key={card.proceso_id}
-                className="rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 p-3.5 shadow-xs space-y-3"
+                data-qr-card-id={card.proceso_id}
+                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
+                  isFocused
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'
+                    : 'border-slate-200 dark:border-slate-700'
+                }`}
               >
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-end gap-2">
@@ -300,6 +306,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
           return (
             <article
               key={`${sectionKey}-${hold.hold_id}`}
+              data-qr-card-id={hold.hold_id}
               className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
                 isFocused
                   ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'

@@ -13,6 +13,7 @@ interface QrBoxesTabProps {
   boxes: TallerBoxSlot[];
   unassignedOperarios: TallerBoxOperario[];
   currentUserId?: string | null;
+  focusProcesoId?: string | null;
   busyAsignacionProcesoId?: string | null;
   loading: boolean;
   onCompleteAsignacion?: (procesoId: string) => void;
@@ -27,6 +28,7 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
   boxes,
   unassignedOperarios,
   currentUserId = null,
+  focusProcesoId = null,
   busyAsignacionProcesoId = null,
   loading,
   onCompleteAsignacion,
@@ -150,6 +152,7 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                     card={card}
                     estado={estado}
                     currentUserId={currentUserId}
+                    isFocused={Boolean(focusProcesoId && card.proceso_id === focusProcesoId)}
                     busyAsignacionProcesoId={busyAsignacionProcesoId}
                     onCompleteAsignacion={onCompleteAsignacion}
                     onTapUnit={() => onSelectOccupiedUnit(card, box, estado)}

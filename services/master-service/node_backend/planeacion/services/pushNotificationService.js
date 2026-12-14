@@ -124,6 +124,56 @@ function buildTerminadoPendingTaskMessage(ctx = {}) {
     };
 }
 
+/**
+ * Construye título y cuerpo legibles para avisar a co-encargados cuando una unidad con su tarea pendiente
+ * sale de PENDIENTE hacia EN ZONA o ingresa/cambia a un BOX (0 UUIDs, sin datos de otros usuarios).
+ */
+function buildCoEncargadoMovedMessage(ctx = {}) {
+    const tractorPlate = sanitizeText(ctx.tractorPlate, 24);
+    const semiPlate = sanitizeText(ctx.semiPlate, 24);
+    const plates = [tractorPlate, semiPlate].filter(Boolean).join(" / ")
+        || sanitizeText(ctx.nUte, 24)
+        || "Unidad";
+    const zoneName = sanitizeText(ctx.zoneName, 36);
+    const boxName = sanitizeText(ctx.boxName, 28);
+    const boxId = ctx.boxId ? String(ctx.boxId) : "";
+    const estado = ctx.estado === "afuera" ? "Afuera" : ctx.estado === "adentro" ? "Adentro" : "";
+    const stage = ctx.stage === "INICIO" && boxName ? "INICIO" : "LLEGADA";
+
+    if (stage === "INICIO") {
+        const boxLoc = estado ? `${boxName} · ${estado}` : boxName;
+        const title = `${plates} · ${boxLoc}`;
+        const body = zoneName
+            ? `En ${boxLoc} (${zoneName}) · Tenés una tarea pendiente`
+            : `En ${boxLoc} · Tenés una tarea pendiente`;
+        return {
+            title,
+            body,
+            procesoId: ctx.procesoId ? String(ctx.procesoId) : "",
+            circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
+            zoneName,
+            boxId,
+            boxName,
+            stage,
+        };
+    }
+
+    const title = `${plates} · En Zona`;
+    const body = zoneName
+        ? `En Zona (${zoneName}) · Tenés una tarea pendiente`
+        : "En Zona · Tenés una tarea pendiente";
+    return {
+        title,
+        body,
+        procesoId: ctx.procesoId ? String(ctx.procesoId) : "",
+        circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
+        zoneName,
+        boxId: "",
+        boxName: "",
+        stage: "LLEGADA",
+    };
+}
+
 async function registerPushToken(usuarioTallerId, fcmToken, options = {}) {
     const cleanToken = String(fcmToken || "").trim();
     if (!UUID_REGEX.test(String(usuarioTallerId || "")) || cleanToken.length < 10 || cleanToken.length > 512) {
@@ -293,12 +343,29 @@ async function notifyTerminadoPendingEncargados(encargadoIds, ctx = {}) {
     });
 }
 
+async function notifyCoEncargadosUnitMoved(encargadoIds, ctx = {}) {
+    const message = buildCoEncargadoMovedMessage(ctx);
+    // holdId transporta procesoId para deep-link compatible con MainActivity.kt (tab=boxes|pendientes&focusHold=<procesoId>)
+    return sendFcmNotificationToEncargados(encargadoIds, message, {
+        tab: message.stage === "INICIO" ? "boxes" : "pendientes",
+        holdId: message.procesoId,
+        procesoId: message.procesoId,
+        circuitoId: message.circuitoId,
+        boxId: message.boxId,
+        stage: message.stage,
+        title: message.title,
+        body: message.body,
+    });
+}
+
 module.exports = {
     ANDROID_CHANNEL_ID,
     buildAssignmentNotificationMessage,
     buildTerminadoPendingTaskMessage,
+    buildCoEncargadoMovedMessage,
     registerPushToken,
     unregisterPushToken,
     notifyAssignedEncargados,
     notifyTerminadoPendingEncargados,
+    notifyCoEncargadosUnitMoved,
 };
