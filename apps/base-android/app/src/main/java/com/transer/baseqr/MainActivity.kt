@@ -330,9 +330,10 @@ private fun BaseQrShell(
                         setSupportZoom(false)
                     }
 
+                    val currentWebView = this
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)
-                        setAcceptThirdPartyCookies(this@apply, true)
+                        setAcceptThirdPartyCookies(currentWebView, true)
                     }
 
                     addJavascriptInterface(
