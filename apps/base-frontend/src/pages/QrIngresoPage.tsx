@@ -20,8 +20,7 @@ import {
 import { extractDominioTractorFromQr } from '../services/qrDecoder';
 import {
   playAssignmentNotificationTone,
-  registerAndroidPushTokenIfAvailable,
-  subscribeAndroidFcmTokenEvents,
+  syncAndroidPushWithRetry,
 } from '../services/androidPushBridge';
 import { useQrTheme } from '../hooks/useQrTheme';
 import { useQrZoneBoard } from '../hooks/useQrZoneBoard';
@@ -244,9 +243,8 @@ export const QrIngresoPage: React.FC = () => {
   // 3. Soporte opcional ?raw=..., ?tab=..., y eventos nativos Android (FCM + deep-link onNewIntent)
   useEffect(() => {
     if (!sessionUser) return;
-    void registerAndroidPushTokenIfAvailable(sessionUser);
-    const unsubToken = subscribeAndroidFcmTokenEvents((token) => {
-      void registerAndroidPushTokenIfAvailable(sessionUser, token);
+    const unsubToken = syncAndroidPushWithRetry(sessionUser, (msg) => {
+      toast.warning('Notificaciones Push', { description: msg, duration: 10000 });
     });
     const onAndroidNavigate = (ev: Event) => {
       const detail = (ev as CustomEvent<{ tab?: string; holdId?: string }>).detail;

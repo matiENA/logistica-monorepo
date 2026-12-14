@@ -503,6 +503,9 @@ function createPlaneacionRouter(io) {
                 platform: parsed.data.platform || 'android',
                 appVersion: parsed.data.appVersion || null,
             });
+            console.log(
+                `[push] register OK user=${actor.userId} platform=${parsed.data.platform || 'android'} version=${parsed.data.appVersion || '-'} token=${parsed.data.fcmToken.slice(0, 12)}...`
+            );
             res.json({ success: true, registered: true, device: record });
         }
         catch (err) {

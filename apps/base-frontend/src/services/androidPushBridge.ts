@@ -5,9 +5,23 @@ declare global {
     AndroidBridge?: {
       getFcmToken?: () => string;
       getAppVersion?: () => string;
+      getPushDiagnostics?: () => string;
+      retryFcmToken?: () => void;
       clearWebCache?: () => void;
     };
   }
+}
+
+export interface AndroidPushDiagnostics {
+  hasFirebaseApp: boolean;
+  hasToken: boolean;
+  tokenPrefix: string;
+  lastError: string;
+  notificationsGranted: boolean;
+  notificationsEnabled: boolean;
+  channelImportance: number;
+  appVersion: string;
+  sdkInt: number;
 }
 
 const isLocalhost =
@@ -36,6 +50,30 @@ export function getAndroidAppVersion(): string {
     return String(window.AndroidBridge?.getAppVersion?.() || '').trim();
   } catch {
     return '';
+  }
+}
+
+export function isInsideAndroidBridge(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+}
+
+export function getAndroidPushDiagnostics(): AndroidPushDiagnostics | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.AndroidBridge?.getPushDiagnostics?.();
+    if (!raw) return null;
+    return JSON.parse(raw) as AndroidPushDiagnostics;
+  } catch {
+    return null;
+  }
+}
+
+export function retryAndroidFcmToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.AndroidBridge?.retryFcmToken?.();
+  } catch {
+    // ignore
   }
 }
 
@@ -78,6 +116,81 @@ export async function registerAndroidPushTokenIfAvailable(
     // Best-effort; se reintentará en el siguiente verify/token refresh
   }
   return false;
+}
+
+export function syncAndroidPushWithRetry(
+  user: { id: string; rol?: string } | null,
+  onDiagnosticWarning?: (message: string) => void
+): () => void {
+  if (!user?.id || user.rol !== 'encargado_zona' || !isInsideAndroidBridge()) {
+    return () => {};
+  }
+
+  let cancelled = false;
+  let warned = false;
+  const timers: number[] = [];
+
+  const warnOnce = (msg: string) => {
+    if (cancelled || warned || !onDiagnosticWarning) return;
+    warned = true;
+    onDiagnosticWarning(msg);
+  };
+
+  const checkPermissionsWarning = () => {
+    const diag = getAndroidPushDiagnostics();
+    if (!diag) return;
+    if (!diag.notificationsEnabled || !diag.notificationsGranted || diag.channelImportance === 0) {
+      warnOnce(
+        'Notificaciones desactivadas en Ajustes de Android para Base QR (habilitá el permiso o el canal "Asignaciones de Zona").'
+      );
+    }
+  };
+
+  const attempt = async (allowRetryTrigger: boolean, isFinalCheck: boolean) => {
+    if (cancelled) return;
+    const token = getAndroidFcmToken();
+    if (token.length >= 10) {
+      const ok = await registerAndroidPushTokenIfAvailable(user, token);
+      if (ok) {
+        checkPermissionsWarning();
+      } else if (isFinalCheck) {
+        warnOnce('No se pudo registrar este teléfono para push en el servidor. Probá reabrir Base QR.');
+      }
+      return;
+    }
+
+    if (allowRetryTrigger) {
+      retryAndroidFcmToken();
+    }
+    if (isFinalCheck) {
+      const diag = getAndroidPushDiagnostics();
+      if (diag?.lastError) {
+        warnOnce(`Push FCM sin token en este equipo (${diag.lastError}).`);
+      } else if (diag && !diag.hasFirebaseApp) {
+        warnOnce('Esta compilación de Base QR no tiene Firebase FCM activo.');
+      } else {
+        warnOnce('No se obtuvo token FCM en este equipo (verificá Google Play Services y conexión).');
+      }
+    }
+  };
+
+  void attempt(true, false);
+  timers.push(window.setTimeout(() => void attempt(false, false), 3000));
+  timers.push(window.setTimeout(() => void attempt(true, false), 8000));
+  timers.push(window.setTimeout(() => void attempt(false, true), 15000));
+
+  const unsub = subscribeAndroidFcmTokenEvents((token) => {
+    if (cancelled) return;
+    void registerAndroidPushTokenIfAvailable(user, token).then((ok) => {
+      if (ok) checkPermissionsWarning();
+    });
+  });
+
+  return () => {
+    cancelled = true;
+    timers.forEach((id) => window.clearTimeout(id));
+    unsub();
+  };
 }
 
 export function resetRegisteredPushTokenCache(): void {

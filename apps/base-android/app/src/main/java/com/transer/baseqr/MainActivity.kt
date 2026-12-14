@@ -2,6 +2,7 @@ package com.transer.baseqr
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,6 +72,10 @@ class MainActivity : ComponentActivity() {
     private var activeWebView: WebView? = null
     private var webPageReady: Boolean = false
     private var pendingNavDetail: Pair<String, String>? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var fcmRetryAttempt: Int = 0
+    @Volatile
+    private var lastFcmError: String = ""
 
     private val permissionsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -119,12 +127,16 @@ class MainActivity : ComponentActivity() {
                             val savedToken = BaseQrFirebaseMessagingService.getSavedFcmToken(this)
                             if (savedToken.isNotBlank()) {
                                 dispatchFcmTokenToWeb(savedToken)
+                            } else {
+                                fetchFcmToken(resetBackoff = true)
                             }
                             pendingNavDetail?.let { (tab, holdId) ->
                                 pendingNavDetail = null
                                 dispatchNavigationToWeb(tab, holdId)
                             }
                         },
+                        getPushDiagnosticsJson = { buildPushDiagnosticsJson() },
+                        onRetryFcmToken = { fetchFcmToken(resetBackoff = true) },
                         onRequestCameraPermission = { request ->
                             val originHost = request.origin?.host.orEmpty()
                             val allowedHost = Uri.parse(BuildConfig.BASE_QR_URL).host.orEmpty()
@@ -161,7 +173,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (BaseQrFirebaseMessagingService.getSavedFcmToken(this).isBlank()) {
+            fetchFcmToken(resetBackoff = true)
+        }
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         BaseQrFirebaseMessagingService.onTokenRefreshed = null
         pendingWebPermissionRequest?.deny()
         pendingWebPermissionRequest = null
@@ -189,19 +209,91 @@ class MainActivity : ComponentActivity() {
 
     private fun initFirebaseTokenSync() {
         BaseQrFirebaseMessagingService.onTokenRefreshed = { token ->
+            lastFcmError = ""
             runOnUiThread { dispatchFcmTokenToWeb(token) }
         }
-        try {
-            if (FirebaseApp.getApps(this).isEmpty()) return
-            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                if (!token.isNullOrBlank()) {
-                    BaseQrFirebaseMessagingService.saveFcmToken(applicationContext, token)
-                    runOnUiThread { dispatchFcmTokenToWeb(token) }
-                }
-            }
-        } catch (_: Throwable) {
-            // Compilado sin google-services.json coincidente; continúa sin FCM nativo
+        fetchFcmToken(resetBackoff = true)
+    }
+
+    private fun fetchFcmToken(resetBackoff: Boolean = false) {
+        if (resetBackoff) {
+            fcmRetryAttempt = 0
         }
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                lastFcmError = "firebase_app_not_initialized"
+                return
+            }
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token ->
+                    if (!token.isNullOrBlank()) {
+                        lastFcmError = ""
+                        fcmRetryAttempt = 0
+                        BaseQrFirebaseMessagingService.saveFcmToken(applicationContext, token)
+                        runOnUiThread { dispatchFcmTokenToWeb(token) }
+                    } else {
+                        lastFcmError = "empty_fcm_token"
+                        scheduleFcmRetry()
+                    }
+                }
+                .addOnFailureListener { err ->
+                    lastFcmError = "${err.javaClass.simpleName}: ${err.message ?: "unknown"}".take(160)
+                    scheduleFcmRetry()
+                }
+        } catch (err: Throwable) {
+            lastFcmError = "${err.javaClass.simpleName}: ${err.message ?: "init_error"}".take(160)
+            scheduleFcmRetry()
+        }
+    }
+
+    private fun scheduleFcmRetry() {
+        val delaysMs = longArrayOf(3_000L, 8_000L, 20_000L)
+        if (fcmRetryAttempt >= delaysMs.size) return
+        val delay = delaysMs[fcmRetryAttempt]
+        fcmRetryAttempt += 1
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && BaseQrFirebaseMessagingService.getSavedFcmToken(this).isBlank()) {
+                fetchFcmToken(resetBackoff = false)
+            }
+        }, delay)
+    }
+
+    private fun buildPushDiagnosticsJson(): String {
+        val savedToken = BaseQrFirebaseMessagingService.getSavedFcmToken(this)
+        val hasFirebase = try {
+            FirebaseApp.getApps(this).isNotEmpty()
+        } catch (_: Throwable) {
+            false
+        }
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val notifEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val channelImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.getNotificationChannel(BaseQrFirebaseMessagingService.CHANNEL_ID)?.importance ?: -1
+        } else {
+            3
+        }
+        return JSONObject().apply {
+            put("hasFirebaseApp", hasFirebase)
+            put("hasToken", savedToken.isNotBlank())
+            put("tokenPrefix", savedToken.take(12))
+            put("lastError", lastFcmError)
+            put("notificationsGranted", notifGranted)
+            put("notificationsEnabled", notifEnabled)
+            put("channelImportance", channelImportance)
+            put("appVersion", BuildConfig.APP_VERSION_LABEL)
+            put("sdkInt", Build.VERSION.SDK_INT)
+        }.toString()
     }
 
     private fun extractNotificationNav(intent: Intent?): Pair<String, String>? {
@@ -253,13 +345,28 @@ class MainActivity : ComponentActivity() {
 
 private class AndroidWebBridge(
     private val appContext: Context,
-    private val getWebView: () -> WebView?
+    private val getWebView: () -> WebView?,
+    private val getPushDiagnosticsJson: () -> String,
+    private val onRetryFcmToken: () -> Unit
 ) {
     @JavascriptInterface
     fun getFcmToken(): String = BaseQrFirebaseMessagingService.getSavedFcmToken(appContext)
 
     @JavascriptInterface
     fun getAppVersion(): String = BuildConfig.APP_VERSION_LABEL
+
+    @JavascriptInterface
+    fun getPushDiagnostics(): String = getPushDiagnosticsJson()
+
+    @JavascriptInterface
+    fun retryFcmToken() {
+        val wv = getWebView()
+        if (wv != null) {
+            wv.post { onRetryFcmToken() }
+        } else {
+            onRetryFcmToken()
+        }
+    }
 
     @JavascriptInterface
     fun clearWebCache() {
@@ -279,6 +386,8 @@ private fun BaseQrShell(
     onWebViewAttached: (WebView) -> Unit,
     onWebViewDetached: () -> Unit,
     onPageReady: () -> Unit,
+    getPushDiagnosticsJson: () -> String,
+    onRetryFcmToken: () -> Unit,
     onRequestCameraPermission: (PermissionRequest) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -337,7 +446,12 @@ private fun BaseQrShell(
                     }
 
                     addJavascriptInterface(
-                        AndroidWebBridge(appContext) { webViewRef },
+                        AndroidWebBridge(
+                            appContext = appContext,
+                            getWebView = { webViewRef },
+                            getPushDiagnosticsJson = getPushDiagnosticsJson,
+                            onRetryFcmToken = onRetryFcmToken
+                        ),
                         "AndroidBridge"
                     )
 
