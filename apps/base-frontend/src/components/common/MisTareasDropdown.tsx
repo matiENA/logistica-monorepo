@@ -91,7 +91,7 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
 
   const panelClass = isDark
     ? 'absolute right-0 top-[calc(100%+8px)] z-50 w-[348px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0E131E] border border-[#1E2530] shadow-2xl overflow-hidden'
-    : 'absolute right-0 top-[calc(100%+8px)] z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden';
+    : 'fixed left-3 right-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px] sm:max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden';
 
   return (
     <div ref={containerRef} className="relative shrink-0">

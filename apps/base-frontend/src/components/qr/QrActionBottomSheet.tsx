@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -94,6 +95,73 @@ function formatNoteTime(iso: string | null | undefined): string {
   return parts ? `${parts.date} ${parts.hour}` : '';
 }
 
+interface BottomSheetFrameProps {
+  ariaLabel: string;
+  closeDisabled?: boolean;
+  onClose: () => void;
+  header?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+const BottomSheetFrame: React.FC<BottomSheetFrameProps> = ({
+  ariaLabel,
+  closeDisabled = false,
+  onClose,
+  header,
+  children,
+}) => {
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 w-full h-full bg-slate-950/55 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
+      style={{ top: 0, right: 0, bottom: 0, left: 0 }}
+      onClick={() => !closeDisabled && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={ariaLabel}
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxHeight: 'calc(100% - 2.75rem)' }}
+        className="w-full max-w-md flex flex-col bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
+      >
+        {header ? (
+          <div className="shrink-0 px-5 pt-2.5 pb-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+            <div
+              aria-hidden="true"
+              className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">{header}</div>
+              <button
+                type="button"
+                disabled={closeDisabled}
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+              >
+                <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="shrink-0 pt-2.5">
+            <div
+              aria-hidden="true"
+              className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto"
+            />
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+};
+
 export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   sheet,
   user,
@@ -161,14 +229,19 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   }, [sheet]);
 
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !busy && !busyOperarioId) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [sheet, busy, busyOperarioId, onClose]);
 
   if (!sheet) return null;
@@ -319,36 +392,21 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     };
 
     return (
-      <div
-        className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-        onClick={() => !busyOperarioId && onClose()}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Operarios de ${liveBox.box_name}`}
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Operarios · {liveBox.box_name}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Sincronizado en vivo con el tablero de Taller
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={Boolean(busyOperarioId)}
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
-            >
-              <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </button>
+      <BottomSheetFrame
+        ariaLabel={`Operarios de ${liveBox.box_name}`}
+        closeDisabled={Boolean(busyOperarioId)}
+        onClose={onClose}
+        header={
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+              Operarios · {liveBox.box_name}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Sincronizado en vivo con el tablero de Taller
+            </p>
           </div>
+        }
+      >
 
           {/* 1. Asignados en este box */}
           <div className="space-y-2">
@@ -477,8 +535,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           >
             Listo
           </button>
-        </div>
-      </div>
+      </BottomSheetFrame>
     );
   }
 
@@ -516,17 +573,11 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     };
 
     return (
-      <div
-        className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-        onClick={() => !busy && onClose()}
+      <BottomSheetFrame
+        ariaLabel="Confirmar paso a Terminados"
+        closeDisabled={busy}
+        onClose={onClose}
       >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirmar paso a Terminados"
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-        >
           <div className="text-center space-y-1">
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Sacar de {boxName} y pasar a Terminados
@@ -631,8 +682,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               Cancelar
             </button>
           </div>
-        </div>
-      </div>
+      </BottomSheetFrame>
     );
   }
 
@@ -681,49 +731,34 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     };
 
     return (
-      <div
-        className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-        onClick={() => !busy && onClose()}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Acciones de unidad terminada"
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-                Terminado · {card.box_name || 'Zona'}
+      <BottomSheetFrame
+        ariaLabel="Acciones de unidad terminada"
+        closeDisabled={busy}
+        onClose={onClose}
+        header={
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
+              Terminado · {card.box_name || 'Zona'}
+            </span>
+            {nextDestName && (
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
+                  isEntregado
+                    ? 'bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200'
+                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200'
+                }`}
+              >
+                {isEntregado ? (
+                  <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                )}
+                <span>{nextDestName}</span>
               </span>
-              {nextDestName && (
-                <span
-                  className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
-                    isEntregado
-                      ? 'bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200'
-                      : 'bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200'
-                  }`}
-                >
-                  {isEntregado ? (
-                    <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
-                  )}
-                  <span>{nextDestName}</span>
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0"
-            >
-              <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </button>
+            )}
           </div>
+        }
+      >
 
           <div className="flex flex-wrap items-end justify-center gap-2.5">
             {card.tractor_plate && (
@@ -1035,8 +1070,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {renderNotesDrawer()}
             </div>
           )}
-        </div>
-      </div>
+      </BottomSheetFrame>
     );
   }
 
@@ -1087,31 +1121,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     const unitChoicesCount = reservados.length + pendientes.length;
 
     return (
-      <div
-        className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-        onClick={() => !busy && onClose()}
+      <BottomSheetFrame
+        ariaLabel="Asignar unidad a Box"
+        closeDisabled={busy}
+        onClose={onClose}
+        header={
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+            {selectedBox ? `Asignar a ${selectedBox.box_name}` : 'Asignar unidad a Box'}
+          </h2>
+        }
       >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Asignar unidad a Box"
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              {selectedBox ? `Asignar a ${selectedBox.box_name}` : 'Asignar unidad a Box'}
-            </h2>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
-            >
-              <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </button>
-          </div>
 
           {!sheet.presetCard && !sheet.presetHold ? (
             <div className="space-y-2">
@@ -1137,7 +1156,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
+                <div className="space-y-2 pr-0.5">
                   {reservados.map((card) => {
                     const key = `card:${card.proceso_id}`;
                     const active = selectedUnitKey === key;
@@ -1385,8 +1404,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               Cancelar
             </button>
           </div>
-        </div>
-      </div>
+      </BottomSheetFrame>
     );
   }
 
@@ -1422,31 +1440,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     };
 
     return (
-      <div
-        className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-        onClick={() => !busy && onClose()}
+      <BottomSheetFrame
+        ariaLabel="Acciones de unidad pendiente"
+        closeDisabled={busy}
+        onClose={onClose}
+        header={
+          <span className="inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            Pendiente · Preasignado
+          </span>
+        }
       >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Acciones de unidad pendiente"
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              Pendiente · Preasignado
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
-            >
-              <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-            </button>
-          </div>
 
           <div className="flex flex-wrap items-end justify-center gap-2.5">
             {hold.tractor_plate && (
@@ -1681,8 +1684,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {renderNotesDrawer()}
             </div>
           )}
-        </div>
-      </div>
+      </BottomSheetFrame>
     );
   }
 
@@ -1742,33 +1744,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
-      onClick={() => !busy && onClose()}
+    <BottomSheetFrame
+      ariaLabel="Acciones de unidad"
+      closeDisabled={busy}
+      onClose={onClose}
+      header={
+        <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
+          {isTrabajando ? `${card.box_name} · ${currentEstado.toUpperCase()}` : 'Reservado en zona'}
+        </span>
+      }
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Acciones de unidad"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-white dark:bg-[#11161F] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-              {isTrabajando ? `${card.box_name} · ${currentEstado.toUpperCase()}` : 'Reservado en zona'}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
-          >
-            <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
-          </button>
-        </div>
 
         <div className="flex flex-wrap items-end justify-center gap-2.5">
           {card.tractor_plate && (
@@ -2109,7 +2094,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </BottomSheetFrame>
   );
 };

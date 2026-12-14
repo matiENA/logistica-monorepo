@@ -7,12 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -478,9 +481,49 @@ private fun BaseQrShell(
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
+    val retryHandler = remember { Handler(Looper.getMainLooper()) }
+    var autoRetryCount by remember { mutableStateOf(0) }
 
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            retryHandler.removeCallbacksAndMessages(null)
+        }
+    }
+
+    DisposableEffect(loadError, webViewRef) {
+        if (loadError == null || webViewRef == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                retryHandler.post {
+                    val wv = webViewRef ?: return@post
+                    if (loadError != null) {
+                        autoRetryCount = 0
+                        loadError = null
+                        isLoading = true
+                        wv.loadUrl(startUrl)
+                    }
+                }
+            }
+        }
+        try {
+            cm?.registerDefaultNetworkCallback(callback)
+        } catch (_: Throwable) {
+            // ignore on restricted OEM stacks
+        }
+        onDispose {
+            try {
+                cm?.unregisterNetworkCallback(callback)
+            } catch (_: Throwable) {
+                // ignore if already unregistered
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner, webViewRef) {
@@ -508,14 +551,20 @@ private fun BaseQrShell(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     setBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         databaseEnabled = true
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
                         mediaPlaybackRequiresUserGesture = false
-                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        cacheMode = WebSettings.LOAD_DEFAULT
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         builtInZoomControls = false
                         displayZoomControls = false
@@ -558,6 +607,9 @@ private fun BaseQrShell(
                     }
 
                     webViewClient = object : WebViewClient() {
+                        private var currentAttemptFailed = false
+                        private val retryDelaysMs = longArrayOf(1_200L, 2_500L, 4_500L)
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest?
@@ -567,11 +619,14 @@ private fun BaseQrShell(
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            currentAttemptFailed = false
                             loadError = null
                             isLoading = true
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            if (currentAttemptFailed) return
+                            autoRetryCount = 0
                             isLoading = false
                             canGoBack = view?.canGoBack() == true
                             onPageReady()
@@ -592,6 +647,21 @@ private fun BaseQrShell(
                             error: WebResourceError?
                         ) {
                             if (request?.isForMainFrame == true) {
+                                currentAttemptFailed = true
+                                if (autoRetryCount < retryDelaysMs.size) {
+                                    val delayMs = retryDelaysMs[autoRetryCount]
+                                    autoRetryCount += 1
+                                    loadError = null
+                                    isLoading = true
+                                    val retryUrl = request.url?.toString()
+                                        ?.takeIf { it.isNotBlank() && it != "about:blank" }
+                                        ?: startUrl
+                                    retryHandler.removeCallbacksAndMessages(null)
+                                    retryHandler.postDelayed({
+                                        view?.loadUrl(retryUrl)
+                                    }, delayMs)
+                                    return
+                                }
                                 isLoading = false
                                 val code = error?.errorCode ?: -1
                                 val desc = error?.description?.toString()
@@ -602,14 +672,14 @@ private fun BaseQrShell(
                         }
                     }
 
-                    // Purgar caché al arrancar o tras actualizar versión Enterprise
+                    // Purgar caché únicamente tras actualizar versión Enterprise (preserva assets Vite hasheados)
                     val prefs = ctx.getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
                     val lastVersion = prefs.getInt("last_version_code", -1)
                     if (lastVersion != BuildConfig.VERSION_CODE) {
                         clearHistory()
+                        clearCache(true)
                         prefs.edit().putInt("last_version_code", BuildConfig.VERSION_CODE).apply()
                     }
-                    clearCache(true)
                     webViewRef = this
                     onWebViewAttached(this)
                     loadUrl(startUrl)
@@ -673,9 +743,10 @@ private fun BaseQrShell(
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = {
+                            retryHandler.removeCallbacksAndMessages(null)
+                            autoRetryCount = 0
                             loadError = null
                             isLoading = true
-                            webViewRef?.clearCache(true)
                             webViewRef?.loadUrl(startUrl)
                         },
                         colors = ButtonDefaults.buttonColors(

@@ -637,25 +637,27 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           : 'cursor-pointer'
       }`}
     >
-      <div className="flex flex-col w-full min-h-0 flex-1 gap-1">
+      <div className="flex flex-col w-full min-h-0 flex-1">
         {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
-        <div
-          aria-hidden={cardState !== 'zoom-out'}
-          className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} shrink-0 ${
-            cardState === 'zoom-out'
-              ? 'grid-rows-[1fr] opacity-100'
-              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-          }`}
-        >
-          <div className="overflow-hidden min-h-0">
-            <div className="flex items-center justify-center gap-1 w-full leading-none">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-              <span className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
-                {generalStatus.compactLabel}
-              </span>
+        {Boolean(generalStatus.compactLabel?.trim()) && (
+          <div
+            aria-hidden={cardState !== 'zoom-out'}
+            className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
+              cardState === 'zoom-out'
+                ? 'grid-rows-[1fr] opacity-100 mb-1.5'
+                : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+            }`}
+          >
+            <div className="overflow-hidden min-h-0">
+              <div className="flex items-center justify-center gap-1 w-full leading-none">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                <span className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
+                  {generalStatus.compactLabel}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Header: Patentes (Zoom-Out) | Hover/Pinned: Grip + Patentes + Columna 3 filas */}
         <div
@@ -684,10 +686,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           {/* Columna Derecha Unificada (Hover & Pinned): Fila 1 (Ubicación + Badge + Pin) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
           <div
             aria-hidden={!slots.showMetadata}
-            className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${IDLE_SMOOTH_EASE} overflow-hidden ${
+            className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding] ${IDLE_SMOOTH_EASE} overflow-hidden ${
               slots.showMetadata
-                ? 'flex-1 opacity-100 border-l border-zinc-200/80 pl-2.5'
-                : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
+                ? 'flex-1 py-0.5 opacity-100 border-l border-zinc-200/80 pl-2.5'
+                : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 border-l-0 pointer-events-none'
             }`}
           >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
@@ -804,10 +806,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         {/* Panel Hover inferior: Preview de última nota (ancho completo, sin sangría) */}
         <div
           aria-hidden={!slots.showHoverNotePreview}
-          className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} ${
+          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} ${
             slots.showHoverNotePreview && previewNote
-              ? 'grid-rows-[1fr] opacity-100'
-              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              ? 'grid-rows-[1fr] opacity-100 mt-1'
+              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
         >
           <div className="overflow-hidden min-h-0">
@@ -850,8 +852,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         {/* Panel Pinned: Cola completa de notas a ancho completo */}
         <div
           aria-hidden={!slots.showPinnedComments}
-          className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} min-h-0 ${
-            slots.showPinnedComments ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} min-h-0 ${
+            slots.showPinnedComments
+              ? 'grid-rows-[1fr] opacity-100 mt-1'
+              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
         >
           <div className="overflow-hidden min-h-0 flex flex-col">
@@ -865,12 +869,14 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       {/* Footer Pinned: Input + Nota... */}
       <div
         aria-hidden={!slots.showPinnedNoteInput}
-        className={`grid transition-[grid-template-rows,opacity] ${IDLE_SMOOTH_EASE} shrink-0 ${
-          slots.showPinnedNoteInput ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+        className={`grid transition-[grid-template-rows,opacity,padding] ${IDLE_SMOOTH_EASE} shrink-0 ${
+          slots.showPinnedNoteInput
+            ? 'grid-rows-[1fr] opacity-100 pt-1'
+            : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="overflow-hidden min-h-0 pt-1">
+        <div className="overflow-hidden min-h-0">
           <input
             type="text"
             tabIndex={dataDependencies.allowNoteInputFocus ? 0 : -1}
@@ -898,10 +904,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       {timelineSteps && timelineSteps.length > 0 && (
         <div
           aria-hidden={cardState === 'zoom-out'}
-          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 shrink-0 ${
+          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
             cardState !== 'zoom-out'
-              ? 'grid-rows-[1fr] opacity-100 mt-1'
-              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+              ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 grid-rows-[1fr] opacity-100 mt-1'
+              : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
           onClick={(e) => e.stopPropagation()}
         >

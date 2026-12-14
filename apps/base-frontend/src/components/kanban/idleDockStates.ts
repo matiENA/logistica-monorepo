@@ -81,7 +81,7 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     widthPx: 120,
     heightPx: 108,
     sizeClass: 'w-[120px] h-auto px-[7px] py-1.5',
-    headerLayoutClass: 'gap-0 justify-center',
+    headerLayoutClass: 'items-center gap-0 justify-center',
     platesGroupGapClass: 'gap-0',
     plateSize: 'sm',
     surfaceStandardClass:

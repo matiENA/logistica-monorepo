@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" class="h-full">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -19,8 +19,8 @@
       } catch (e) {}
     </script>
   </head>
-  <body class="bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] antialiased">
-    <div id="root"></div>
+  <body class="h-full bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] antialiased">
+    <div id="root" class="min-h-full"></div>
     <script>
       if (!window.location.pathname.startsWith('/qr')) {
         window.history.replaceState(null, '', '/qr' + window.location.search);

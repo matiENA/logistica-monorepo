@@ -807,28 +807,30 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       } cursor-pointer select-none flex flex-col`}
     >
       {/* Micro-indicador de estado general en reposo (columna angosta / zoom-out) con acordeón suave */}
-      <div
-        aria-hidden={isHorizontallyExpanded}
-        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
-          !isHorizontallyExpanded
-            ? 'grid-rows-[1fr] opacity-100 mb-1'
-            : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
-        }`}
-      >
-        <div className="overflow-hidden min-h-0">
-          <div className="flex items-center justify-center gap-1 w-full leading-none">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-            <span
-              className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
-            >
-              {generalStatus.compactLabel}
-            </span>
+      {Boolean(generalStatus.compactLabel?.trim()) && (
+        <div
+          aria-hidden={isHorizontallyExpanded}
+          className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
+            !isHorizontallyExpanded
+              ? 'grid-rows-[1fr] opacity-100 mb-1.5'
+              : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden min-h-0">
+            <div className="flex items-center justify-center gap-1 w-full leading-none">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+              <span
+                className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
+              >
+                {generalStatus.compactLabel}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Banda Superior 1:1: Patentes a la izquierda | Ubicación y datos relacionados a la derecha (despliegue horizontal suave) */}
-      <div className="flex items-stretch justify-center w-full min-w-0">
+      <div className={`flex justify-center w-full min-w-0 ${isHorizontallyExpanded ? 'items-stretch' : 'items-center'}`}>
         {/* Columna Izquierda: Par de Patentes (Tractor arriba, Semi abajo) */}
         <div className="flex flex-col justify-center gap-1.5 shrink-0">
           {(card.tractor_plate || card.modalidad_tracking !== 'SOLO_SEMI') && (
@@ -870,10 +872,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         {/* Columna Derecha 1:1: Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
         <div
           aria-hidden={!isHorizontallyExpanded}
-          className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 overflow-hidden transition-[max-width,opacity,padding] ${SMOOTH_EASE} ${
+          className={`flex flex-col justify-between min-w-0 gap-1 overflow-hidden transition-[max-width,opacity,padding] ${SMOOTH_EASE} ${
             isHorizontallyExpanded
-              ? 'flex-1 opacity-100 pl-2.5'
-              : 'max-w-0 opacity-0 pl-0 pointer-events-none'
+              ? 'flex-1 py-0.5 opacity-100 pl-2.5'
+              : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 pointer-events-none'
           }`}
         >
           {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}

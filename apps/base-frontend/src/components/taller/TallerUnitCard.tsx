@@ -1106,6 +1106,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   // ============================================================================
   if (layout === 'horizontal') {
     const isZoomedOut = !isContainerHovered && !isExpanded;
+    const hasCompactStatusBadge = Boolean(generalStatus.compactLabel?.trim());
     const showHoverPane = isContainerHovered && !isExpanded;
     const holdSurfaceClass = isExpanded
       ? holdToneSpec.expandedSurface
@@ -1151,30 +1152,32 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             : ''
         } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
       >
-        <div className="flex flex-col gap-1.5 w-full min-h-0">
+        <div className="flex flex-col w-full min-h-0">
           {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
-          <div
-            aria-hidden={!isZoomedOut}
-            className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} shrink-0 ${
-              isZoomedOut
-                ? 'grid-rows-[1fr] opacity-100'
-                : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-            }`}
-          >
-            <div className="overflow-hidden min-h-0">
-              <div className="flex items-center justify-center gap-1 w-full leading-none">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                <span
-                  className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
-                >
-                  {generalStatus.compactLabel}
-                </span>
+          {hasCompactStatusBadge && (
+            <div
+              aria-hidden={!isZoomedOut}
+              className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
+                isZoomedOut
+                  ? 'grid-rows-[1fr] opacity-100 mb-1.5'
+                  : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden min-h-0">
+                <div className="flex items-center justify-center gap-1 w-full leading-none">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                  <span
+                    className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
+                  >
+                    {generalStatus.compactLabel}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Header: Grip + Patentes a la izquierda | Columna 3 filas a la derecha (Hover & Deployed) */}
-          <div className={`flex min-w-0 w-full shrink-0 ${isZoomedOut ? 'items-center justify-center gap-1.5' : 'items-stretch gap-2'}`}>
+          <div className={`flex min-w-0 w-full shrink-0 ${isZoomedOut ? 'items-center justify-center gap-0' : 'items-stretch gap-2'}`}>
             <div className="flex items-center gap-1.5 shrink-0">
               <GripVertical
                 size={isZoomedOut ? 14 : 15}
@@ -1189,10 +1192,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             {/* Columna Derecha Unificada (Hover & Deployed): Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
             <div
               aria-hidden={isZoomedOut}
-              className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
+              className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
                 !isZoomedOut
-                  ? 'flex-1 opacity-100 border-l border-white/10 pl-2'
-                  : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
+                  ? 'flex-1 py-0.5 opacity-100 border-l border-white/10 pl-2'
+                  : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 border-l-0 pointer-events-none'
               }`}
             >
               {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
@@ -1236,7 +1239,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 <ZoneAsignacionesChecklist
                   asignaciones={item.asignaciones_zona!}
                   currentUserId={currentUserId}
-                  interactive={Boolean(onCompleteAsignacion)}
+                  interactive={!isZoomedOut && Boolean(onCompleteAsignacion)}
                   isZoneActive={false}
                   busyProcesoId={busyAsignacionProcesoId}
                   theme="dark"
@@ -1302,8 +1305,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           {/* Panel Hover inferior: Último comentario a ancho completo */}
           <div
             aria-hidden={!showHoverPane}
-            className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} ${
-              showHoverPane && previewNote ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
+              showHoverPane && previewNote
+                ? 'grid-rows-[1fr] opacity-100 mt-1.5'
+                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
             }`}
           >
             <div className="overflow-hidden min-h-0">
@@ -1314,8 +1319,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           {/* Panel Deployed: En tránsito + Badges + Todos los comentarios a ancho completo */}
           <div
             aria-hidden={!isExpanded}
-            className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} min-h-0 ${
-              isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} min-h-0 ${
+              isExpanded
+                ? 'grid-rows-[1fr] opacity-100 mt-1.5'
+                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
             }`}
           >
             <div className="overflow-hidden min-h-0 flex flex-col gap-1.5">
@@ -1342,12 +1349,14 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         {/* Footer Deployed (input + Nota... a ancho completo) */}
         <div
           aria-hidden={!isExpanded}
-          className={`grid transition-[grid-template-rows,opacity] ${SMOOTH_EASE} shrink-0 ${
-            isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          className={`grid transition-[grid-template-rows,opacity,padding] ${SMOOTH_EASE} shrink-0 ${
+            isExpanded
+              ? 'grid-rows-[1fr] opacity-100 pt-1'
+              : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="overflow-hidden min-h-0 pt-1">
+          <div className="overflow-hidden min-h-0">
             <input
               type="text"
               tabIndex={isExpanded ? 0 : -1}
@@ -1371,10 +1380,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         {timelineSteps && timelineSteps.length > 0 && (
           <div
             aria-hidden={!(isContainerHovered || isExpanded)}
-            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 shrink-0 ${
+            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
               isContainerHovered || isExpanded
-                ? 'grid-rows-[1fr] opacity-100 mt-1'
-                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 grid-rows-[1fr] opacity-100 mt-1'
+                : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
             }`}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1451,79 +1460,81 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
       } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
     >
       {/* Micro-indicador de estado en reposo (zoom-out) para columnas laterales RESERVADO / TERMINADO */}
-      <div
-        aria-hidden={!isZoomedOut}
-        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-          isZoomedOut
-            ? 'grid-rows-[1fr] opacity-100 mb-1'
-            : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
-        }`}
-      >
-        <div className="overflow-hidden min-h-0">
-          {isFinalizadoCol ? (
-            <div className="flex items-center justify-center gap-1 w-full leading-none">
-              <span
-                title={
-                  siguienteDestinoName
-                    ? isEntregado
-                      ? `Entregado a ${siguienteDestinoName}`
-                      : `Siguiente destino: ${siguienteDestinoName}`
-                    : 'Finalizado · Listo para egreso'
-                }
-                className={`inline-flex items-center gap-1 max-w-full px-1.5 py-[2px] rounded border text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${
-                  hasOwnOpenTask
-                    ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                    : isEntregado
-                    ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
-                    : siguienteDestinoName
-                    ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
-                    : 'bg-emerald-500/10 border-emerald-400/40 text-emerald-300'
-                }`}
-              >
-                {isEntregado ? (
-                  <Send size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-                ) : siguienteDestinoName ? (
-                  <ArrowRight size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
-                )}
-                <span className="truncate">
-                  {hasOwnOpenTask
-                    ? 'TAREA PEND.'
-                    : siguienteDestinoName
-                    ? isEntregado
-                      ? `ENV · ${siguienteDestinoName}`
+      {(isFinalizadoCol || Boolean(generalStatus.compactLabel?.trim())) && (
+        <div
+          aria-hidden={!isZoomedOut}
+          className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
+            isZoomedOut
+              ? 'grid-rows-[1fr] opacity-100 mb-1.5'
+              : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden min-h-0">
+            {isFinalizadoCol ? (
+              <div className="flex items-center justify-center gap-1 w-full leading-none">
+                <span
+                  title={
+                    siguienteDestinoName
+                      ? isEntregado
+                        ? `Entregado a ${siguienteDestinoName}`
+                        : `Siguiente destino: ${siguienteDestinoName}`
+                      : 'Finalizado · Listo para egreso'
+                  }
+                  className={`inline-flex items-center gap-1 max-w-full px-1.5 py-[2px] rounded border text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${
+                    hasOwnOpenTask
+                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                      : isEntregado
+                      ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
                       : siguienteDestinoName
-                    : 'FIN · EGRESO'}
+                      ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
+                      : 'bg-emerald-500/10 border-emerald-400/40 text-emerald-300'
+                  }`}
+                >
+                  {isEntregado ? (
+                    <Send size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+                  ) : siguienteDestinoName ? (
+                    <ArrowRight size={9} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+                  ) : (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">
+                    {hasOwnOpenTask
+                      ? 'TAREA PEND.'
+                      : siguienteDestinoName
+                      ? isEntregado
+                        ? `ENV · ${siguienteDestinoName}`
+                        : siguienteDestinoName
+                      : 'FIN · EGRESO'}
+                  </span>
                 </span>
-              </span>
-              {item.tractor_plate && (
-                <QrCode
-                  size={10}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  focusable="false"
-                  className="text-zinc-400 shrink-0"
-                />
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center justify-center gap-1 w-full leading-none">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-              <span
-                className={`text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
-              >
-                {generalStatus.compactLabel}
-              </span>
-            </div>
-          )}
+                {item.tractor_plate && (
+                  <QrCode
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    focusable="false"
+                    className="text-zinc-400 shrink-0"
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-1 w-full leading-none">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                <span
+                  className={`text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactDarkTextClass}`}
+                >
+                  {generalStatus.compactLabel}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Header Unificado Flexbox: Grip + Patentes a la izquierda | Columna 3 filas a la derecha (cuando no está en zoomed-out) */}
       <div
         className={`flex min-w-0 ${
-          isZoomedOut ? 'items-center justify-center gap-0.5' : 'items-stretch gap-2'
+          isZoomedOut ? 'items-center justify-center gap-0' : 'items-stretch gap-2'
         }`}
       >
         <div
@@ -1543,10 +1554,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
         <div
           aria-hidden={isZoomedOut}
-          className={`flex flex-col justify-between min-w-0 py-0.5 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
+          className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding] ${SMOOTH_EASE} overflow-hidden ${
             !isZoomedOut
-              ? 'flex-1 opacity-100 border-l border-white/10 pl-2'
-              : 'max-w-0 opacity-0 pl-0 border-l-0 pointer-events-none'
+              ? 'flex-1 py-0.5 opacity-100 border-l border-white/10 pl-2'
+              : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 border-l-0 pointer-events-none'
           }`}
         >
           {isFinalizadoCol ? (
@@ -1622,7 +1633,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 <ZoneAsignacionesChecklist
                   asignaciones={item.asignaciones_zona!}
                   currentUserId={currentUserId}
-                  interactive
+                  interactive={!isZoomedOut}
                   isZoneActive
                   busyProcesoId={busyAsignacionProcesoId}
                   theme="dark"
@@ -1884,10 +1895,10 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         return (
           <div
             aria-hidden={!showVerticalTimeline}
-            className={`w-[calc(100%+1rem)] -mx-2 -mb-2 grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
+            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
               showVerticalTimeline
-                ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                ? 'w-[calc(100%+1rem)] -mx-2 -mb-2 grid-rows-[1fr] opacity-100 mt-1.5'
+                : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
             }`}
             onClick={(e) => e.stopPropagation()}
           >

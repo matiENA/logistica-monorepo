@@ -43,6 +43,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewRafRef = useRef<number | null>(null);
   const watchdogTimerRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
   const scannerRef = useRef<QrCameraScannerController | null>(null);
   const bootSeqRef = useRef(0);
 
@@ -55,6 +56,10 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
     if (watchdogTimerRef.current !== null) {
       window.clearTimeout(watchdogTimerRef.current);
       watchdogTimerRef.current = null;
+    }
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     }
     if (scannerRef.current) {
       scannerRef.current.stop();
@@ -80,7 +85,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
     [onDominioDetected, stopCamera]
   );
 
-  const bootCamera = useCallback(async () => {
+  const bootCamera = useCallback(async (isAutoRetry = false) => {
     stopCamera();
     const seq = bootSeqRef.current;
     setCameraError(null);
@@ -172,11 +177,24 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       }
     } catch (err) {
       if (seq !== bootSeqRef.current) return;
-      setCameraActive(false);
       const errMsg =
         err instanceof Error
           ? err.message
           : 'No se pudo iniciar la cámara. Usá el modo "Manual".';
+      const isPermanentError =
+        errMsg.includes('Permiso de cámara denegado') ||
+        errMsg.includes('No se detectó cámara') ||
+        errMsg.includes('no habilita cámara');
+      if (!isAutoRetry && !isPermanentError && document.visibilityState !== 'hidden') {
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          if (seq === bootSeqRef.current && document.visibilityState !== 'hidden') {
+            void bootCamera(true);
+          }
+        }, 450);
+        return;
+      }
+      setCameraActive(false);
       setCameraError(errMsg);
       reportAndroidWebIssue('camera_boot_failed', errMsg);
     }
