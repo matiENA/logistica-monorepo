@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -11,10 +11,6 @@ import {
 } from 'lucide-react';
 import { GerLogo } from '../common/GerLogo';
 import { MisTareasDropdown } from '../common/MisTareasDropdown';
-import {
-  isInsideAndroidBridge,
-  requestAndroidCrashlyticsTest,
-} from '../../services/androidPushBridge';
 import type { MyZoneInterventionItem } from '../../hooks/useMyZoneInterventions';
 import type { EncargadoZonaSession } from '../../services/qrApi';
 import type { QrThemeMode } from '../../hooks/useQrTheme';
@@ -65,37 +61,12 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
   onLogout,
   children,
 }) => {
-  const crashTapStateRef = useRef<{ count: number; startedAt: number }>({
-    count: 0,
-    startedAt: 0,
-  });
-
-  const handleDiagnosticLogoTap = () => {
-    if (!isInsideAndroidBridge()) return;
-    const now = Date.now();
-    const state = crashTapStateRef.current;
-    if (now - state.startedAt > 3000) {
-      crashTapStateRef.current = { count: 1, startedAt: now };
-      return;
-    }
-    const nextCount = state.count + 1;
-    if (nextCount >= 7) {
-      crashTapStateRef.current = { count: 0, startedAt: 0 };
-      requestAndroidCrashlyticsTest();
-    } else {
-      crashTapStateRef.current = { count: nextCount, startedAt: state.startedAt };
-    }
-  };
-
   return (
     <div className="min-h-[100dvh] bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex flex-col transition-colors duration-150">
       {/* Header compacto (56px + safe-area-inset-top, targets >= 44px, Light Default + Toggle Dark) */}
       <header className="sticky top-0 z-20 min-h-[3.5rem] pt-[env(safe-area-inset-top)] bg-white dark:bg-[#11161F] border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            onClick={handleDiagnosticLogoTap}
-            className="w-9 h-9 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0"
-          >
+          <div className="w-9 h-9 rounded-xl bg-slate-900 text-white dark:bg-emerald-500/15 dark:border dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <GerLogo className="w-7 h-7" />
           </div>
 

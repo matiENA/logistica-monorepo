@@ -7,7 +7,7 @@ declare global {
       getAppVersion?: () => string;
       getPushDiagnostics?: () => string;
       setCrashlyticsContext?: (userName: string, role: string) => void;
-      requestDiagnosticTestCrash?: (confirmToken: string) => void;
+      reportWebIssue?: (tag: string, detail: string) => void;
       retryFcmToken?: () => void;
       clearWebCache?: () => void;
     };
@@ -59,15 +59,15 @@ export function isInsideAndroidBridge(): boolean {
   return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
 }
 
-export function requestAndroidCrashlyticsTest(): boolean {
-  if (typeof window === 'undefined') return false;
-  const trigger = window.AndroidBridge?.requestDiagnosticTestCrash;
-  if (typeof trigger !== 'function') return false;
+export function reportAndroidWebIssue(tag: string, detail: string): void {
+  if (typeof window === 'undefined') return;
   try {
-    trigger('BASEQR_CRASH_TEST');
-    return true;
+    window.AndroidBridge?.reportWebIssue?.(
+      String(tag || '').slice(0, 64),
+      String(detail || '').slice(0, 180)
+    );
   } catch {
-    return false;
+    // ignore
   }
 }
 

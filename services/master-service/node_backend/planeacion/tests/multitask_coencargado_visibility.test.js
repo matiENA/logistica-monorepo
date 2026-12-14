@@ -29,6 +29,13 @@ test("buildCoEncargadoMovedMessage para INICIO muestra patente y ubicacion en Bo
     assert.equal(msg.stage, "INICIO");
     assert.equal(UUID_RE.test(msg.title), false);
     assert.equal(UUID_RE.test(msg.body), false);
+    assert.equal(msg.mobile.title, "AG 088 KS · Box 14 Adentro");
+    assert.ok(msg.mobile.title.length <= 40);
+    assert.equal(msg.mobile.text, "Tu tarea sigue pendiente");
+    assert.equal(msg.mobile.text.includes(" | "), false);
+    assert.equal(UUID_RE.test(msg.mobile.title), false);
+    assert.equal(UUID_RE.test(msg.mobile.text), false);
+    assert.deepEqual(msg.mobile.lines, ["Zona: TALLER"]);
 });
 
 test("buildCoEncargadoMovedMessage para LLEGADA muestra En Zona sin UUIDs", () => {
@@ -45,6 +52,11 @@ test("buildCoEncargadoMovedMessage para LLEGADA muestra En Zona sin UUIDs", () =
     assert.equal(msg.stage, "LLEGADA");
     assert.equal(UUID_RE.test(msg.title), false);
     assert.equal(UUID_RE.test(msg.body), false);
+    assert.equal(msg.mobile.title, "AF 901 BC · En Zona");
+    assert.ok(msg.mobile.title.length <= 40);
+    assert.equal(msg.mobile.text, "Tu tarea sigue pendiente");
+    assert.equal(msg.mobile.text.includes(" | "), false);
+    assert.deepEqual(msg.mobile.lines, ["Zona: TALLER"]);
 });
 
 test("notifyCoEncargadosUnitMoved omite envio cuando no hay co-encargados pendientes", async () => {

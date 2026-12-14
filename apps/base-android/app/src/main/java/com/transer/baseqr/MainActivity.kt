@@ -2,7 +2,6 @@ package com.transer.baseqr
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -13,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -149,8 +149,13 @@ class MainActivity : ComponentActivity() {
                         onSetCrashlyticsContext = { userName, role ->
                             setCrashlyticsOperatorContext(userName, role)
                         },
-                        onRequestDiagnosticTestCrash = {
-                            showDiagnosticTestCrashPrompt()
+                        onReportWebIssue = { tag, detail ->
+                            val cleanTag = tag.trim().take(64).ifEmpty { "unknown" }
+                            val cleanDetail = detail.trim().take(180).ifEmpty { "web_issue" }
+                            recordCrashlyticsNonFatal(
+                                "web_issue $cleanTag",
+                                IllegalStateException("$cleanTag: $cleanDetail")
+                            )
                         },
                         onRequestCameraPermission = { request ->
                             val originHost = request.origin?.host.orEmpty()
@@ -357,25 +362,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showDiagnosticTestCrashPrompt() {
-        runOnUiThread {
-            if (isFinishing || isDestroyed) return@runOnUiThread
-            AlertDialog.Builder(this)
-                .setTitle("Prueba de Crashlytics")
-                .setMessage(
-                    "¿Forzar una falla de prueba en Base QR ${BuildConfig.APP_VERSION_LABEL}? " +
-                        "Luego reabrí la app para enviar el informe a Firebase."
-                )
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Forzar falla") { _, _ ->
-                    mainHandler.post {
-                        throw RuntimeException("BaseQR Test Crash (${BuildConfig.APP_VERSION_LABEL})")
-                    }
-                }
-                .show()
-        }
-    }
-
     private fun extractNotificationNav(intent: Intent?): Pair<String, String>? {
         if (intent == null) return null
         val tab = intent.getStringExtra(BaseQrFirebaseMessagingService.EXTRA_NAV_TAB)
@@ -429,7 +415,7 @@ private class AndroidWebBridge(
     private val getPushDiagnosticsJson: () -> String,
     private val onRetryFcmToken: () -> Unit,
     private val onSetCrashlyticsContext: (String, String) -> Unit,
-    private val onRequestDiagnosticTestCrash: () -> Unit
+    private val onReportWebIssue: (String, String) -> Unit
 ) {
     @JavascriptInterface
     fun getFcmToken(): String = BaseQrFirebaseMessagingService.getSavedFcmToken(appContext)
@@ -446,14 +432,8 @@ private class AndroidWebBridge(
     }
 
     @JavascriptInterface
-    fun requestDiagnosticTestCrash(confirmToken: String?) {
-        if (confirmToken != "BASEQR_CRASH_TEST") return
-        val wv = getWebView()
-        if (wv != null) {
-            wv.post { onRequestDiagnosticTestCrash() }
-        } else {
-            onRequestDiagnosticTestCrash()
-        }
+    fun reportWebIssue(tag: String?, detail: String?) {
+        onReportWebIssue(tag.orEmpty(), detail.orEmpty())
     }
 
     @JavascriptInterface
@@ -488,7 +468,7 @@ private fun BaseQrShell(
     onRetryFcmToken: () -> Unit,
     onWebMainFrameError: (Int, String) -> Unit,
     onSetCrashlyticsContext: (String, String) -> Unit,
-    onRequestDiagnosticTestCrash: () -> Unit,
+    onReportWebIssue: (String, String) -> Unit,
     onRequestCameraPermission: (PermissionRequest) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -528,6 +508,8 @@ private fun BaseQrShell(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 WebView(ctx).apply {
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -553,12 +535,16 @@ private fun BaseQrShell(
                             getPushDiagnosticsJson = getPushDiagnosticsJson,
                             onRetryFcmToken = onRetryFcmToken,
                             onSetCrashlyticsContext = onSetCrashlyticsContext,
-                            onRequestDiagnosticTestCrash = onRequestDiagnosticTestCrash
+                            onReportWebIssue = onReportWebIssue
                         ),
                         "AndroidBridge"
                     )
 
                     webChromeClient = object : WebChromeClient() {
+                        override fun getDefaultVideoPoster(): Bitmap {
+                            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                        }
+
                         override fun onPermissionRequest(request: PermissionRequest) {
                             val wantsVideo = request.resources.contains(
                                 PermissionRequest.RESOURCE_VIDEO_CAPTURE

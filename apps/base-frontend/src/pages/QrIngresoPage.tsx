@@ -23,7 +23,7 @@ import {
   syncAndroidPushWithRetry,
 } from '../services/androidPushBridge';
 import { useQrTheme } from '../hooks/useQrTheme';
-import { useQrZoneBoard } from '../hooks/useQrZoneBoard';
+import { useQrZoneBoard, type MobileNotificationCopy } from '../hooks/useQrZoneBoard';
 import {
   useMyZoneInterventions,
   type MyTaskStage,
@@ -118,10 +118,15 @@ export const QrIngresoPage: React.FC = () => {
   }, []);
 
   const handleAssignedNotification = useCallback(
-    (notif: { title: string; body: string; holdId?: string }) => {
+    (notif: {
+      title: string;
+      body: string;
+      mobile?: MobileNotificationCopy;
+      holdId?: string;
+    }) => {
       playAssignmentNotificationTone();
-      toast.info(notif.title, {
-        description: notif.body,
+      toast.info(notif.mobile?.title ?? notif.title, {
+        description: notif.mobile?.text ?? notif.body,
         duration: 7000,
         action: {
           label: 'Ver',
@@ -136,10 +141,16 @@ export const QrIngresoPage: React.FC = () => {
   );
 
   const handleTerminadoPendingTask = useCallback(
-    (notif: { title: string; body: string; procesoId?: string; intervencionId: string }) => {
+    (notif: {
+      title: string;
+      body: string;
+      mobile?: MobileNotificationCopy;
+      procesoId?: string;
+      intervencionId: string;
+    }) => {
       playAssignmentNotificationTone();
-      toast.info(notif.title, {
-        description: notif.body,
+      toast.info(notif.mobile?.title ?? notif.title, {
+        description: notif.mobile?.text ?? notif.body,
         duration: 12000,
         action: {
           label: 'Marcar tarea hecha',
@@ -195,13 +206,14 @@ export const QrIngresoPage: React.FC = () => {
     (notif: {
       title: string;
       body: string;
+      mobile?: MobileNotificationCopy;
       procesoId?: string;
       boxId?: string;
       stage?: 'LLEGADA' | 'INICIO';
     }) => {
       playAssignmentNotificationTone();
-      toast.info(notif.title, {
-        description: notif.body,
+      toast.info(notif.mobile?.title ?? notif.title, {
+        description: notif.mobile?.text ?? notif.body,
         duration: 9000,
         ...(notif.procesoId
           ? {

@@ -36,6 +36,16 @@ test("buildAssignmentNotificationMessage formatea patentes, ubicación, última 
     assert.match(msg.body, /Revisar freno trasero izquierdo antes de salir/);
     assert.equal(UUID_RE.test(msg.title), false, "El título no debe exponer UUIDs");
     assert.equal(UUID_RE.test(msg.body), false, "El cuerpo no debe exponer UUIDs");
+    assert.equal(msg.mobile.title, "AG 088 KS · Nueva asignación");
+    assert.ok(msg.mobile.title.length <= 40);
+    assert.equal(msg.mobile.text, "En LAVADERO / Box 2");
+    assert.equal(msg.mobile.text.includes(" | "), false);
+    assert.equal(UUID_RE.test(msg.mobile.title), false);
+    assert.equal(UUID_RE.test(msg.mobile.text), false);
+    assert.deepEqual(msg.mobile.lines, [
+        "Últ.: GOMERÍA / Box 1 · 12:30 14/12",
+        "Nota: Revisar freno trasero izquierdo antes de salir",
+    ]);
 });
 
 test("buildAssignmentNotificationMessage muestra 'Libre para traer' cuando la unidad no está activa en otra zona", () => {
@@ -45,6 +55,10 @@ test("buildAssignmentNotificationMessage muestra 'Libre para traer' cuando la un
     });
     assert.equal(msg.title, "Nueva asignación · AF 123 CD");
     assert.equal(msg.body, "Libre para traer");
+    assert.equal(msg.mobile.title, "AF 123 CD · Nueva asignación");
+    assert.ok(msg.mobile.title.length <= 40);
+    assert.equal(msg.mobile.text, "Libre para traer");
+    assert.deepEqual(msg.mobile.lines, []);
 });
 
 test("notifyAssignedEncargados omite envío limpiamente cuando no hay encargados nuevos", async () => {

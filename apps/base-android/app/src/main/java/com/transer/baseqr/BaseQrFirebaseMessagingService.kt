@@ -33,6 +33,7 @@ class BaseQrFirebaseMessagingService : FirebaseMessagingService() {
         val body = message.notification?.body
             ?: data["body"]
             ?: "Tenés una unidad asignada en Pendientes."
+        val bodyLong = data["bodyLong"]?.takeIf { it.isNotBlank() } ?: body
         val targetTab = data["tab"]?.takeIf { it.isNotBlank() } ?: "pendientes"
         val focusHoldId = data["holdId"]?.takeIf { it.isNotBlank() }.orEmpty()
 
@@ -53,10 +54,11 @@ class BaseQrFirebaseMessagingService : FirebaseMessagingService() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_baseqr)
+            .setColor(ContextCompat.getColor(this, R.color.baseqr_notification))
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyLong))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -73,7 +75,8 @@ class BaseQrFirebaseMessagingService : FirebaseMessagingService() {
             if (!granted) return
         }
 
-        NotificationManagerCompat.from(this).notify(requestCode, notification)
+        val notificationTag = focusHoldId.takeIf { it.isNotEmpty() }
+        NotificationManagerCompat.from(this).notify(notificationTag, requestCode, notification)
     }
 
     companion object {

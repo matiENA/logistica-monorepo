@@ -31,6 +31,13 @@ test("buildTerminadoPendingTaskMessage genera título y cuerpo legibles sin UUID
     assert.equal(msg.procesoId, "11111111-1111-4111-8111-111111111111");
     assert.equal(UUID_RE.test(msg.title), false, "El título no debe exponer UUIDs");
     assert.equal(UUID_RE.test(msg.body), false, "El cuerpo no debe exponer UUIDs");
+    assert.equal(msg.mobile.title, "AG 088 KS · Terminado");
+    assert.ok(msg.mobile.title.length <= 40);
+    assert.equal(msg.mobile.text, "Tu tarea sigue pendiente · Tocá para marcarla");
+    assert.equal(msg.mobile.text.includes(" | "), false);
+    assert.equal(UUID_RE.test(msg.mobile.title), false);
+    assert.equal(UUID_RE.test(msg.mobile.text), false);
+    assert.deepEqual(msg.mobile.lines, ["MECÁNICA · cerró JPEREZ (Box 3)"]);
 });
 
 test("notifyTerminadoPendingEncargados omite envío limpiamente cuando no hay co-encargados pendientes", async () => {

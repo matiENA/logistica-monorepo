@@ -35,19 +35,32 @@ export function formatBoxShortCode(boxName: string): string {
   return trimmed.slice(0, 3).toUpperCase() || '--';
 }
 
+export interface MobileNotificationCopy {
+  title: string;
+  text: string;
+  lines?: string[];
+}
+
 export function useQrZoneBoard(
   user: EncargadoZonaSession | null,
   onUnauthorized?: (message: string) => void,
-  onAssignedNotification?: (notif: { title: string; body: string; holdId?: string }) => void,
+  onAssignedNotification?: (notif: {
+    title: string;
+    body: string;
+    mobile?: MobileNotificationCopy;
+    holdId?: string;
+  }) => void,
   onTerminadoPendingTask?: (notif: {
     title: string;
     body: string;
+    mobile?: MobileNotificationCopy;
     procesoId?: string;
     intervencionId: string;
   }) => void,
   onCoEncargadoMovedNotification?: (notif: {
     title: string;
     body: string;
+    mobile?: MobileNotificationCopy;
     procesoId?: string;
     boxId?: string;
     stage?: 'LLEGADA' | 'INICIO';
@@ -124,6 +137,7 @@ export function useQrZoneBoard(
         onAssignedNotificationRef.current?.({
           title: payload.notification?.title || 'Nueva asignación',
           body: payload.notification?.body || 'Tenés una unidad asignada en Pendientes.',
+          mobile: payload.notification?.mobile,
           holdId: payload.notification?.holdId || payload.holdId,
         });
       }
@@ -135,6 +149,7 @@ export function useQrZoneBoard(
         onCoEncargadoMovedRef.current?.({
           title: payload.movedNotification?.title || 'Unidad ubicada en zona',
           body: payload.movedNotification?.body || 'Tenés una tarea pendiente en esta zona.',
+          mobile: payload.movedNotification?.mobile,
           procesoId: payload.movedNotification?.procesoId || payload.procesoId,
           boxId: payload.movedNotification?.boxId,
           stage: payload.movedNotification?.stage,
@@ -153,6 +168,7 @@ export function useQrZoneBoard(
             body:
               payload.terminadoNotification?.body ||
               'Tenés una tarea pendiente en esta zona. Tocá para marcarla hecha.',
+            mobile: payload.terminadoNotification?.mobile,
             procesoId: payload.terminadoNotification?.procesoId || payload.procesoId,
             intervencionId: pendingIvId,
           });

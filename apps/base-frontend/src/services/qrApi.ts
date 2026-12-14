@@ -797,6 +797,11 @@ export interface QrZoneSocketPayload {
   notification?: {
     title: string;
     body: string;
+    mobile?: {
+      title: string;
+      text: string;
+      lines?: string[];
+    };
     holdId?: string;
     circuitoId?: string;
   };
@@ -805,6 +810,11 @@ export interface QrZoneSocketPayload {
   terminadoNotification?: {
     title: string;
     body: string;
+    mobile?: {
+      title: string;
+      text: string;
+      lines?: string[];
+    };
     procesoId?: string;
     circuitoId?: string;
     zoneName?: string;
@@ -813,6 +823,11 @@ export interface QrZoneSocketPayload {
   movedNotification?: {
     title: string;
     body: string;
+    mobile?: {
+      title: string;
+      text: string;
+      lines?: string[];
+    };
     procesoId?: string;
     circuitoId?: string;
     zoneName?: string;

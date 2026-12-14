@@ -20,7 +20,14 @@ if (
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <Toaster position="top-center" richColors />
+    <Toaster
+      position="bottom-center"
+      richColors
+      visibleToasts={3}
+      offset={{ bottom: 'calc(76px + env(safe-area-inset-bottom))', left: 12, right: 12 }}
+      mobileOffset={{ bottom: 'calc(76px + env(safe-area-inset-bottom))', left: 12, right: 12 }}
+      toastOptions={{ className: 'qr-toast' }}
+    />
     <QrIngresoPage />
   </React.StrictMode>
 );

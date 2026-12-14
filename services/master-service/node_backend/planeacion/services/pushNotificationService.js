@@ -52,43 +52,57 @@ function formatArShortDateTime(iso) {
 function buildAssignmentNotificationMessage(ctx = {}) {
     const tractorPlate = sanitizeText(ctx.tractorPlate, 24);
     const semiPlate = sanitizeText(ctx.semiPlate, 24);
+    const shortPlate = tractorPlate || semiPlate || sanitizeText(ctx.nUte, 24) || "Unidad";
     const plates = [tractorPlate, semiPlate].filter(Boolean).join(" / ")
         || sanitizeText(ctx.nUte, 24)
         || "Unidad asignada";
 
     const title = `Nueva asignación · ${plates}`;
     const bodyParts = [];
+    let mobilePrimaryText = "Libre para traer";
 
     if (ctx.enProcesoActivo && ctx.ubicacionActualZone) {
         const currentLoc = [
             sanitizeText(ctx.ubicacionActualZone, 36),
             sanitizeText(ctx.ubicacionActualBox, 28),
         ].filter(Boolean).join(" / ");
-        bodyParts.push(`En ${currentLoc}`);
+        mobilePrimaryText = `En ${currentLoc}`;
+        bodyParts.push(mobilePrimaryText);
     } else {
-        bodyParts.push("Libre para traer");
+        bodyParts.push(mobilePrimaryText);
     }
 
     const lastZone = sanitizeText(ctx.salidaOrigenZone, 36);
     const lastBox = sanitizeText(ctx.salidaOrigenBox, 28);
     const lastTime = formatArShortDateTime(ctx.salidaPreviaAt);
     const lastResp = sanitizeText(ctx.salidaOrigenResponsable, 36);
+    const mobileLines = [];
     if (lastZone || lastTime) {
         const lastLoc = [lastZone, lastBox].filter(Boolean).join(" / ");
         const lastSummary = [lastLoc, lastTime, lastResp].filter(Boolean).join(" · ");
         if (lastSummary) {
             bodyParts.push(`Últ.: ${lastSummary}`);
         }
+        const mobileLastSummary = [lastLoc, lastTime].filter(Boolean).join(" · ");
+        if (mobileLastSummary) {
+            mobileLines.push(`Últ.: ${mobileLastSummary}`);
+        }
     }
 
     const nota = sanitizeText(ctx.notaPlanificacion, 120);
     if (nota) {
         bodyParts.push(nota);
+        mobileLines.push(`Nota: ${nota}`);
     }
 
     return {
         title,
         body: bodyParts.join(" | "),
+        mobile: {
+            title: sanitizeText(`${shortPlate} · Nueva asignación`, 40),
+            text: mobilePrimaryText,
+            lines: mobileLines,
+        },
         holdId: ctx.holdId ? String(ctx.holdId) : "",
         circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
     };
@@ -100,6 +114,7 @@ function buildAssignmentNotificationMessage(ctx = {}) {
 function buildTerminadoPendingTaskMessage(ctx = {}) {
     const tractorPlate = sanitizeText(ctx.tractorPlate, 24);
     const semiPlate = sanitizeText(ctx.semiPlate, 24);
+    const shortPlate = tractorPlate || semiPlate || sanitizeText(ctx.nUte, 24) || "Unidad";
     const plates = [tractorPlate, semiPlate].filter(Boolean).join(" / ")
         || sanitizeText(ctx.nUte, 24)
         || "Unidad";
@@ -115,9 +130,21 @@ function buildTerminadoPendingTaskMessage(ctx = {}) {
     }
     bodyParts.push("Tenés una tarea pendiente · Tocá para marcarla hecha");
 
+    const mobileOrigin = actorNombre
+        ? `cerró ${actorNombre}${boxName ? ` (${boxName})` : ""}`
+        : boxName
+            ? `(${boxName})`
+            : "";
+    const mobileDetail = [zoneName, mobileOrigin].filter(Boolean).join(" · ");
+
     return {
         title,
         body: bodyParts.join(" | "),
+        mobile: {
+            title: sanitizeText(`${shortPlate} · Terminado`, 40),
+            text: "Tu tarea sigue pendiente · Tocá para marcarla",
+            lines: mobileDetail ? [mobileDetail] : [],
+        },
         procesoId: ctx.procesoId ? String(ctx.procesoId) : "",
         circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
         zoneName,
@@ -131,6 +158,7 @@ function buildTerminadoPendingTaskMessage(ctx = {}) {
 function buildCoEncargadoMovedMessage(ctx = {}) {
     const tractorPlate = sanitizeText(ctx.tractorPlate, 24);
     const semiPlate = sanitizeText(ctx.semiPlate, 24);
+    const shortPlate = tractorPlate || semiPlate || sanitizeText(ctx.nUte, 24) || "Unidad";
     const plates = [tractorPlate, semiPlate].filter(Boolean).join(" / ")
         || sanitizeText(ctx.nUte, 24)
         || "Unidad";
@@ -142,6 +170,7 @@ function buildCoEncargadoMovedMessage(ctx = {}) {
 
     if (stage === "INICIO") {
         const boxLoc = estado ? `${boxName} · ${estado}` : boxName;
+        const boxLocShort = estado ? `${boxName} ${estado}` : boxName;
         const title = `${plates} · ${boxLoc}`;
         const body = zoneName
             ? `En ${boxLoc} (${zoneName}) · Tenés una tarea pendiente`
@@ -149,6 +178,11 @@ function buildCoEncargadoMovedMessage(ctx = {}) {
         return {
             title,
             body,
+            mobile: {
+                title: sanitizeText(`${shortPlate} · ${boxLocShort}`, 40),
+                text: "Tu tarea sigue pendiente",
+                lines: zoneName ? [`Zona: ${zoneName}`] : [],
+            },
             procesoId: ctx.procesoId ? String(ctx.procesoId) : "",
             circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
             zoneName,
@@ -165,6 +199,11 @@ function buildCoEncargadoMovedMessage(ctx = {}) {
     return {
         title,
         body,
+        mobile: {
+            title: sanitizeText(`${shortPlate} · En Zona`, 40),
+            text: "Tu tarea sigue pendiente",
+            lines: zoneName ? [`Zona: ${zoneName}`] : [],
+        },
         procesoId: ctx.procesoId ? String(ctx.procesoId) : "",
         circuitoId: ctx.circuitoId ? String(ctx.circuitoId) : "",
         zoneName,
@@ -263,6 +302,32 @@ async function sendFcmNotificationToEncargados(encargadoIds, message, dataPayloa
     const projectId = creds?.projectId || process.env.FIREBASE_PROJECT_ID || "ute-logistica";
     const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`;
 
+    const mobile = message?.mobile || {
+        title: message?.title || "Base QR",
+        text: message?.body || "",
+        lines: [],
+    };
+    const bodyLong = [mobile.text, ...(Array.isArray(mobile.lines) ? mobile.lines : [])]
+        .filter(Boolean)
+        .join("\n");
+    const androidNotification = {
+        channel_id: ANDROID_CHANNEL_ID,
+        sound: "default",
+        icon: "ic_stat_baseqr",
+        color: "#047857",
+        notification_priority: "PRIORITY_HIGH",
+        visibility: "PUBLIC",
+    };
+    if (dataPayload?.holdId) {
+        androidNotification.tag = String(dataPayload.holdId);
+    }
+    const fcmData = {
+        ...dataPayload,
+        title: mobile.title,
+        body: mobile.text,
+        bodyLong,
+    };
+
     const deadTokens = [];
     let sent = 0;
 
@@ -276,17 +341,14 @@ async function sendFcmNotificationToEncargados(encargadoIds, message, dataPayloa
                         message: {
                             token,
                             notification: {
-                                title: message.title,
-                                body: message.body,
+                                title: mobile.title,
+                                body: mobile.text,
                             },
                             android: {
                                 priority: "HIGH",
-                                notification: {
-                                    channel_id: ANDROID_CHANNEL_ID,
-                                    sound: "default",
-                                },
+                                notification: androidNotification,
                             },
-                            data: dataPayload,
+                            data: fcmData,
                         },
                     },
                 });

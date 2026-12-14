@@ -13,6 +13,10 @@ import {
   startQrCameraScanner,
   type QrCameraScannerController,
 } from '../../services/qrDecoder';
+import {
+  isInsideAndroidBridge,
+  reportAndroidWebIssue,
+} from '../../services/androidPushBridge';
 
 interface QrScannerPanelProps {
   active: boolean;
@@ -33,12 +37,25 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [manualInput, setManualInput] = useState('');
 
+  const useCanvasPreview = isInsideAndroidBridge();
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewRafRef = useRef<number | null>(null);
+  const watchdogTimerRef = useRef<number | null>(null);
   const scannerRef = useRef<QrCameraScannerController | null>(null);
   const bootSeqRef = useRef(0);
 
   const stopCamera = useCallback(() => {
     bootSeqRef.current += 1;
+    if (previewRafRef.current !== null) {
+      window.cancelAnimationFrame(previewRafRef.current);
+      previewRafRef.current = null;
+    }
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
     if (scannerRef.current) {
       scannerRef.current.stop();
       scannerRef.current = null;
@@ -83,16 +100,87 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       }
       scannerRef.current = controller;
       setCameraActive(true);
+
+      watchdogTimerRef.current = window.setTimeout(() => {
+        if (seq !== bootSeqRef.current) return;
+        if (videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+          const detail = `readyState=${videoEl.readyState} size=${videoEl.videoWidth}x${videoEl.videoHeight}`;
+          stopCamera();
+          setCameraError(
+            'La cámara no entregó imagen. Tocá "Reintentar cámara" o usá el modo "Manual".'
+          );
+          reportAndroidWebIssue('camera_no_frames', detail);
+        }
+      }, 4000);
+
+      if (useCanvasPreview) {
+        const canvasEl = previewCanvasRef.current;
+        const ctx = canvasEl?.getContext('2d', { alpha: false }) ?? null;
+        let lastDrawTs = 0;
+
+        const drawPreviewFrame = (ts: number) => {
+          if (seq !== bootSeqRef.current) return;
+          previewRafRef.current = window.requestAnimationFrame(drawPreviewFrame);
+          if (ts - lastDrawTs < 80) return;
+          if (
+            !canvasEl ||
+            !ctx ||
+            videoEl.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+            videoEl.videoWidth === 0 ||
+            videoEl.videoHeight === 0
+          ) {
+            return;
+          }
+          lastDrawTs = ts;
+
+          if (watchdogTimerRef.current !== null) {
+            window.clearTimeout(watchdogTimerRef.current);
+            watchdogTimerRef.current = null;
+          }
+
+          const rectW = Math.max(1, Math.round(canvasEl.clientWidth || 320));
+          const rectH = Math.max(1, Math.round(canvasEl.clientHeight || 320));
+          const maxDim = 640;
+          const outScale = Math.min(1, maxDim / Math.max(rectW, rectH));
+          const targetW = Math.max(1, Math.round(rectW * outScale));
+          const targetH = Math.max(1, Math.round(rectH * outScale));
+
+          if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
+            canvasEl.width = targetW;
+            canvasEl.height = targetH;
+          }
+
+          const vw = videoEl.videoWidth;
+          const vh = videoEl.videoHeight;
+          const videoAspect = vw / vh;
+          const targetAspect = targetW / targetH;
+          let sx = 0;
+          let sy = 0;
+          let sw = vw;
+          let sh = vh;
+          if (videoAspect > targetAspect) {
+            sw = vh * targetAspect;
+            sx = (vw - sw) / 2;
+          } else {
+            sh = vw / targetAspect;
+            sy = (vh - sh) / 2;
+          }
+          ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        };
+
+        previewRafRef.current = window.requestAnimationFrame(drawPreviewFrame);
+      }
     } catch (err) {
       if (seq !== bootSeqRef.current) return;
       setCameraActive(false);
-      setCameraError(
+      const errMsg =
         err instanceof Error
           ? err.message
-          : 'No se pudo iniciar la cámara. Usá el modo "Manual".'
-      );
+          : 'No se pudo iniciar la cámara. Usá el modo "Manual".';
+      setCameraError(errMsg);
+      reportAndroidWebIssue('camera_boot_failed', errMsg);
     }
-  }, [handleRawDecoded, stopCamera]);
+  }, [handleRawDecoded, stopCamera, useCanvasPreview]);
 
   useEffect(() => {
     if (!active || mode === 'manual') {
@@ -198,13 +286,29 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
       {mode === 'camera' ? (
         <>
-          <div className="relative w-full aspect-square max-h-[min(320px,42dvh)] rounded-2xl overflow-hidden bg-slate-900 dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 flex items-center justify-center shadow-xs">
+          <div
+            style={{ height: 'min(320px, 42vh)' }}
+            className="relative w-full min-h-[240px] rounded-2xl overflow-hidden bg-slate-900 dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 flex items-center justify-center shadow-xs"
+          >
             <video
               ref={videoRef}
+              autoPlay
               playsInline
               muted
-              className={`w-full h-full object-cover ${cameraActive ? 'opacity-100' : 'opacity-0'}`}
+              className={
+                useCanvasPreview
+                  ? 'absolute w-px h-px opacity-0 pointer-events-none'
+                  : `w-full h-full object-cover ${cameraActive ? 'opacity-100' : 'opacity-0'}`
+              }
             />
+
+            {useCanvasPreview && (
+              <canvas
+                ref={previewCanvasRef}
+                aria-label="Vista previa de cámara QR"
+                className={`w-full h-full block ${cameraActive ? 'opacity-100' : 'opacity-0'}`}
+              />
+            )}
 
             {cameraActive && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
