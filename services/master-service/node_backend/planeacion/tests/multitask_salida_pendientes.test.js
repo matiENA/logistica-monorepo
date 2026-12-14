@@ -1,13 +1,24 @@
 "use strict";
-const path = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
-const { pool } = require("../db/index.js");
-const { hotRamBaseService, ConflictError } = require("../services/hotRamBaseService.js");
+const TEST_DB_URL = String(process.env.TEST_DATABASE_URL || "").trim();
+let pool = null;
+let hotRamBaseService = null;
+let ConflictError = null;
 
-test("E2E 2 tablas: ubicacion + circuitos_intervenciones + bloqueo inter-zona + pool global TERMINADO + zonas 0 encargados + 0 v_circuito_timeline", async () => {
+if (TEST_DB_URL) {
+  process.env.DATABASE_URL = TEST_DB_URL;
+  process.env.SUPABASE_DB_URL = TEST_DB_URL;
+  ({ pool } = require("../db/index.js"));
+  ({ hotRamBaseService, ConflictError } = require("../services/hotRamBaseService.js"));
+}
+
+test("E2E 2 tablas: ubicacion + circuitos_intervenciones + bloqueo inter-zona + pool global TERMINADO + zonas 0 encargados + 0 v_circuito_timeline", async (t) => {
+  if (!TEST_DB_URL) {
+    t.skip("Requiere TEST_DATABASE_URL aislada para no mutar la base de datos de producción.");
+    return;
+  }
   // 1. Verificar ausencia de v_circuito_timeline, procesos/procesos_cold y existencia de ubicacion sin salio_con_pendientes
   const viewCheck = await pool.query(`
     SELECT table_schema, table_name
@@ -36,12 +47,18 @@ test("E2E 2 tablas: ubicacion + circuitos_intervenciones + bloqueo inter-zona + 
   `);
   assert.equal(colCheck.rows.length, 0, "salio_con_pendientes debe estar eliminada");
 
-  // 2. Buscar un tractor libre, una zona con >=2 encargados y >=2 boxes, y una zona con 1 encargado
+  // 2. Buscar un tractor libre (sin circuito abierto propio ni en su semi acoplado), una zona con >=2 encargados y >=2 boxes, y una zona con 1 encargado
   const assetRes = await pool.query(`
     SELECT t.id AS tractor_id, t.dominio AS tractor_dominio
     FROM base.tractores t
     WHERE NOT EXISTS (
       SELECT 1 FROM base.circuitos c WHERE c.egreso_at IS NULL AND c.tractor_id = t.id
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM base.unidades u
+      JOIN base.circuitos c ON c.egreso_at IS NULL AND c.semi_id = u.semi_id
+      WHERE u.tractor_id = t.id AND u.semi_id IS NOT NULL
     )
     LIMIT 1
   `);
@@ -298,5 +315,7 @@ test("E2E 2 tablas: ubicacion + circuitos_intervenciones + bloqueo inter-zona + 
 });
 
 test.after(async () => {
-  await pool.end();
+  if (pool) {
+    await pool.end();
+  }
 });

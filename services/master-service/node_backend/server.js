@@ -10,6 +10,7 @@ const {
 } = require('./planeacion/services/sessionTokenService');
 const { dominiosPermitidos, checkOrigin, corsConfig } = require('./utils/corsConfig');
 const { attachPlaneacionSocketAuth, mountPlaneacion } = require('./planeacion/mountPlaneacion');
+const { requireSyncTokenIfConfigured } = require('./middleware/requireAuth');
 
 if (process.env.NODE_ENV === 'production') {
     assertSessionSecretConfigured();
@@ -111,7 +112,7 @@ app.get('/api/events', reactivityHub.handleSseRequest);
 // ==============================================================
 // 🐍 PROXY INTERNO A PYTHON FASTAPI (/sync/* y /status)
 // ==============================================================
-app.use(['/sync', '/status'], (req, res, next) => {
+app.use(['/sync', '/status'], requireSyncTokenIfConfigured, (req, res, next) => {
     const pythonEndpoints = ['tracking', 'vacio', 'poll-vacio', 'unified', 'seguimiento-vacio', 'dispo', 'cordillera', 'conf-viaje', 'limpiar-vacio', 'bajas', 'all'];
     const subPath = (req.path || '').replace(/^\//, '').split('/')[0].split('?')[0];
 
@@ -191,7 +192,7 @@ app.get('/api/db/status', async (req, res) => {
 });
 
 // Reensamblado manual o reactivo de memoria RAM desde Supabase
-app.post(['/api/db/refresh', '/api/refresh'], async (req, res) => {
+app.post(['/api/db/refresh', '/api/refresh'], requireSyncTokenIfConfigured, async (req, res) => {
     try {
         const { flujoEncoladoGlobal } = require('./cache/builder');
         await flujoEncoladoGlobal(cacheDatosGlobales, io, ioDash, { forceFull: true, recargarKm: false });

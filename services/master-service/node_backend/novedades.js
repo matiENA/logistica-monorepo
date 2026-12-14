@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('./utils/db');
+const { requireOperatorAuth, requireSyncTokenIfConfigured } = require('./middleware/requireAuth');
 const {
     normalizar,
     serviceAccountAuth: sharedServiceAccountAuth,
@@ -289,12 +290,13 @@ function isReadOnlyRole(rol) {
     return ['lector', 'viewer', 'consulta', 'readonly', 'solo_lectura'].includes(r);
 }
 
-async function checkUserReadOnly(req, payload = {}) {
-    const headerRole = req.headers['x-user-role'];
-    if (isReadOnlyRole(headerRole)) return true;
+async function checkUserReadOnly(req) {
+    const session = req.operatorSession;
+    if (!session) return true;
+    if (isReadOnlyRole(session.rol)) return true;
 
-    const userId = req.headers['x-user-id'] || payload?.creado_por_id;
-    if (userId && isValidUuid(userId)) {
+    const userId = session.sub;
+    if (userId && isValidUuid(userId) && db.isConfigured()) {
         try {
             const { rows } = await db.query('SELECT rol FROM public.dash WHERE id = $1::uuid LIMIT 1', [String(userId).trim()]);
             if (rows.length > 0 && isReadOnlyRole(rows[0].rol)) {
@@ -650,17 +652,17 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/actualizar — Crear, Editar o Resolver en PostgreSQL
-    router.post('/actualizar', async (req, res) => {
+    router.post('/actualizar', requireOperatorAuth, async (req, res) => {
         try {
+            if (await checkUserReadOnly(req)) {
+                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
+            }
+
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });
             }
 
             const { action, id_novedad, payload = {} } = req.body || {};
-
-            if (await checkUserReadOnly(req, payload)) {
-                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
-            }
 
             if (action === 'nueva') {
                 const tipoObj = await resolveTipoNovedad(payload);
@@ -1030,14 +1032,14 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/mencion — Agregar o quitar @mención en public.dash_menciones
-    router.post('/mencion', async (req, res) => {
+    router.post('/mencion', requireOperatorAuth, async (req, res) => {
         try {
-            if (!db.isConfigured()) {
-                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });
+            if (await checkUserReadOnly(req)) {
+                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
             }
 
-            if (await checkUserReadOnly(req, req.body)) {
-                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
+            if (!db.isConfigured()) {
+                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });
             }
 
             const { id_novedad, usuario, accion } = req.body || {};
@@ -1095,14 +1097,14 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/terminal — Asignar o limpiar terminal en public.novedades
-    router.post('/terminal', async (req, res) => {
+    router.post('/terminal', requireOperatorAuth, async (req, res) => {
         try {
-            if (!db.isConfigured()) {
-                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });
+            if (await checkUserReadOnly(req)) {
+                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
             }
 
-            if (await checkUserReadOnly(req, req.body)) {
-                return res.status(403).json({ success: false, error: 'Usuario sin permisos de edición (modo solo lectura).' });
+            if (!db.isConfigured()) {
+                return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });
             }
 
             const { id_novedad, terminal, terminal_id } = req.body || {};
@@ -1141,7 +1143,7 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/sync-bajas — Sincronización manual / programada de notas hover (BAJA_DIAGRAMA / UUID)
-    router.post('/sync-bajas', async (req, res) => {
+    router.post('/sync-bajas', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const wait = req.query.wait === 'true' || req.body?.wait === true;
             const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
@@ -1184,7 +1186,7 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/sync-bajas/reanudar — Destrabar novedades en PAUSADO o ERROR y re-ejecutar sync
-    router.post('/sync-bajas/reanudar', async (req, res) => {
+    router.post('/sync-bajas/reanudar', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
             const result = await reanudarSyncPausados({ dryRun });
@@ -1196,7 +1198,7 @@ function createNovedadesRouter(cacheDatosGlobales, _io, ioDash, serviceAccountAu
     });
 
     // POST /api/novedades/archivar-cold — Ejecuta archivado Hot -> Cold (resueltas >= 15 días desde creado_el)
-    router.post('/archivar-cold', async (req, res) => {
+    router.post('/archivar-cold', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             if (!db.isConfigured()) {
                 return res.status(503).json({ success: false, error: 'PostgreSQL no configurado' });

@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../utils/db');
 const { supabase } = require('../utils/shared');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
 
 /**
  * Router para Activos Canónicos (Tractores, Semis) y Gestión de Acoples
@@ -90,7 +91,7 @@ module.exports = function createActivosRouter(cacheDatosGlobales, io) {
     });
 
     // PUT /api/unidades/:id/acople — Modificar acople de una unidad (cambio de tractor o semi)
-    router.put('/unidades/:id/acople', async (req, res) => {
+    router.put('/unidades/:id/acople', requireOperatorAuth, async (req, res) => {
         const { id } = req.params;
         const { semi_id, tractor_id, estado } = req.body;
 

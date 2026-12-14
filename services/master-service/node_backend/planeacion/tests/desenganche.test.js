@@ -1,12 +1,20 @@
 "use strict";
-const path = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
-const { pool } = require("../db/index.js");
-const { hotRamBaseService, ConflictError } = require("../services/hotRamBaseService.js");
 const { signSessionToken, verifySessionToken } = require("../services/sessionTokenService.js");
+
+const TEST_DB_URL = String(process.env.TEST_DATABASE_URL || "").trim();
+let pool = null;
+let hotRamBaseService = null;
+let ConflictError = null;
+
+if (TEST_DB_URL) {
+    process.env.DATABASE_URL = TEST_DB_URL;
+    process.env.SUPABASE_DB_URL = TEST_DB_URL;
+    ({ pool } = require("../db/index.js"));
+    ({ hotRamBaseService, ConflictError } = require("../services/hotRamBaseService.js"));
+}
 
 test("sessionTokenService firma/verifica y rechaza producción sin secreto propio", () => {
     const uid = "11111111-1111-4111-8111-111111111111";
@@ -42,7 +50,11 @@ test("sessionTokenService firma/verifica y rechaza producción sin secreto propi
     }
 });
 
-test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRACTOR/SEMI -> reenganchar -> cerrar cold", async () => {
+test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRACTOR/SEMI -> reenganchar -> cerrar cold", async (t) => {
+    if (!TEST_DB_URL) {
+        t.skip("Requiere TEST_DATABASE_URL aislada para no mutar la base de datos de producción.");
+        return;
+    }
     const assetRes = await pool.query(`
         SELECT t.id AS tractor_id, s.id AS semi_id
         FROM base.tractores t
@@ -187,5 +199,7 @@ test("ciclo completo desenganche sin split: alta -> desenganchar -> paralelo TRA
 });
 
 test.after(async () => {
-    await pool.end();
+    if (pool) {
+        await pool.end();
+    }
 });

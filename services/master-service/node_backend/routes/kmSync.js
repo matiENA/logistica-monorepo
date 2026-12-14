@@ -10,6 +10,7 @@
 const express = require('express');
 const db = require('../utils/db');
 const reactivityHub = require('../utils/reactivityHub');
+const { requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 const { 
     fetchRango, 
     ID_SHEET_KILOMETROS,
@@ -577,7 +578,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash) {
     const router = express.Router();
 
     // POST /api/sync/km o /api/sync/km/sync
-    router.post(['/', '/sync', '/sync-supabase'], async (req, res) => {
+    router.post(['/', '/sync', '/sync-supabase'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const resultado = await sincronizarKmDesdeSheets(cacheDatosGlobales, io, ioDash);
             res.json(resultado);

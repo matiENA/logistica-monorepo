@@ -14,7 +14,7 @@ const {
     mesesAbrev
 } = require('../utils/shared');
 const { isMicroservicioActivo, obtenerHistorialMicroservicio } = require('../utils/kmClient');
-const { requireOperatorAuth } = require('../middleware/requireAuth');
+const { requireOperatorAuth, requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 const reactivityHub = require('../utils/reactivityHub');
 
 function formatIsoLocal(d) {
@@ -151,7 +151,7 @@ module.exports = function createKmRouter(cacheDatosGlobales, io) {
     });
 
     // 2. POST /api/webhook/km-updated
-    router.post('/webhook/km-updated', async (req, res) => {
+    router.post('/webhook/km-updated', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { actualizarSubnodosKm } = require('../cache/builder');
             const ok = await actualizarSubnodosKm(cacheDatosGlobales, io);

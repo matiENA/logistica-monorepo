@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('../utils/db');
+const { requireOperatorAuth } = require('../middleware/requireAuth');
 
 /**
  * Router dedicado para el Dashboard.
@@ -321,7 +322,7 @@ module.exports = function createDashRouter(cacheDatosGlobales, io, ioDash = null
     });
 
     // PUT /api/dash/chofer/:id/legajo o /documentos — Actualizar documentación directamente en Supabase
-    router.put(['/chofer/:id/legajo', '/chofer/:id/documentos'], async (req, res) => {
+    router.put(['/chofer/:id/legajo', '/chofer/:id/documentos'], requireOperatorAuth, async (req, res) => {
         const { id } = req.params;
         const updates = req.body || {};
         try {
@@ -376,7 +377,7 @@ module.exports = function createDashRouter(cacheDatosGlobales, io, ioDash = null
     });
 
     // POST /api/dash/chofer/:id/observaciones — Registrar nueva observación en Supabase
-    router.post('/chofer/:id/observaciones', async (req, res) => {
+    router.post('/chofer/:id/observaciones', requireOperatorAuth, async (req, res) => {
         const { id } = req.params;
         const obs = req.body || {};
         try {
@@ -577,7 +578,7 @@ module.exports = function createDashRouter(cacheDatosGlobales, io, ioDash = null
     }
 
     // POST /api/dash/asignar-unidad (y alias /cambiar-unidad, /chofer/:id/unidad)
-    router.post(['/asignar-unidad', '/cambiar-unidad', '/chofer/:id/unidad'], async (req, res) => {
+    router.post(['/asignar-unidad', '/cambiar-unidad', '/chofer/:id/unidad'], requireOperatorAuth, async (req, res) => {
         try {
             const body = req.body || {};
             const idParam = req.params?.id;
@@ -904,7 +905,7 @@ module.exports = function createDashRouter(cacheDatosGlobales, io, ioDash = null
     });
 
     // POST /api/dash/refresh — Forzar invalidación y recarga de Hot RAM
-    router.post('/refresh', async (req, res) => {
+    router.post('/refresh', requireOperatorAuth, async (req, res) => {
         try {
             const { flujoEncoladoGlobal } = require('../cache/builder');
             if (typeof flujoEncoladoGlobal === 'function') {

@@ -1,16 +1,6 @@
 // ==============================================================
 // 🔧 UTILIDADES COMPARTIDAS — Módulo Central
 // ==============================================================
-let WebSocketImpl;
-try {
-    WebSocketImpl = (typeof globalThis.WebSocket !== 'undefined') ? globalThis.WebSocket : require('ws');
-    if (typeof globalThis.WebSocket === 'undefined') {
-        globalThis.WebSocket = WebSocketImpl;
-    }
-} catch (e) {
-    // ws package fallback
-}
-
 const fs = require('fs');
 const path = require('path');
 const { JWT } = require('google-auth-library');
@@ -98,33 +88,87 @@ function parseHeaderDateToYMD(str) {
 }
 
 // ==============================================================
-// 🔐 Instancias de autenticación
+// 🔐 Instancias de autenticación (Factory único Google JWT por scopes)
 // ==============================================================
-let saEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-let saKey = process.env.GOOGLE_PRIVATE_KEY;
+const googleJwtClientCache = new Map();
 
-if ((!saEmail || !saKey) && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
-    try {
-        const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
-        saEmail = saEmail || parsed.client_email;
-        saKey = saKey || parsed.private_key;
-    } catch (e) {
-        console.warn('?? No se pudo parsear GOOGLE_SERVICE_ACCOUNT_JSON en shared.js:', e.message);
+function resolveGoogleServiceAccountCredentials(extraPaths = []) {
+    let email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+    let key = process.env.GOOGLE_PRIVATE_KEY ? process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n') : '';
+
+    const rawJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_CREDENTIALS_JSON;
+    if ((!email || !key) && rawJson && rawJson.trim()) {
+        let parsed = null;
+        try {
+            parsed = JSON.parse(rawJson.trim());
+        } catch (_) {
+            try {
+                const decoded = Buffer.from(rawJson.trim(), 'base64').toString('utf8');
+                parsed = JSON.parse(decoded);
+            } catch (e2) {
+                console.warn('⚠️ No se pudo parsear GOOGLE_SERVICE_ACCOUNT_JSON en shared.js:', e2.message);
+            }
+        }
+        if (parsed) {
+            email = email || parsed.client_email;
+            key = key || (parsed.private_key ? parsed.private_key.replace(/\\n/g, '\n') : '');
+        }
     }
+
+    if (!email || !key) {
+        const candidateFiles = [
+            process.env.GOOGLE_CREDENTIALS_PATH,
+            process.env.GOOGLE_APPLICATION_CREDENTIALS,
+            '/etc/secrets/credentials.json',
+            ...extraPaths
+        ].filter(Boolean);
+
+        for (const f of candidateFiles) {
+            try {
+                if (fs.existsSync(f)) {
+                    const parsed = JSON.parse(fs.readFileSync(f, 'utf8'));
+                    if (parsed?.client_email && parsed?.private_key) {
+                        email = parsed.client_email;
+                        key = parsed.private_key.replace(/\\n/g, '\n');
+                        break;
+                    }
+                }
+            } catch (_) {}
+        }
+    }
+
+    if (!email || !key) return null;
+    return { email, key };
 }
 
-const serviceAccountAuth = (saEmail && saKey) ? new JWT({
-    email: saEmail,
-    key: saKey.replace(/\\n/g, '\n'),
-    scopes: ['https://www.googleapis.com/auth/spreadsheets'],
-}) : null;
+function getGoogleJwtClient(scopes = ['https://www.googleapis.com/auth/spreadsheets'], options = {}) {
+    const normalizedScopes = Array.from(new Set(Array.isArray(scopes) ? scopes : [scopes])).sort();
+    const cacheKey = normalizedScopes.join('|');
+    if (googleJwtClientCache.has(cacheKey)) {
+        return googleJwtClientCache.get(cacheKey);
+    }
+
+    const creds = resolveGoogleServiceAccountCredentials(options.extraPaths || []);
+    if (!creds) {
+        if (options.optional) return null;
+        throw new Error('Faltan credenciales de Google Service Account (GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT_EMAIL/KEY)');
+    }
+
+    const client = new JWT({
+        email: creds.email,
+        key: creds.key,
+        scopes: normalizedScopes,
+    });
+    googleJwtClientCache.set(cacheKey, client);
+    return client;
+}
+
+const serviceAccountAuth = getGoogleJwtClient(['https://www.googleapis.com/auth/spreadsheets'], { optional: true });
 
 const supabase = (process.env.SUPABASE_URL && process.env.SUPABASE_KEY) 
     ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY, {
         auth: { persistSession: false },
-        realtime: {
-            transport: WebSocketImpl
-        }
+        ...(typeof globalThis.WebSocket !== 'undefined' ? { realtime: { transport: globalThis.WebSocket } } : {})
     }) 
     : null;
 
@@ -214,6 +258,8 @@ module.exports = {
     getDiagramasSpreadsheetId,
     parseHeaderDateToYMD,
     // Instancias de auth
+    getGoogleJwtClient,
+    resolveGoogleServiceAccountCredentials,
     serviceAccountAuth,
     supabase
 };

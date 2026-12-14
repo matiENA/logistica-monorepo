@@ -1716,6 +1716,7 @@ class HotRamBaseService {
                     circuitos_timelines,
                     catalog,
                     tallerZoneMaps,
+                    liteCache: new Map(),
                     etag,
                     coordEtag,
                     updatedAt: Date.now(),
@@ -1777,6 +1778,10 @@ class HotRamBaseService {
      * - Omite catalog (zonas/unidades/usuarios), ya que /taller lee los boxes desde taller_zone_map y no usa filtros ni botón Asignar.
      */
     buildLiteTallerBoardPayload(snapshot, zoneId, includeTimelines = true) {
+        const cacheKey = `${zoneId}:${includeTimelines ? '1' : '0'}`;
+        if (snapshot.liteCache && snapshot.liteCache.has(cacheKey)) {
+            return snapshot.liteCache.get(cacheKey);
+        }
         const activos = [];
         const localPendingHolds = [];
         for (const c of snapshot.activos) {
@@ -1931,7 +1936,14 @@ class HotRamBaseService {
             }
         }
         const zonas_destino = snapshot.catalog.zones.filter((z) => z.id !== zoneId);
-        return { activos, holds, taller_zone_map, circuitos_timelines, zonas_destino };
+        const etag = this.computeEtag(includeTimelines
+            ? { activos, holds, taller_zone_map, circuitos_timelines, zonas_destino }
+            : { activos, holds, taller_zone_map, zonas_destino });
+        const result = { activos, holds, taller_zone_map, circuitos_timelines, zonas_destino, etag };
+        if (snapshot.liteCache) {
+            snapshot.liteCache.set(cacheKey, result);
+        }
+        return result;
     }
     /**
      * Proyección optimizada C1 para /coordinacion (/db-render-arch):
@@ -5264,6 +5276,7 @@ class HotRamBaseService {
             return {
                 ...resultIv,
                 hold_id: resultIv.id,
+                previousZoneId: String(current.zone_id),
             };
         });
         this.invalidate();
@@ -5271,7 +5284,7 @@ class HotRamBaseService {
         return updated;
     }
     async eliminarHold(holdId) {
-        await this.runWriteTx(async (tx) => {
+        const deleted = await this.runWriteTx(async (tx) => {
             const targetRes = await tx.execute((0, drizzle_orm_1.sql) `
               SELECT id, circuito_id, alcance, zone_id
               FROM base.circuitos_intervenciones
@@ -5280,7 +5293,7 @@ class HotRamBaseService {
               FOR UPDATE
             `);
             if (targetRes.rows.length === 0)
-                return;
+                return null;
             const target = targetRes.rows[0];
             const targetAlcance = normalizeProcesoAlcance(target.alcance);
             await tx.execute((0, drizzle_orm_1.sql) `
@@ -5313,9 +5326,15 @@ class HotRamBaseService {
                 })
                     .where((0, drizzle_orm_1.and)((0, drizzle_orm_1.eq)(schema_js_1.circuitos.id, target.circuito_id), (0, drizzle_orm_1.isNull)(schema_js_1.circuitos.egresoAt)));
             }
+            return {
+                holdId,
+                circuitoId: String(target.circuito_id),
+                zoneId: String(target.zone_id),
+            };
         });
         this.invalidate();
         await this.hydrateBoard();
+        return deleted;
     }
     /**
      * Completa la intervención individual de un encargado en base.circuitos_intervenciones (Checkbox propio).
@@ -5380,6 +5399,7 @@ class HotRamBaseService {
             return {
                 completedIntervencionId: updatedIv.id,
                 completedProcesoId: updatedIv.id,
+                zoneId: String(target.zone_id),
                 termino_at: updatedIv.terminoAt ? updatedIv.terminoAt.toISOString() : new Date().toISOString(),
                 delegatedTo: null,
             };

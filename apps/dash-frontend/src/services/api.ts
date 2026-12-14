@@ -30,6 +30,18 @@ function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+function handleUnauthorizedResponse(res: Response): void {
+  if (res.status === 401) {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem('dash_user');
+      } catch {}
+      window.dispatchEvent(new CustomEvent('dash:unauthorized'));
+    }
+    throw new Error('Sesión expirada o sin token válido. Iniciá sesión nuevamente.');
+  }
+}
+
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
@@ -231,6 +243,7 @@ export const api = {
     });
 
     if (!res.ok) {
+      handleUnauthorizedResponse(res);
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `Error HTTP ${res.status}`);
     }
@@ -253,6 +266,7 @@ export const api = {
       body: JSON.stringify({ id_novedad: idNovedad, usuario, accion })
     });
     if (!res.ok) {
+      handleUnauthorizedResponse(res);
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Error gestionando mención');
     }
@@ -275,6 +289,7 @@ export const api = {
       body: JSON.stringify({ id_novedad: idNovedad, terminal, terminal_id })
     });
     if (!res.ok) {
+      handleUnauthorizedResponse(res);
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Error asignando terminal');
     }

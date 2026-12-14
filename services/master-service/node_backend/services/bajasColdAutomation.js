@@ -5,7 +5,6 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const express = require('express');
-const { JWT } = require('google-auth-library');
 
 const db = require('../utils/db');
 const { requireOperatorAuth } = require('../middleware/requireAuth');
@@ -14,7 +13,8 @@ const {
     getFechaArgentina,
     mesesAbrev,
     ID_SPREADSHEET_DIAGRAMAS,
-    getDiagramasSpreadsheetId
+    getDiagramasSpreadsheetId,
+    getGoogleJwtClient
 } = require('../utils/shared');
 
 const execFileAsync = promisify(execFile);
@@ -314,24 +314,7 @@ async function empaquetarColdParaExport({
 }
 
 function getDriveAuthClient() {
-    let email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    let key = process.env.GOOGLE_PRIVATE_KEY ? process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n') : '';
-
-    if ((!email || !key) && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
-        const parsed = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
-        email = email || parsed.client_email;
-        key = key || (parsed.private_key ? parsed.private_key.replace(/\\n/g, '\n') : '');
-    }
-
-    if (!email || !key) {
-        throw new Error('Faltan credenciales de Google Service Account para Drive API');
-    }
-
-    return new JWT({
-        email,
-        key,
-        scopes: ['https://www.googleapis.com/auth/drive']
-    });
+    return getGoogleJwtClient(['https://www.googleapis.com/auth/drive']);
 }
 
 async function uploadViaServiceAccount({ fileName, jsonContent, folderId }) {

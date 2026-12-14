@@ -414,7 +414,7 @@ def root_dashboard():
                 <li>Polling Inteligente (Tracking + Vacío + Seguimiento) — Cada {int_poll} min (Margen máx: {to_poll_m} min)</li>
                 <li>Viajes Cordillera — Cada {int_cord} min (Margen máx: {to_cord_m} min)</li>
                 <li>CONF. DE VIAJE — Cada {int_conf} min (Margen máx: {to_conf_m} min)</li>
-                <li>Disponibilidad VTV — Diario 06:00 AM (Margen máx: {to_dispo_m} min)</li>
+                <li>Disponibilidad VTV — Diario {int(os.getenv("DISPO_DAILY_HOUR", "6")):02d}:{int(os.getenv("DISPO_DAILY_MINUTE", "15")):02d} AM (Margen máx: {to_dispo_m} min)</li>
             </ul>
         </div>
 
@@ -679,15 +679,17 @@ if HAS_SCHEDULER and os.getenv("ENABLE_SCHEDULER", "true").lower() == "true":
         replace_existing=True
     )
 
-    # 4. Disponibilidad: diario 06:00 AM
+    # 4. Disponibilidad: diario 06:15 AM (desfasado de CATALOGO_DAILY_HOUR=6 de Node para evitar pico simultáneo en 512MB)
+    dispo_hour = int(os.getenv("DISPO_DAILY_HOUR", "6"))
+    dispo_minute = int(os.getenv("DISPO_DAILY_MINUTE", "15"))
     scheduler.add_job(
         lambda: run_command(["node", "pintarDisponibilidad.js"], "dispo"),
-        trigger=CronTrigger(hour=6, minute=0),
+        trigger=CronTrigger(hour=dispo_hour, minute=dispo_minute),
         id="job_dispo",
         replace_existing=True
     )
 
     scheduler.start()
-    print(f"[SCHEDULER] ✅ APScheduler iniciado con tareas escalonadas (Cordillera: {interval_cordillera}m, CONF: {interval_conf_viaje}m, Polling: {interval_poll_vacio}m, Dispo: 06:00 AM).")
+    print(f"[SCHEDULER] ✅ APScheduler iniciado con tareas escalonadas (Cordillera: {interval_cordillera}m, CONF: {interval_conf_viaje}m, Polling: {interval_poll_vacio}m, Dispo: {dispo_hour:02d}:{dispo_minute:02d} AM).")
 else:
     print("[SCHEDULER] 🛡️ Scheduler en segundo plano DESHABILITADO (ENABLE_SCHEDULER=false). Modo seguro: no se ejecutarán tareas diarias ni llamadas automáticas a Google Sheets.")

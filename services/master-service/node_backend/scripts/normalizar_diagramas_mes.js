@@ -18,8 +18,6 @@
 
 const path = require('path');
 const { Pool } = require('pg');
-const { JWT } = require('google-auth-library');
-const { GoogleSpreadsheet } = require('google-spreadsheet');
 
 // Cargar variables de entorno
 require('dotenv').config({ path: path.join(__dirname, '../.env') });
@@ -27,6 +25,7 @@ if (!process.env.DATABASE_URL) {
     require('dotenv').config({ path: path.join(__dirname, '../extractor_local/.env') });
 }
 
+const { getGoogleJwtClient } = require('../utils/shared');
 const { getDiagramasSpreadsheetId } = require('../utils/sheetsConfig');
 let OVERRIDE_SPREADSHEET_ID = null;
 const DEFAULT_DIAGRAMAS_ID = process.env.ID_SPREADSHEET_DIAGRAMAS || '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU';
@@ -126,45 +125,31 @@ const blacklist = new Set([
     'DIAGRAMA', 'TOTAL', 'CHOFER', 'NOMBRE', 'FECHA', 'PASIVO EN BASE', 'PASIVO', 'NOMENCLATURAS'
 ]);
 
-const docsBySpreadsheetId = new Map();
+const sheetMetaBySpreadsheetId = new Map();
+
+function getSheetsAuth() {
+    return getGoogleJwtClient(['https://www.googleapis.com/auth/spreadsheets'], {
+        extraPaths: [
+            path.join(__dirname, '../extractor_local/service_account.json'),
+            path.join(__dirname, '../service_account.json'),
+            'C:/Users/Matias Rodriguez/Documents/credenciales/service_account.json',
+            'C:/Users/Matias Rodriguez/Documents/server_local/extractor_local/service_account.json'
+        ]
+    });
+}
 
 async function getDoc(spreadsheetId) {
     const targetId = OVERRIDE_SPREADSHEET_ID || spreadsheetId || DEFAULT_DIAGRAMAS_ID;
-    if (docsBySpreadsheetId.has(targetId)) {
-        return docsBySpreadsheetId.get(targetId);
+    if (sheetMetaBySpreadsheetId.has(targetId)) {
+        return sheetMetaBySpreadsheetId.get(targetId);
     }
-    let creds = null;
-    const credPaths = [
-        path.join(__dirname, '../extractor_local/service_account.json'),
-        path.join(__dirname, '../service_account.json'),
-        'C:/Users/Matias Rodriguez/Documents/credenciales/service_account.json',
-        'C:/Users/Matias Rodriguez/Documents/server_local/extractor_local/service_account.json'
-    ];
-    for (const p of credPaths) {
-        try {
-            creds = require(p);
-            break;
-        } catch (e) {}
-    }
-    if (!creds && process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_PRIVATE_KEY) {
-        creds = {
-            client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-            private_key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n')
-        };
-    }
-    if (!creds) {
-        throw new Error('No se encontraron credenciales de Google Service Account');
-    }
-
-    const serviceAccountAuth = new JWT({
-        email: creds.client_email,
-        key: creds.private_key,
-        scopes: ['https://www.googleapis.com/auth/spreadsheets']
+    const auth = getSheetsAuth();
+    const resMeta = await auth.request({
+        url: `https://sheets.googleapis.com/v4/spreadsheets/${targetId}?fields=sheets.properties.title`
     });
-
-    const doc = new GoogleSpreadsheet(targetId, serviceAccountAuth);
-    await doc.loadInfo();
-    docsBySpreadsheetId.set(targetId, doc);
+    const titles = new Set((resMeta.data?.sheets || []).map(s => s.properties?.title).filter(Boolean));
+    const doc = { spreadsheetId: targetId, auth, titles };
+    sheetMetaBySpreadsheetId.set(targetId, doc);
     return doc;
 }
 
@@ -227,15 +212,18 @@ async function normalizarMes(pool, doc, mesTab) {
     }
     console.log(`   • Supabase: ${dbChoferes.length} choferes indexados, ${diagDbMap.size} diagramas preexistentes en mes ${mesNumero}.`);
 
-    // 2. Leer hoja de Google Sheets
-    const sheet = doc.sheetsByTitle[mesTab];
-    if (!sheet) {
+    // 2. Leer hoja de Google Sheets vía API REST v4 directa
+    if (!doc.titles.has(mesTab)) {
         console.warn(`⚠️ Pestaña '${mesTab}' no existe en el spreadsheet ${doc.spreadsheetId}`);
         return { success: false, error: 'Pestaña inexistente' };
     }
 
     // Cargar rango A5:AN350
-    const rawRows = await sheet.getCellsInRange('A5:AN350');
+    const rangeEncoded = encodeURIComponent(`'${mesTab}'!A5:AN350`);
+    const resRange = await doc.auth.request({
+        url: `https://sheets.googleapis.com/v4/spreadsheets/${doc.spreadsheetId}/values/${rangeEncoded}`
+    });
+    const rawRows = resRange.data?.values || [];
     if (!rawRows || rawRows.length < 2) {
         console.warn(`⚠️ Pestaña '${mesTab}' sin datos suficientes.`);
         return { success: false, error: 'Sin datos' };

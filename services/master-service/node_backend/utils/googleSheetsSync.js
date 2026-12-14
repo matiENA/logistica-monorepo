@@ -36,9 +36,14 @@ if (dns && typeof dns.setDefaultResultOrder === 'function') {
 
 const fs = require('fs');
 const path = require('path');
-const { JWT } = require('google-auth-library');
 const db = require('./db');
-const { getFechaArgentina, supabase: sharedSupabase, getTargetMovimientosSheetsForDate, parseHeaderDateToYMD } = require('./shared');
+const {
+    getFechaArgentina,
+    supabase: sharedSupabase,
+    getTargetMovimientosSheetsForDate,
+    parseHeaderDateToYMD,
+    getGoogleJwtClient
+} = require('./shared');
 
 // IDs oficiales de respaldo histórico (#idmensual)
 const SPREADSHEETS = {
@@ -64,7 +69,6 @@ const MESES_NOMBRES = [
     'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
 ];
 
-let cachedJwtClient = null;
 const sheetMetaCache = new Map();
 const dayHeaderMapCache = new Map();
 const columnCache = new Map();
@@ -188,73 +192,24 @@ function loadExternalConfig() {
 }
 
 /**
- * Obtiene cliente autenticado de Google Service Account con scopes de escritura en Sheets
+ * Obtiene cliente autenticado de Google Service Account con scopes de escritura en Sheets/Drive
  */
 function getGoogleAuthClient() {
-    if (cachedJwtClient) return cachedJwtClient;
-
-    let creds = null;
-
-    // 1. Variable JSON completa o Base64
-    const rawJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_CREDENTIALS_JSON;
-    if (rawJson && rawJson.trim()) {
-        try {
-            creds = JSON.parse(rawJson.trim());
-        } catch (_) {
-            try {
-                const decoded = Buffer.from(rawJson.trim(), 'base64').toString('utf8');
-                creds = JSON.parse(decoded);
-            } catch (e2) {
-                console.warn('⚠️ [Hover Bajas Sync] Error al parsear GOOGLE_SERVICE_ACCOUNT_JSON:', e2.message);
-            }
-        }
-    }
-
-    // 2. Variables separadas EMAIL + PRIVATE_KEY
-    if (!creds && process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_PRIVATE_KEY) {
-        creds = {
-            client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-            private_key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n')
-        };
-    }
-
-    // 3. Archivos secretos en Render (/etc/secrets) o monorepo local
-    if (!creds) {
-        const potentialFiles = [
-            process.env.GOOGLE_CREDENTIALS_PATH,
-            process.env.GOOGLE_APPLICATION_CREDENTIALS,
-            '/etc/secrets/credentials.json',
-            path.join(__dirname, '../credentials.json'),
-            path.join(__dirname, '../../python_engine/credentials.json'),
-            path.join(__dirname, '../../python_engine/ute-logistica-key.json'),
-            path.join(process.cwd(), 'credentials.json'),
-            'C:\\Users\\Matias Rodriguez\\Documents\\server_local\\operativas_diarias\\credentials.json'
-        ].filter(Boolean);
-
-        for (const f of potentialFiles) {
-            if (fs.existsSync(f)) {
-                try {
-                    creds = JSON.parse(fs.readFileSync(f, 'utf8'));
-                    if (creds?.client_email && creds?.private_key) break;
-                } catch (_) {}
-            }
-        }
-    }
-
-    if (!creds || !creds.client_email || !creds.private_key) {
-        return null;
-    }
-
-    cachedJwtClient = new JWT({
-        email: creds.client_email,
-        key: creds.private_key.replace(/\\n/g, '\n'),
-        scopes: [
+    return getGoogleJwtClient(
+        [
             'https://www.googleapis.com/auth/spreadsheets',
             'https://www.googleapis.com/auth/drive'
-        ]
-    });
-
-    return cachedJwtClient;
+        ],
+        {
+            optional: true,
+            extraPaths: [
+                path.join(__dirname, '../credentials.json'),
+                path.join(__dirname, '../../python_engine/credentials.json'),
+                path.join(process.cwd(), 'credentials.json'),
+                'C:\\Users\\Matias Rodriguez\\Documents\\server_local\\operativas_diarias\\credentials.json'
+            ]
+        }
+    );
 }
 
 /**

@@ -48,6 +48,17 @@ function requireSyncTokenIfConfigured(req, res, next) {
         return next();
     }
 
+    const dispoSecret = (process.env.DISPO_WEBHOOK_SECRET || '').trim();
+    const providedWebhookSecret = req.headers?.['x-webhook-secret'] || req.query?.secret || '';
+    if (
+        dispoSecret &&
+        String(req.originalUrl || '').startsWith('/sync/dispo') &&
+        providedWebhookSecret &&
+        safeEquals(providedWebhookSecret, dispoSecret)
+    ) {
+        return next();
+    }
+
     return res.status(401).json({
         success: false,
         code: 'SYNC_TOKEN_REQUIRED',
@@ -56,6 +67,7 @@ function requireSyncTokenIfConfigured(req, res, next) {
 }
 
 module.exports = {
+    safeEquals,
     requireOperatorAuth,
     requireSyncTokenIfConfigured,
 };

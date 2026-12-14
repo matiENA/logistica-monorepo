@@ -633,14 +633,17 @@ function createPlaneacionRouter(io) {
             const validZoneId = UUID_REGEX.test(rawZoneId) ? rawZoneId : '';
             const sectorZoneId = !includeCatalog ? validZoneId : '';
             const snapshot = await hotRamBaseService_js_1.hotRamBaseService.getBoardSnapshot();
+            const lite = !includeCatalog && sectorZoneId
+                ? hotRamBaseService_js_1.hotRamBaseService.buildLiteTallerBoardPayload(snapshot, sectorZoneId, includeTimelines)
+                : null;
             const effectiveEtag = includeCatalog
                 ? validZoneId
                     ? `${snapshot.coordEtag.slice(0, -1)}-coord-v13-${validZoneId}"`
                     : `${snapshot.coordEtag.slice(0, -1)}-coord-v13"`
-                : sectorZoneId
+                : lite
                     ? includeTimelines
-                        ? `${snapshot.etag.slice(0, -1)}-taller-v14-${sectorZoneId}"`
-                        : `${snapshot.etag.slice(0, -1)}-qr-v14-${sectorZoneId}"`
+                        ? `${lite.etag.slice(0, -1)}-taller-v15-${sectorZoneId}"`
+                        : `${lite.etag.slice(0, -1)}-qr-v15-${sectorZoneId}"`
                     : `${snapshot.etag.slice(0, -1)}-taller-v14"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
@@ -649,8 +652,7 @@ function createPlaneacionRouter(io) {
             }
             res.setHeader('ETag', effectiveEtag);
             res.setHeader('Cache-Control', 'no-cache');
-            if (!includeCatalog && sectorZoneId) {
-                const lite = hotRamBaseService_js_1.hotRamBaseService.buildLiteTallerBoardPayload(snapshot, sectorZoneId, includeTimelines);
+            if (lite) {
                 res.json({
                     success: true,
                     activos: lite.activos,
@@ -1307,6 +1309,7 @@ function createPlaneacionRouter(io) {
                 action: 'ASIGNACION_COMPLETADA',
                 intervencionId: result.completedIntervencionId,
                 procesoId: result.completedProcesoId,
+                ...(result.zoneId ? { zoneId: result.zoneId } : {}),
                 updatedAt: Date.now(),
             });
             res.json({ success: true, ...result });
@@ -1480,7 +1483,13 @@ function createPlaneacionRouter(io) {
         }
         try {
             const hold = await hotRamBaseService_js_1.hotRamBaseService.crearHold(parsed.data);
-            io.emit('planeacion_board_updated', { action: 'HOLD_CREATED', updatedAt: Date.now() });
+            io.emit('planeacion_board_updated', {
+                action: 'HOLD_CREATED',
+                holdId: hold.hold_id,
+                circuitoId: hold.circuitoId,
+                zoneId: hold.zoneId,
+                updatedAt: Date.now(),
+            });
             res.status(201).json({ success: true, hold });
         }
         catch (err) {
@@ -1503,10 +1512,13 @@ function createPlaneacionRouter(io) {
                 actorUsuarioId,
                 origen,
             });
+            const affectedHoldZones = Array.from(new Set([hold.previousZoneId, hold.zoneId].filter(Boolean)));
             io.emit('planeacion_board_updated', {
                 action: 'HOLD_UPDATED',
                 holdId,
                 circuitoId: hold.circuitoId,
+                zoneId: hold.zoneId,
+                ...(affectedHoldZones.length > 0 ? { zoneIds: affectedHoldZones } : {}),
                 updatedAt: Date.now(),
             });
             res.json({ success: true, hold });
@@ -1521,8 +1533,14 @@ function createPlaneacionRouter(io) {
             if (!(await requireCoordinacionAuth(req, res, 'eliminar registros')))
                 return;
             const holdId = String(req.params.id);
-            await hotRamBaseService_js_1.hotRamBaseService.eliminarHold(holdId);
-            io.emit('planeacion_board_updated', { action: 'HOLD_DELETED', holdId, updatedAt: Date.now() });
+            const deleted = await hotRamBaseService_js_1.hotRamBaseService.eliminarHold(holdId);
+            io.emit('planeacion_board_updated', {
+                action: 'HOLD_DELETED',
+                holdId,
+                ...(deleted?.circuitoId ? { circuitoId: deleted.circuitoId } : {}),
+                ...(deleted?.zoneId ? { zoneId: deleted.zoneId } : {}),
+                updatedAt: Date.now(),
+            });
             res.json({ success: true });
         }
         catch (err) {

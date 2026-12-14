@@ -4,6 +4,7 @@
  */
 
 const express = require('express');
+const { requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 
 // Lazy-loader para evitar fallos de inicialización al arrancar el servidor
 let syncOtsPipeline = null;
@@ -32,7 +33,7 @@ module.exports = function createOtsSyncRouter() {
   });
 
   // 2. POST /api/sync/ots/run -> Disparar ingesta de OTs
-  router.post('/run', async (req, res) => {
+  router.post('/run', requireSyncTokenIfConfigured, async (req, res) => {
     if (isRunning) {
       return res.status(409).json({
         success: false,

@@ -11,7 +11,7 @@
 const express = require('express');
 const db = require('../utils/db');
 const { supabase } = require('../utils/shared');
-const { requireOperatorAuth } = require('../middleware/requireAuth');
+const { requireOperatorAuth, requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 const { triggerQueueFlushSoon } = require('./syncQueue');
 const reactivityHub = require('../utils/reactivityHub');
 const {
@@ -226,58 +226,70 @@ async function sincronizarMovimientosDesdeSheets(cacheDatosGlobales = null, io =
         const huboCambiosMovimientos = desunirEfectivos.length > 0 || pareosModificados.length > 0;
 
         if (huboCambiosMovimientos) {
-            // PASO 3: Ejecutar desuniones efectivas (eliminar de movimientos y liberar choferes)
-            if (desunirEfectivos.length > 0) {
-                const delDes = await db.query(`DELETE FROM public.movimientos WHERE id_unidad = ANY($1::uuid[]) RETURNING id`, [desunirEfectivos]);
-                desunidosDeleted = delDes.rowCount || 0;
+            const client = await db.getClient();
+            try {
+                await client.query('BEGIN');
 
-                await db.query(`
-                    UPDATE public.choferes
-                    SET unidad_id = NULL,
-                        estado = CASE WHEN estado = 'circulando' THEN 'inactivo' ELSE estado END,
-                        actualizado_el = NOW()
-                    WHERE unidad_id = ANY($1::uuid[])
-                `, [desunirEfectivos]);
+                // PASO 3: Ejecutar desuniones efectivas (eliminar de movimientos y liberar choferes)
+                if (desunirEfectivos.length > 0) {
+                    const delDes = await client.query(`DELETE FROM public.movimientos WHERE id_unidad = ANY($1::uuid[]) RETURNING id`, [desunirEfectivos]);
+                    desunidosDeleted = delDes.rowCount || 0;
 
-                await db.query(`
-                    UPDATE public.unidades
-                    SET estado = 'disponible'
-                    WHERE id = ANY($1::uuid[])
-                `, [desunirEfectivos]);
-            }
+                    await client.query(`
+                        UPDATE public.choferes
+                        SET unidad_id = NULL,
+                            estado = CASE WHEN estado = 'circulando' THEN 'inactivo' ELSE estado END,
+                            actualizado_el = NOW()
+                        WHERE unidad_id = ANY($1::uuid[])
+                    `, [desunirEfectivos]);
 
-            // PASO 4 y 5: Actualizar únicamente los pareos modificados o nuevos
-            if (pareosModificados.length > 0) {
-                const modUnitIds = pareosModificados.map(p => p.id_unidad);
-                const modChoferIds = pareosModificados.map(p => p.id_chofer);
+                    await client.query(`
+                        UPDATE public.unidades
+                        SET estado = 'disponible'
+                        WHERE id = ANY($1::uuid[])
+                    `, [desunirEfectivos]);
+                }
 
-                await db.query(`DELETE FROM public.movimientos WHERE id_unidad = ANY($1::uuid[]) OR id_chofer = ANY($2::uuid[])`, [modUnitIds, modChoferIds]);
+                // PASO 4 y 5: Actualizar únicamente los pareos modificados o nuevos
+                if (pareosModificados.length > 0) {
+                    const modUnitIds = pareosModificados.map(p => p.id_unidad);
+                    const modChoferIds = pareosModificados.map(p => p.id_chofer);
 
-                const insRes = await db.query(`
-                    INSERT INTO public.movimientos (id_unidad, id_chofer, actualizado_el)
-                    SELECT id_unidad, id_chofer, NOW()
-                    FROM jsonb_to_recordset($1::jsonb) AS x(id_unidad uuid, id_chofer uuid)
-                    ON CONFLICT (id_unidad) DO UPDATE SET
-                      id_chofer = EXCLUDED.id_chofer,
-                      actualizado_el = NOW()
-                    RETURNING id
-                `, [JSON.stringify(pareosModificados)]);
-                insertados = insRes.rowCount || 0;
+                    await client.query(`DELETE FROM public.movimientos WHERE id_unidad = ANY($1::uuid[]) OR id_chofer = ANY($2::uuid[])`, [modUnitIds, modChoferIds]);
 
-                await db.query(`
-                    UPDATE public.choferes
-                    SET unidad_id = m.id_unidad,
-                        estado = 'circulando',
-                        actualizado_el = NOW()
-                    FROM jsonb_to_recordset($1::jsonb) AS m(id_unidad uuid, id_chofer uuid)
-                    WHERE choferes.id = m.id_chofer
-                `, [JSON.stringify(pareosModificados)]);
+                    const insRes = await client.query(`
+                        INSERT INTO public.movimientos (id_unidad, id_chofer, actualizado_el)
+                        SELECT id_unidad, id_chofer, NOW()
+                        FROM jsonb_to_recordset($1::jsonb) AS x(id_unidad uuid, id_chofer uuid)
+                        ON CONFLICT (id_unidad) DO UPDATE SET
+                          id_chofer = EXCLUDED.id_chofer,
+                          actualizado_el = NOW()
+                        RETURNING id
+                    `, [JSON.stringify(pareosModificados)]);
+                    insertados = insRes.rowCount || 0;
 
-                await db.query(`
-                    UPDATE public.unidades
-                    SET estado = 'circulando'
-                    WHERE id = ANY($1::uuid[])
-                `, [modUnitIds]);
+                    await client.query(`
+                        UPDATE public.choferes
+                        SET unidad_id = m.id_unidad,
+                            estado = 'circulando',
+                            actualizado_el = NOW()
+                        FROM jsonb_to_recordset($1::jsonb) AS m(id_unidad uuid, id_chofer uuid)
+                        WHERE choferes.id = m.id_chofer
+                    `, [JSON.stringify(pareosModificados)]);
+
+                    await client.query(`
+                        UPDATE public.unidades
+                        SET estado = 'circulando'
+                        WHERE id = ANY($1::uuid[])
+                    `, [modUnitIds]);
+                }
+
+                await client.query('COMMIT');
+            } catch (txErr) {
+                try { await client.query('ROLLBACK'); } catch (_) {}
+                throw txErr;
+            } finally {
+                client.release();
             }
         }
     } else if (supabase) {
@@ -387,7 +399,7 @@ module.exports = function createMovimientosRouter(cacheDatosGlobales, io, ioDash
     });
 
     // 2. POST /api/movimientos/sync-supabase — Sincronización activa (Google Sheets -> Supabase -> Hot RAM)
-    router.post(['/sync-supabase', '/sync'], async (req, res) => {
+    router.post(['/sync-supabase', '/sync'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { dia } = req.body || {};
             const resultado = await sincronizarMovimientosDesdeSheets(cacheDatosGlobales, io, ioDash, dia);

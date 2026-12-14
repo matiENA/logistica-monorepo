@@ -1,6 +1,7 @@
 const express = require('express');
 const { normalizar } = require('./utils/shared');
 const { buildSocketPayload, emitirDatosSiCambiaron } = require('./cache/builder');
+const { requireSyncTokenIfConfigured } = require('./middleware/requireAuth');
 
 module.exports = function(cacheDatosGlobales, io, ioDash, cargarNovedades, fetchRango, ID_SPREADSHEET_MASTER) {
     const router = express.Router();
@@ -14,7 +15,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash, cargarNovedades, fetch
         }, 1500);
     };
 
-    router.post('/google', async (req, res) => {
+    router.post('/google', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const body = req.body;
 
@@ -160,7 +161,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash, cargarNovedades, fetch
     });
 
     // Endpoint directo para triggers de Apps Script o n8n (/api/webhook/movimientos o /api/webhook/recorte-movimientos)
-    router.post(['/movimientos', '/recorte-movimientos'], async (req, res) => {
+    router.post(['/movimientos', '/recorte-movimientos'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { sincronizarMovimientosDesdeSheets } = require('./routes/movimientos');
             const resultado = await sincronizarMovimientosDesdeSheets(cacheDatosGlobales, io, ioDash, req.body?.dia);
@@ -172,7 +173,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash, cargarNovedades, fetch
     });
 
     // Endpoint directo para triggers de Diagramas (/api/webhook/diagramas)
-    router.post(['/diagramas', '/dias-diagrama'], async (req, res) => {
+    router.post(['/diagramas', '/dias-diagrama'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { sincronizarDiagramasDesdeSheets } = require('./routes/diagramasSync');
             const resultado = await sincronizarDiagramasDesdeSheets(cacheDatosGlobales, io, ioDash, req.body?.mesTab, req.body?.anio);
@@ -184,7 +185,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash, cargarNovedades, fetch
     });
 
     // Endpoint directo para triggers de Kilómetros (/api/webhook/km)
-    router.post(['/km', '/kilometros'], async (req, res) => {
+    router.post(['/km', '/kilometros'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { sincronizarKmDesdeSheets } = require('./routes/kmSync');
             const resultado = await sincronizarKmDesdeSheets(cacheDatosGlobales, io, ioDash);

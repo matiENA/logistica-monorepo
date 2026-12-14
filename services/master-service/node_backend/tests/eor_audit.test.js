@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -32,8 +33,14 @@ function startTestServer() {
     });
 }
 
-test('TLS verification is not disabled globally on the Node process', () => {
+test('TLS verification is not disabled globally on the Node process or Dockerfile', () => {
     assert.notEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
+    const repoRoot = path.resolve(__dirname, '../../../..');
+    const dockerfile = fs.readFileSync(path.join(repoRoot, 'Dockerfile'), 'utf8');
+    assert.equal(dockerfile.includes('NODE_TLS_REJECT_UNAUTHORIZED=0'), false, 'Dockerfile no debe desactivar TLS globalmente');
+    const dockerignore = fs.readFileSync(path.join(repoRoot, '.dockerignore'), 'utf8');
+    assert.match(dockerignore, /\*\*\/\*key\*\.json/, '.dockerignore debe excluir archivos *key*.json');
+    assert.match(dockerignore, /\*\*\/\.env\.\*/, '.dockerignore debe excluir archivos .env.*');
 });
 
 test('CORS allowlist permits https://eor-fiii.onrender.com and blocks unknown origins', async (t) => {
@@ -261,4 +268,90 @@ test('Multi-year Diagramas config routes 2026 and 2027 tabs without legacy env o
     const statusJson = await statusRes.json();
     assert.equal(statusJson.spreadsheetsPorAnio?.['2026'], '14jgQZF0gkbT7k3mps1k3dM3qtoaseoCOUfK4PFRozKU');
     assert.equal(statusJson.spreadsheetsPorAnio?.['2027'], '16dbl4zDPcornKTKoq5_Wm2M0qFiBhQzwAjKhUEHrbEw');
+});
+
+test('Mutating UI routes enforce requireOperatorAuth and prevent role header spoofing', async (t) => {
+    const { server, baseUrl } = await startTestServer();
+    t.after(() => server.close());
+
+    const mutatingRequests = [
+        { method: 'POST', path: '/api/novedades/actualizar', body: { action: 'nueva' } },
+        { method: 'POST', path: '/api/novedades/mencion', body: { id_novedad: 1, usuario: 'TEST', accion: 'agregar' } },
+        { method: 'POST', path: '/api/novedades/terminal', body: { id_novedad: 1, terminal: 'BASE' } },
+        { method: 'POST', path: '/api/dash/asignar-unidad', body: {} },
+        { method: 'POST', path: '/api/dash/chofer/1/observaciones', body: {} },
+        { method: 'PUT', path: '/api/dash/chofer/1/legajo', body: {} },
+        { method: 'PUT', path: '/api/unidades/11111111-1111-4111-8111-111111111111/acople', body: {} },
+        { method: 'POST', path: '/api/proxy', body: { action: 'guardarObservacion' } },
+    ];
+
+    for (const reqSpec of mutatingRequests) {
+        const res = await fetch(`${baseUrl}${reqSpec.path}`, {
+            method: reqSpec.method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reqSpec.body),
+        });
+        assert.equal(res.status, 401, `Expected 401 on unauthenticated ${reqSpec.method} ${reqSpec.path}`);
+        const json = await res.json();
+        assert.equal(json.code, 'AUTH_REQUIRED');
+    }
+
+    // Un token firmado con rol solo_lectura no puede evadir el bloqueo falsificando x-user-role: admin
+    const readOnlyToken = signLegacyAuthToken('readonly-user-1', 'solo_lectura');
+    const spoofRes = await fetch(`${baseUrl}/api/novedades/actualizar`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${readOnlyToken}`,
+            'x-user-role': 'admin',
+            'x-user-id': 'spoofed-admin',
+        },
+        body: JSON.stringify({ action: 'nueva', payload: {} }),
+    });
+    assert.equal(spoofRes.status, 403, 'solo_lectura token must be rejected with 403 even with spoofed x-user-role header');
+});
+
+test('Sync, webhook, Python proxy, and uptimerobot routes enforce configured tokens', async (t) => {
+    const prevSyncToken = process.env.SYNC_API_TOKEN;
+    const prevUptimeToken = process.env.UPTIMEROBOT_MONITOR_TOKEN;
+    process.env.SYNC_API_TOKEN = 'test-sync-secret-999';
+    process.env.UPTIMEROBOT_MONITOR_TOKEN = 'test-uptime-secret-888';
+    t.after(() => {
+        if (prevSyncToken === undefined) delete process.env.SYNC_API_TOKEN;
+        else process.env.SYNC_API_TOKEN = prevSyncToken;
+        if (prevUptimeToken === undefined) delete process.env.UPTIMEROBOT_MONITOR_TOKEN;
+        else process.env.UPTIMEROBOT_MONITOR_TOKEN = prevUptimeToken;
+    });
+
+    const { server, baseUrl } = await startTestServer();
+    t.after(() => server.close());
+
+    const syncProtected = [
+        { method: 'POST', path: '/api/webhook/movimientos' },
+        { method: 'POST', path: '/api/sync/queue/run' },
+        { method: 'POST', path: '/api/sync/diagramas/sync' },
+        { method: 'POST', path: '/api/movimientos/sync' },
+        { method: 'POST', path: '/api/sync/ots/run' },
+        { method: 'GET', path: '/sync/all' },
+        { method: 'GET', path: '/status' },
+    ];
+
+    for (const reqSpec of syncProtected) {
+        const res = await fetch(`${baseUrl}${reqSpec.path}`, {
+            method: reqSpec.method,
+            headers: { 'Content-Type': 'application/json' },
+            ...(reqSpec.method === 'POST' ? { body: JSON.stringify({}) } : {}),
+        });
+        assert.equal(res.status, 401, `Expected 401 on unauthenticated ${reqSpec.method} ${reqSpec.path}`);
+    }
+
+    // UptimeRobot rechaza token ausente o el antiguo literal hardcodeado
+    const uptimeMissing = await fetch(`${baseUrl}/uptimerobot`);
+    assert.equal(uptimeMissing.status, 401);
+
+    const uptimeLegacyHardcoded = await fetch(`${baseUrl}/uptimerobot?token=eor-sync-robot-mon-v1`);
+    assert.equal(uptimeLegacyHardcoded.status, 401);
+
+    const uptimeValid = await fetch(`${baseUrl}/uptimerobot?token=test-uptime-secret-888`);
+    assert.equal(uptimeValid.status, 200);
 });

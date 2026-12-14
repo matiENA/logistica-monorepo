@@ -9,6 +9,7 @@
 const express = require('express');
 const db = require('../utils/db');
 const reactivityHub = require('../utils/reactivityHub');
+const { requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 const { 
     fetchRango, 
     getTabName, 
@@ -467,7 +468,7 @@ module.exports = function(cacheDatosGlobales, io, ioDash) {
     const router = express.Router();
 
     // POST /api/sync/diagramas o /api/sync/diagramas/sync
-    router.post(['/', '/sync', '/sync-supabase'], async (req, res) => {
+    router.post(['/', '/sync', '/sync-supabase'], requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { mesTab, anio, forceOverwrite, overwrite, allTabs } = req.body || {};
             const isOverwrite = Boolean(forceOverwrite || overwrite);

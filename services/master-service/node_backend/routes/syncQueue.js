@@ -7,6 +7,7 @@
 const express = require('express');
 const { processSyncQueue } = require('../sync/syncQueueConsumer');
 const { query } = require('../utils/db');
+const { safeEquals, requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 
 let isProcessing = false;
 let pendingFollowUpFlush = false;
@@ -89,7 +90,6 @@ function triggerQueueFlushSoon(delayMs = 800) {
 
 function createSyncQueueRouter() {
     const router = express.Router();
-    const MONITOR_TOKEN = process.env.UPTIMEROBOT_MONITOR_TOKEN || 'eor-sync-robot-mon-v1';
 
     // 1. GET /api/sync/queue o /api/sync/queue/status -> Estado de la cola
     router.get(['/', '/status'], async (req, res) => {
@@ -116,7 +116,7 @@ function createSyncQueueRouter() {
     });
 
     // 2. GET|POST /api/sync/queue/run -> Ejecución manual o desde n8n
-    router.all('/run', async (req, res) => {
+    router.all('/run', requireSyncTokenIfConfigured, async (req, res) => {
         const limit = parseInt(req.query.limit || req.body?.limit || 50, 10);
         const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
 
@@ -134,21 +134,34 @@ function createSyncQueueRouter() {
         }
     });
 
-    // 3. GET /api/sync/queue/uptimerobot -> Ping de UptimeRobot que mantiene despierto el backend
+    // 3. GET /api/sync/queue/uptimerobot -> Endpoint legacy de monitoreo (sin token hardcoded)
     router.all('/uptimerobot', async (req, res) => {
-        const token = req.query.token || req.headers['x-monitor-token'] || req.headers['authorization'];
-        const tokenMatch = !token || token === MONITOR_TOKEN || token === `Bearer ${MONITOR_TOKEN}`;
+        const configuredMonitorToken = (process.env.UPTIMEROBOT_MONITOR_TOKEN || '').trim();
+        const rawAuth = req.headers['authorization'] || '';
+        const bearer = typeof rawAuth === 'string' && rawAuth.toLowerCase().startsWith('bearer ')
+            ? rawAuth.slice(7).trim()
+            : '';
+        const provided = String(bearer || req.headers['x-monitor-token'] || req.query.token || '').trim();
 
-        res.status(200).json({
+        if (configuredMonitorToken) {
+            if (!provided || !safeEquals(provided, configuredMonitorToken)) {
+                return res.status(401).json({
+                    ok: false,
+                    code: 'MONITOR_TOKEN_INVALID',
+                    error: 'Token de monitoreo inválido o ausente.'
+                });
+            }
+            triggerQueueFlushSoon(100);
+        }
+
+        return res.status(200).json({
             ok: true,
             monitorId: 'eor-backend-uptime-v1',
             service: 'eor-backend',
-            tokenValid: tokenMatch,
-            message: 'Ping de UptimeRobot recibido. Backend EOR activo.',
+            tokenValid: Boolean(configuredMonitorToken),
+            message: 'Keep-alive recibido. Backend EOR activo.',
             timestamp: new Date().toISOString()
         });
-
-        triggerQueueFlushSoon(100);
     });
 
     // 4. Polling autónomo periódico en background (cada 90s)

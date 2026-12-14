@@ -134,8 +134,9 @@ private fun BaseQrShell(
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = webViewRef?.canGoBack() == true) {
+    BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }
 
@@ -169,7 +170,7 @@ private fun BaseQrShell(
                         domStorageEnabled = true
                         databaseEnabled = true
                         mediaPlaybackRequiresUserGesture = false
-                        cacheMode = WebSettings.LOAD_DEFAULT
+                        cacheMode = WebSettings.LOAD_NO_CACHE
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         builtInZoomControls = false
                         displayZoomControls = false
@@ -210,6 +211,16 @@ private fun BaseQrShell(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             isLoading = false
+                            canGoBack = view?.canGoBack() == true
+                        }
+
+                        override fun doUpdateVisitedHistory(
+                            view: WebView?,
+                            url: String?,
+                            isReload: Boolean
+                        ) {
+                            super.doUpdateVisitedHistory(view, url, isReload)
+                            canGoBack = view?.canGoBack() == true
                         }
 
                         override fun onReceivedError(
@@ -225,6 +236,7 @@ private fun BaseQrShell(
                         }
                     }
 
+                    clearCache(true)
                     webViewRef = this
                     loadUrl(startUrl)
                 }
@@ -232,6 +244,7 @@ private fun BaseQrShell(
             onRelease = { wv ->
                 wv.stopLoading()
                 wv.destroy()
+                canGoBack = false
                 webViewRef = null
             }
         )

@@ -1,5 +1,4 @@
 const express = require('express');
-const { GoogleSpreadsheet } = require('google-spreadsheet');
 const { 
     normalizar, 
     mesesAbrev, 
@@ -16,11 +15,19 @@ const {
 const { isMicroservicioActivo, guardarHojaRutaMicroservicio } = require('../utils/kmClient');
 const { buildSocketPayload, emitirDatosSiCambiaron } = require('../cache/builder');
 const db = require('../utils/db');
+const { requireOperatorAuth, requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
+
+function requireOperatorUnlessLogin(req, res, next) {
+    if (req.body && req.body.action === 'login') {
+        return next();
+    }
+    return requireOperatorAuth(req, res, next);
+}
 
 module.exports = function createProxyRouter(cacheDatosGlobales, io) {
     const router = express.Router();
 
-    router.all('/sync-diagramas', async (req, res) => {
+    router.all('/sync-diagramas', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             const { syncAllDiagramasToMaster } = require('../cache/builder');
             syncAllDiagramasToMaster(cacheDatosGlobales, io).catch(e => console.error("Error en sync-diagramas:", e));
@@ -30,7 +37,7 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
         }
     });
 
-    router.all('/sync-choferes', async (req, res) => {
+    router.all('/sync-choferes', requireSyncTokenIfConfigured, async (req, res) => {
         try {
             let sincronizarDbChoferesExterna = null;
             try {
@@ -48,7 +55,7 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
         }
     });
 
-    router.post('/', async (req, res) => {
+    router.post('/', requireOperatorUnlessLogin, async (req, res) => {
         try {
             const body = req.body;
 
@@ -136,11 +143,28 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
                     console.warn("⚠️ Error guardando observación en Supabase:", eSupaObs.message);
                 }
 
-                // 4. Fallback a Google Sheets (no bloqueante)
+                // 4. Fallback a Google Sheets (no bloqueante, API REST v4 directa sin google-spreadsheet)
                 try {
-                    const docObs = new GoogleSpreadsheet(ID_SHEET_OBSERVACIONES, serviceAccountAuth);
-                    await docObs.loadInfo(); const sheetMov = docObs.sheetsByTitle['Movimientos'];
-                    if (sheetMov) { await sheetMov.addRow([ body.usuario || body.admin || 'Sistema', body.chofer, body.fecha, body.unidad || "-", body.evento, body.obsEvento || "", body.estado || "-", body.obsEstado || "", "","","","","","","","" ]); }
+                    if (serviceAccountAuth && ID_SHEET_OBSERVACIONES) {
+                        const appendRange = encodeURIComponent("'Movimientos'!A:P");
+                        await serviceAccountAuth.request({
+                            url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SHEET_OBSERVACIONES}/values/${appendRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+                            method: 'POST',
+                            data: {
+                                values: [[
+                                    body.usuario || body.admin || 'Sistema',
+                                    body.chofer,
+                                    body.fecha,
+                                    body.unidad || "-",
+                                    body.evento,
+                                    body.obsEvento || "",
+                                    body.estado || "-",
+                                    body.obsEstado || "",
+                                    "", "", "", "", "", "", "", ""
+                                ]]
+                            }
+                        });
+                    }
                 } catch(eSheetObs) {
                     console.warn("⚠️ Error en respaldo Sheets para observación:", eSheetObs.message);
                 }
@@ -441,7 +465,7 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
 
                 // 🔄 2. Fallback de respaldo: Escritura directa en Google Sheets si el microservicio está apagado
                 const rowsKM = (await serviceAccountAuth.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SHEET_KILOMETROS}/values/'KM'!A:T` })).data.values || [];
-                let reqs = []; const docKm = new GoogleSpreadsheet(ID_SHEET_KILOMETROS, serviceAccountAuth); let sheetLoaded = false;
+                let reqs = [];
                 let loopDate = new Date(curDate);
                 while (loopDate <= endDate) {
                     let isoStr = loopDate.toISOString().split('T')[0];
@@ -466,9 +490,20 @@ module.exports = function createProxyRouter(cacheDatosGlobales, io) {
 
                     if (filaIndex !== -1) { reqs.push(serviceAccountAuth.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SHEET_KILOMETROS}/values/'KM'!T${filaIndex}?valueInputOption=USER_ENTERED`, method: 'PUT', data: { values: [[finalHojasStr]] } })); } 
                     else {
-                        if (!sheetLoaded) { await docKm.loadInfo(); sheetLoaded = true; }
-                        let sheetTarget = docKm.sheetsByTitle['KM'] || docKm.sheetsByIndex[0];
-                        await sheetTarget.addRow([ body.tractor || "", targetStrSheet, body.nombre, "","","","","","","","","","","","","","","","", finalHojasStr ]);
+                        const appendRange = encodeURIComponent("'KM'!A:T");
+                        await serviceAccountAuth.request({
+                            url: `https://sheets.googleapis.com/v4/spreadsheets/${ID_SHEET_KILOMETROS}/values/${appendRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+                            method: 'POST',
+                            data: {
+                                values: [[
+                                    body.tractor || "",
+                                    targetStrSheet,
+                                    body.nombre,
+                                    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+                                    finalHojasStr
+                                ]]
+                            }
+                        });
                     }
                     loopDate.setDate(loopDate.getDate() + 1);
                 }

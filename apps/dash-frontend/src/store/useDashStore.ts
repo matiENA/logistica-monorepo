@@ -62,7 +62,13 @@ interface DashState {
 const getStoredSession = (): SesionUsuario | null => {
   try {
     const data = localStorage.getItem('dash_user');
-    return data ? JSON.parse(data) : null;
+    if (!data) return null;
+    const parsed = JSON.parse(data) as SesionUsuario;
+    if (!parsed?.token) {
+      localStorage.removeItem('dash_user');
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -225,3 +231,9 @@ export const useDashStore = create<DashState>((set, get) => ({
   overlayServiceAbierto: false,
   setOverlayServiceAbierto: (overlayServiceAbierto) => set({ overlayServiceAbierto })
 }));
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('dash:unauthorized', () => {
+    useDashStore.getState().cerrarSesion();
+  });
+}
