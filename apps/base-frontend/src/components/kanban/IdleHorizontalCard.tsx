@@ -203,7 +203,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       ? 'bg-amber-700'
       : generalStatus.status === 'PREASIGNADO_LIBRE' || generalStatus.status === 'SIN_ASIGNACION'
       ? 'bg-emerald-700'
-      : 'bg-zinc-500';
+      : 'bg-zinc-700';
 
   const statusTextClass =
     generalStatus.status === 'INTERRUMPIDO'
@@ -216,7 +216,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       ? 'text-[#065F46]'
       : generalStatus.status === 'SIN_ASIGNACION'
       ? 'text-emerald-800'
-      : 'text-zinc-600';
+      : 'text-zinc-700';
 
   const renderLocationIcon = (size = 10) => {
     if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
@@ -339,7 +339,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
     const plateLabel = item.tractor_plate || item.semi_plate || item.n_ute || 'Unidad';
     const payloadObj =
-      item.tier === 'SIN_ASIGNACION'
+      item.tier === 'SIN_ASIGNACION' || (item.tier === 'TERMINADO' && !item.proceso_id)
         ? {
             type: 'CARD_CIRCUITO',
             circuitoId: item.circuito_id || item.targetId,

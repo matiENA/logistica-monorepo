@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
@@ -32,35 +32,44 @@ function devEntryRewritePlugin(): Plugin {
   };
 }
 
-const devProxyTarget = process.env.VITE_DEV_PROXY_TARGET || 'http://localhost:3005';
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const port = parseInt(env.VITE_PORT || '5173', 10);
+  const devProxyTarget = env.VITE_DEV_PROXY_TARGET || 'http://localhost:4000';
 
-export default defineConfig({
-  plugins: [react(), devEntryRewritePlugin()],
-  server: {
-    port: 5173,
-    cors: true,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-    },
-    proxy: {
-      '/api': {
-        target: devProxyTarget,
-        changeOrigin: true,
+  return {
+    plugins: [react(), devEntryRewritePlugin()],
+    server: {
+      port,
+      strictPort: true,
+      cors: true,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
       },
-      '/socket.io': {
-        target: devProxyTarget,
-        changeOrigin: true,
-        ws: true,
-      },
-    },
-  },
-  build: {
-    rollupOptions: {
-      input: {
-        taller: path.resolve(__dirname, 'taller.html'),
-        coordinacion: path.resolve(__dirname, 'coordinacion.html'),
-        qr: path.resolve(__dirname, 'qr.html'),
+      proxy: {
+        '/api': {
+          target: devProxyTarget,
+          changeOrigin: true,
+        },
+        '/socket.io': {
+          target: devProxyTarget,
+          changeOrigin: true,
+          ws: true,
+        },
       },
     },
-  },
+    preview: {
+      port,
+      strictPort: true,
+    },
+    build: {
+      rollupOptions: {
+        input: {
+          taller: path.resolve(__dirname, 'taller.html'),
+          coordinacion: path.resolve(__dirname, 'coordinacion.html'),
+          qr: path.resolve(__dirname, 'qr.html'),
+        },
+      },
+    },
+  };
 });

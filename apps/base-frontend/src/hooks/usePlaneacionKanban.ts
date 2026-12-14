@@ -353,9 +353,19 @@ export function usePlaneacionKanban(enabled = true) {
       return false;
     };
 
+    const unfinalizedCircIds = new Set<string>();
+    const unfinalizedAssets = new Set<string>();
+    const holdCircIds = new Set<string>();
+    const holdScopeKeys = new Set<string>();
+    const holdAssets = new Set<string>();
+
     for (const a of activos) {
       if (a.circuito_id) activeCircIds.add(a.circuito_id);
       registerAsset(activeAssets, a);
+      if (!a.salida_at) {
+        if (a.circuito_id) unfinalizedCircIds.add(a.circuito_id);
+        registerAsset(unfinalizedAssets, a);
+      }
       if (a.inicio_at && !a.salida_at) {
         if (a.circuito_id) workingCircIds.add(a.circuito_id);
         registerAsset(workingAssets, a);
@@ -363,9 +373,30 @@ export function usePlaneacionKanban(enabled = true) {
     }
 
     for (const h of holds) {
-      if (h.circuito_id) activeCircIds.add(h.circuito_id);
+      if (h.circuito_id) {
+        activeCircIds.add(h.circuito_id);
+        holdCircIds.add(h.circuito_id);
+        holdScopeKeys.add(`${h.circuito_id}:${h.alcance || 'CONJUNTO'}`);
+      }
       registerAsset(activeAssets, h);
+      registerAsset(holdAssets, h);
     }
+
+    const hasPendingHold = (item: {
+      circuito_id?: string | null;
+      alcance?: string | null;
+      unidad_id?: string | null;
+      tractor_id?: string | null;
+      semi_id?: string | null;
+      tractor_plate?: string | null;
+      semi_plate?: string | null;
+    }) => {
+      if (item.circuito_id && item.alcance) {
+        if (holdScopeKeys.has(`${item.circuito_id}:${item.alcance}`)) return true;
+        if (holdScopeKeys.has(`${item.circuito_id}:CONJUNTO`)) return true;
+      }
+      return matchesSet(holdCircIds, holdAssets, item);
+    };
 
     const representedCircIds = new Set<string>();
     const representedAssets = new Set<string>();
@@ -422,9 +453,15 @@ export function usePlaneacionKanban(enabled = true) {
       });
     }
 
-    // Tier 2: TERMINADO
+    // Tier 2: TERMINADO (solo circuitos sin siguiente asignación pendiente)
     const tierTerminado: IdleDockItem[] = activos
-      .filter((a) => Boolean(a.salida_at))
+      .filter(
+        (a) =>
+          Boolean(a.salida_at) &&
+          !a.pendiente_handoff &&
+          !a.siguiente_destino &&
+          !hasPendingHold(a)
+      )
       .sort((a, b) => {
         const diff = toTimestampMs(b.salida_at) - toTimestampMs(a.salida_at);
         return sortDirection === 'desc' ? diff : -diff;
@@ -591,6 +628,84 @@ export function usePlaneacionKanban(enabled = true) {
         };
       });
 
+    // Red de seguridad: cualquier circuito abierto sin proceso activo ni hold pendiente
+    for (const circ of sortedOpenCircs) {
+      if (matchesSet(representedCircIds, representedAssets, circ)) continue;
+      if (matchesSet(unfinalizedCircIds, unfinalizedAssets, circ)) continue;
+      if (hasPendingHold(circ)) continue;
+
+      representedCircIds.add(circ.circuito_id);
+      registerAsset(representedAssets, circ);
+      const lastNote = circ.notes && circ.notes.length > 0 ? circ.notes[circ.notes.length - 1] : null;
+      const hasPriorLocation = Boolean(circ.ultima_ubicacion_at || circ.ultima_ubicacion_zone);
+
+      if (hasPriorLocation) {
+        tierTerminado.push({
+          key: `idle_circ_fin_${circ.circuito_id}`,
+          tier: 'TERMINADO' as const,
+          targetId: circ.circuito_id,
+          circuito_id: circ.circuito_id,
+          unidad_id: circ.unidad_id,
+          n_ute: circ.n_ute || '',
+          tractor_id: circ.tractor_id,
+          tractor_plate: circ.tractor_plate || '',
+          semi_id: circ.semi_id,
+          semi_plate: circ.semi_plate || '',
+          tractor_n: circ.tractor_n ?? null,
+          semi_n: circ.semi_n ?? null,
+          modalidad_tracking: circ.modalidad_tracking,
+          zone_id: circ.ultima_ubicacion_zone_id ?? null,
+          zone_name: circ.ultima_ubicacion_zone || 'Sin Zona',
+          box_id: null,
+          box_name: circ.ultima_ubicacion_box || '',
+          ubicacion_responsable: circ.ultima_ubicacion_responsable ?? null,
+          ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
+          cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
+          timestamp: circ.ultima_ubicacion_at || circ.ingreso_at,
+          notes: circ.notes || [],
+          notes_count: circ.notes_count ?? circ.notes?.length ?? 0,
+          ultima_tarea: lastNote?.texto || null,
+          ultima_tarea_usuario: lastNote?.usuario || null,
+          ultima_tarea_at: lastNote?.timestamp || null,
+        });
+      } else {
+        tierSinAsignacion.push({
+          key: `idle_circ_${circ.circuito_id}`,
+          tier: 'SIN_ASIGNACION',
+          targetId: circ.circuito_id,
+          circuito_id: circ.circuito_id,
+          unidad_id: circ.unidad_id,
+          n_ute: circ.n_ute || '',
+          tractor_id: circ.tractor_id,
+          tractor_plate: circ.tractor_plate || '',
+          semi_id: circ.semi_id,
+          semi_plate: circ.semi_plate || '',
+          tractor_n: circ.tractor_n ?? null,
+          semi_n: circ.semi_n ?? null,
+          modalidad_tracking: circ.modalidad_tracking,
+          zone_id: circ.ultima_ubicacion_zone_id ?? null,
+          zone_name: circ.ultima_ubicacion_zone || 'Sin asignar',
+          box_id: null,
+          box_name: circ.ultima_ubicacion_box || '',
+          ubicacion_actual_zone: circ.ultima_ubicacion_zone ?? null,
+          ubicacion_actual_box: circ.ultima_ubicacion_box ?? null,
+          ubicacion_actual_at: circ.ultima_ubicacion_at ?? null,
+          ubicacion_actual_estado: null,
+          ubicacion_responsable: circ.ultima_ubicacion_responsable ?? null,
+          ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
+          cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
+          created_at: circ.ingreso_at,
+          timestamp: circ.ingreso_at,
+          notes: circ.notes || [],
+          notes_count: circ.notes_count ?? circ.notes?.length ?? 0,
+          ultima_tarea: lastNote?.texto || null,
+          ultima_tarea_usuario: lastNote?.usuario || null,
+          ultima_tarea_at: lastNote?.timestamp || null,
+          is_temp: circ.circuito_id.startsWith('temp_circ_'),
+        });
+      }
+    }
+
     const combined = [
       ...tierSinAsignacion,
       ...tierTerminado,
@@ -719,6 +834,7 @@ export function usePlaneacionKanban(enabled = true) {
       const newHold: PlaneacionHold = {
         hold_id: `temp_hold_${procesoId}_${targetZoneId}`,
         circuito_id: sourceCard.circuito_id,
+        alcance: sourceCard.alcance,
         unidad_id: sourceCard.unidad_id,
         n_ute: sourceCard.n_ute,
         tractor_id: sourceCard.tractor_id,
@@ -841,6 +957,7 @@ export function usePlaneacionKanban(enabled = true) {
       const newHold: PlaneacionHold = {
         hold_id: `temp_hold_${procesoId}_${targetZoneId}`,
         circuito_id: sourceCard.circuito_id,
+        alcance: sourceCard.alcance,
         unidad_id: sourceCard.unidad_id,
         n_ute: sourceCard.n_ute,
         tractor_id: sourceCard.tractor_id,

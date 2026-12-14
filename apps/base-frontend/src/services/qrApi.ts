@@ -133,6 +133,7 @@ export class QrApiError extends Error {
 }
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
+const SOCKET_BASE = import.meta.env.VITE_SOCKET_URL || API_BASE;
 const REQUEST_TIMEOUT_MS = 50_000; // Poka-Yoke Cold Start (Render)
 
 export function getCachedEncargadoZonaUser(): EncargadoZonaSession | null {
@@ -763,7 +764,7 @@ export async function agregarNotaProcesoQr(
 }
 
 export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () => void {
-  const baseUrl = (API_BASE || window.location.origin).replace(/\/+$/, '');
+  const baseUrl = (SOCKET_BASE || window.location.origin).replace(/\/+$/, '');
   const token = getSavedTallerToken();
   const socket: Socket = io(`${baseUrl}/planeacion`, {
     transports: ['websocket', 'polling'],

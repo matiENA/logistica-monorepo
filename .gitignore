@@ -67,3 +67,45 @@ REGLAS_IMPRESION_BAJA_DIAGRAMA.md
 
 # Actualizador local de Obsidian Vault
 scripts/sync-obsidian-vault.mjs
+
+# Certificados, llaves adicionales y secretos locales
+*.p12
+*.pfx
+*.cer
+*.crt
+*.der
+**/.env.staging
+**/.env.test
+**/.env.secrets*
+**/*firebase*adminsdk*.json
+**/*service*account*.json
+**/.service_account_*.json
+**/gs account/
+**/*secret*.json
+**/*token*.json
+**/*-key.json
+**/google-services.json
+**/keystore.properties
+
+# Templates locales, borradores y plantillas no productivas
+*.template.*
+**/*.template.*
+*.tpl
+**/*.tpl
+*plantilla*
+**/*plantilla*
+
+# Diseño, planificación UX, Figma exports y builds de Storybook (solo desarrollo local)
+docs/planificacion/
+**/figma_exports/
+**/.figma/
+*.fig
+*.sketch
+*.xd
+*.psd
+*.ai
+*.drawio
+*.excalidraw
+storybook-static/
+**/storybook-static/
+apps/eor-frontend/public/01_pantalla_retorno_fechawipe.html

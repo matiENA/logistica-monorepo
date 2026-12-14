@@ -1,7 +1,15 @@
 # ==============================================================
 # 🚀 BLUEPRINT RENDER — MONOREPO LOGÍSTICA
 # Web Service Único: srv-db4302u0tbcc73ctq4ng (diaria-operativas)
-# Static Sites: dash-aa1f y eor
+# Static Sites: dash, eor, coordinacion, taller, ingreso-qr
+#
+# Puertos locales únicos (desarrollo en logistica-monorepo):
+#   - 3000 : apps/dash-frontend
+#   - 3005 : services/master-service/node_backend (DASH + EOR + Sync)
+#   - 4000 : services/master-service/node_backend/planeacion/server.js (Base Local)
+#   - 5173 : apps/base-frontend (Coordinación / Taller / QR -> :4000)
+#   - 5175 : apps/eor-frontend
+#   - 8000 : services/master-service/python_engine
 # ==============================================================
 
 services:
@@ -185,4 +193,6 @@ services:
         destination: /qr.html
     envVars:
       - key: VITE_API_URL
+        value: https://diaria-operativas.onrender.com
+      - key: VITE_SOCKET_URL
         value: https://diaria-operativas.onrender.com

@@ -54,8 +54,8 @@ interface IdleUnitsHorizontalDockProps {
   ) => Promise<void> | void;
 }
 
-const EMPTY_SIN_ASIGNAR_LABEL =
-  'Sin unidades sin asignar · Ingresá patentes desde + Ingresar Unidad';
+const EMPTY_IDLES_LABEL =
+  'Sin unidades sin asignar ni finalizadas sin destino · Ingresá patentes desde + Ingresar Unidad';
 
 export function buildUnitFlightSignature(unit: {
   unidad_id?: string | null;
@@ -115,11 +115,19 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
     const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
 
-    // Solo cards sin preasignados (tier === 'SIN_ASIGNACION')
-    const sinAsignarItems = useMemo(
-      () => items.filter((item) => item.tier === 'SIN_ASIGNACION'),
+    // Cards sin siguiente asignación: SIN_ASIGNACION + TERMINADO sin hold pendiente
+    const dockItems = useMemo(
+      () =>
+        items.filter(
+          (item) => item.tier === 'SIN_ASIGNACION' || item.tier === 'TERMINADO'
+        ),
       [items]
     );
+    const sinAsignarCount = useMemo(
+      () => dockItems.filter((item) => item.tier === 'SIN_ASIGNACION').length,
+      [dockItems]
+    );
+    const finalizoCount = dockItems.length - sinAsignarCount;
 
     useEffect(() => {
       if (!isGlobalCardDragging) {
@@ -209,7 +217,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           const sig = buildUnitFlightSignature(unit);
           let el = cardElsRef.current.get(sig) || null;
           if (!el) {
-            const matchedItem = sinAsignarItems.find((it) => itemMatchesUnit(it, unit));
+            const matchedItem = dockItems.find((it) => itemMatchesUnit(it, unit));
             if (matchedItem) {
               el = cardElsRef.current.get(matchedItem.key) || null;
             }
@@ -225,7 +233,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           };
         },
       }),
-      [sinAsignarItems, scrollContainerRef]
+      [dockItems, scrollContainerRef]
     );
 
     const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
@@ -239,31 +247,31 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
 
     return (
       <section
-        aria-label="Contenedor horizontal de unidades sin asignar"
+        aria-label="Contenedor horizontal de unidades sin siguiente asignación"
         data-dock-state={dockState}
-        data-active-tier="SIN_ASIGNACION"
+        data-active-tier="IDLE"
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
       >
-        {/* Panel de Patentes sin asignar */}
+        {/* Panel de Patentes sin siguiente asignación */}
         <div
           ref={setScrollContainerRef}
-          aria-label="Unidades sin asignar"
+          aria-label="Unidades sin siguiente asignación"
           onWheel={handleWheel}
           className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
           <div
             className={`min-w-full w-max px-3 py-2 flex flex-row gap-2.5 ${
-              sinAsignarItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+              dockItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
             }`}
           >
-            {sinAsignarItems.length === 0 ? (
+            {dockItems.length === 0 ? (
               <div className="flex items-center justify-center text-xs font-mono text-zinc-600 select-none">
-                <span>{EMPTY_SIN_ASIGNAR_LABEL}</span>
+                <span>{EMPTY_IDLES_LABEL}</span>
               </div>
             ) : (
-              sinAsignarItems.map((item) => {
+              dockItems.map((item) => {
                 const isHiddenForFlight = Boolean(flyingUnit && itemMatchesUnit(item, flyingUnit));
                 const isJustLanded =
                   Boolean(justLandedUnitKey) &&
@@ -295,7 +303,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           </div>
         </div>
 
-        {/* Footer del dock: subtítulo Sin asignar */}
+        {/* Footer del dock: indicadores Sin asignar y Finalizó */}
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -304,24 +312,41 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           }}
           className="h-10 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-t border-zinc-400/70 shrink-0 select-none"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-2 h-2 rounded-full shrink-0 bg-emerald-700"
-              aria-hidden="true"
-            />
-            <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
-              Sin asignar
-            </span>
-            <span className="font-numeric text-[11px] font-bold tabular-nums text-emerald-900">
-              ({sinAsignarItems.length})
-            </span>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2 h-2 rounded-full shrink-0 bg-emerald-700"
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
+                Sin asignar
+              </span>
+              <span className="font-numeric text-[11px] font-bold tabular-nums text-emerald-900">
+                ({sinAsignarCount})
+              </span>
+            </div>
+
+            <span className="h-3 w-px bg-zinc-400/70 shrink-0" aria-hidden="true" />
+
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2 h-2 rounded-full shrink-0 bg-zinc-700"
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
+                Finalizó
+              </span>
+              <span className="font-numeric text-[11px] font-bold tabular-nums text-zinc-800">
+                ({finalizoCount})
+              </span>
+            </div>
           </div>
 
           <span
             className="font-numeric tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/80 border border-zinc-400/80 text-zinc-900 shrink-0"
-            title="Total de unidades sin asignar"
+            title="Total de unidades sin siguiente asignación"
           >
-            {sinAsignarItems.length}
+            {dockItems.length}
           </span>
         </div>
       </section>

@@ -65,6 +65,7 @@ function extractApiErrorMessage(errBody: unknown, fallback: string): string {
 }
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
+const SOCKET_BASE = import.meta.env.VITE_SOCKET_URL || API_BASE;
 const REQUEST_TIMEOUT_MS = 50_000; // Poka-Yoke Cold Start (Render)
 
 export {
@@ -968,7 +969,7 @@ export function subscribePlaneacionSocket(
   onUpdate: (event?: PlaneacionBoardUpdateEvent) => void,
   onUnidadSalidaHold?: (event: UnidadSalidaHoldEvent) => void
 ): () => void {
-  const baseUrl = (API_BASE || window.location.origin).replace(/\/+$/, '');
+  const baseUrl = (SOCKET_BASE || window.location.origin).replace(/\/+$/, '');
   const token = isTallerPathname()
     ? getSavedTallerToken() || getSavedCoordinacionToken()
     : getSavedCoordinacionToken() || getSavedTallerToken();

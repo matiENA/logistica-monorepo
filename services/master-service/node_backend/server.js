@@ -3,13 +3,13 @@ if (typeof dns.setDefaultResultOrder === 'function') {
     dns.setDefaultResultOrder('ipv4first');
 }
 const path = require('node:path');
-require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
 const {
-    assertSessionSecretConfigured,
-    extractSessionFromRequest,
-    verifySessionToken
+    assertSessionSecretConfigured
 } = require('./planeacion/services/sessionTokenService');
+const { dominiosPermitidos, checkOrigin, corsConfig } = require('./utils/corsConfig');
+const { attachPlaneacionSocketAuth, mountPlaneacion } = require('./planeacion/mountPlaneacion');
 
 if (process.env.NODE_ENV === 'production') {
     assertSessionSecretConfigured();
@@ -72,68 +72,6 @@ app.use(compression({
 }));
 const server = http.createServer(app);
 
-// ==============================================================
-// 🛡️ CONFIGURACIÓN DE CORS (Allowlist explícita)
-// ==============================================================
-const dominiosPermitidos = Array.from(new Set([
-    'https://diaria-operativas.onrender.com',
-    'https://eor-fiii.onrender.com',
-    'https://eor.onrender.com',
-    'https://coordinacion-06ce.onrender.com',
-    'https://taller-jdzi.onrender.com',
-    'https://dash-aa1f.onrender.com',
-    'https://diagramas-hp1p.onrender.com',
-    'https://diagramasnode.onrender.com',
-    'https://ingreso-qr.onrender.com',
-    'https://coordinacion.onrender.com',
-    'https://taller.onrender.com',
-    'https://dash.onrender.com',
-    ...(process.env.CORS_ALLOWED_ORIGINS || '')
-        .split(',')
-        .map((s) => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean)
-]));
-
-const LOCAL_DEV_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-
-const checkOrigin = function(origin, callback) {
-    if (!origin) return callback(null, true);
-    const cleanOrigin = String(origin).trim().replace(/\/+$/, '');
-    if (dominiosPermitidos.includes(cleanOrigin)) {
-        return callback(null, true);
-    }
-    if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(cleanOrigin)) {
-        return callback(null, true);
-    }
-    return callback(null, false);
-};
-
-const corsConfig = {
-    origin: checkOrigin,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-    allowedHeaders: [
-        'Content-Type',
-        'Authorization',
-        'X-Requested-With',
-        'Accept',
-        'Origin',
-        'Cache-Control',
-        'Last-Event-ID',
-        'x-user-role',
-        'x-user-id',
-        'X-User-Role',
-        'X-User-Id',
-        'x-monitor-token',
-        'x-sync-token',
-        'if-none-match',
-        'If-None-Match',
-        'x-usuario-nombre',
-        'x-origen'
-    ],
-    exposedHeaders: ['ETag'],
-    credentials: true
-};
-
 const io = new Server(server, {
     cors: corsConfig,
     transports: ['polling', 'websocket']
@@ -144,18 +82,7 @@ const ioDash = io.of('/dash');
 reactivityHub.attachSocketIo(io, ioDash);
 
 // Namespace autenticado para Planeación (/coordinacion, /taller, /qr)
-const ioPlaneacion = io.of('/planeacion');
-ioPlaneacion.use((socket, next) => {
-    const authToken = typeof socket.handshake?.auth?.token === 'string' ? socket.handshake.auth.token : '';
-    const session =
-        (authToken ? verifySessionToken(authToken) : null) ||
-        extractSessionFromRequest({ headers: socket.handshake?.headers || {} });
-    if (!session) {
-        return next(new Error('Autenticación requerida para conectar a /planeacion.'));
-    }
-    socket.data.session = session;
-    return next();
-});
+const ioPlaneacion = attachPlaneacionSocketAuth(io);
 
 app.use(cors(corsConfig));
 app.options(/(.*)/, cors(corsConfig));
@@ -333,21 +260,7 @@ app.use('/api/webhook', webhookRouter(cacheDatosGlobales, io, ioDash, cargarNove
 
 // Planeación, Coordinación y Taller (Schema base — Hot RAM C1 + Socket.IO + ETag 304)
 try {
-    const { createPlaneacionRouter } = require('./planeacion/routes/planeacionRoutes');
-    const { hotRamBaseService } = require('./planeacion/services/hotRamBaseService');
-    app.use('/api/planeacion', createPlaneacionRouter(ioPlaneacion));
-    if (require.main === module) {
-        hotRamBaseService
-            .hydrateBoard(true)
-            .then((snap) =>
-                console.log(
-                    `⚡ [Hot RAM Base C1] Hidratado: ${snap.activos.length} ubicaciones activas, ${snap.holds.length} preasignados, ${snap.catalog.zones.length} zonas, ${snap.catalog.boxes.length} boxes`
-                )
-            )
-            .catch((err) =>
-                console.warn('⚠️ [Hot RAM Base C1] Hidratación inicial diferida:', err.message || err)
-            );
-    }
+    mountPlaneacion(app, ioPlaneacion, { hydrate: require.main === module });
 } catch (e) {
     console.error('❌ No se pudo inicializar módulo /api/planeacion:', e.message);
 }
