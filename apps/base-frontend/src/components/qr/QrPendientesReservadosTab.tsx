@@ -17,10 +17,21 @@ function formatHandoverTime(iso: string | null | undefined): string {
   return parts ? parts.hour : '';
 }
 
+function isHoldAssignedToEncargado(hold: PlaneacionHold, currentUserId?: string | null): boolean {
+  if (!currentUserId) return false;
+  if (hold.asignaciones_zona && hold.asignaciones_zona.length > 0) {
+    return hold.asignaciones_zona.some(
+      (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
+    );
+  }
+  return Boolean(hold.encargado_id && hold.encargado_id === currentUserId);
+}
+
 interface QrPendientesReservadosTabProps {
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
   currentUserId?: string | null;
+  focusHoldId?: string | null;
   busyAsignacionProcesoId?: string | null;
   loading: boolean;
   onCompleteAsignacion?: (procesoId: string) => void;
@@ -34,6 +45,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   reservados,
   pendientes,
   currentUserId,
+  focusHoldId = null,
   busyAsignacionProcesoId = null,
   loading,
   onCompleteAsignacion,
@@ -237,206 +249,232 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         </section>
       )}
 
-      {/* Grupo 2: Pendientes (Preasignados por Coordinación) */}
-      {pendientes.length > 0 && (
-        <section aria-label="Unidades pendientes preasignadas" className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-              Pendientes / Preasignados ({pendientes.length})
-            </h2>
-          </div>
+      {/* Grupo 2: Pendientes (Preasignados por Coordinación — Mis asignaciones + Todas) */}
+      {pendientes.length > 0 && (() => {
+        const misAsignaciones = pendientes.filter((h) =>
+          isHoldAssignedToEncargado(h, currentUserId)
+        );
+        const renderHoldCard = (hold: PlaneacionHold, sectionKey: string) => {
+          const hasTractor = Boolean(hold.tractor_plate);
+          const hasSemi = Boolean(hold.semi_plate);
+          const isEnCamino = Boolean(hold.entrega_en_camino);
+          const isFocused = Boolean(focusHoldId && hold.hold_id === focusHoldId);
+          const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
+          const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
+          const isEnOtraZona = Boolean(hold.en_proceso_activo);
+          const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
+          const locMeta = resolveLocationMeta({
+            isHold: true,
+            isFinalizado: false,
+            isReservado: false,
+            isTrabajando: false,
+            enProcesoActivo: isEnOtraZona,
+            originZone,
+            currentZone: hold.zone_name,
+          });
+          const tzMeta = resolveCardTimestampMeta({
+            isHold: true,
+            isReservado: false,
+            isTrabajando: false,
+            isFinalizado: false,
+            isInterrumpido: Boolean(hold.ubicacion_interrumpida),
+            enProcesoActivo: isEnOtraZona,
+            liberadoCircuito: isFreed,
+            salidaPreviaAt: hold.salida_previa_at,
+            ubicacionActualAt: hold.ubicacion_actual_at,
+            ubicacionActualEstado: hold.ubicacion_actual_estado,
+            createdAt: hold.created_at,
+          });
+          const hasPriorOrOtherBoxInfo =
+            isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
+          const interventionAccent = isEnOtraZona
+            ? 'amber'
+            : isEnCamino
+            ? 'sky'
+            : hold.ubicacion_interrumpida
+            ? 'danger'
+            : isFreed
+            ? 'emerald'
+            : 'neutral';
 
-          {pendientes.map((hold) => {
-            const hasTractor = Boolean(hold.tractor_plate);
-            const hasSemi = Boolean(hold.semi_plate);
-            const isEnCamino = Boolean(hold.entrega_en_camino);
-            const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
-            const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
-            const isEnOtraZona = Boolean(hold.en_proceso_activo);
-            const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
-            const locMeta = resolveLocationMeta({
-              isHold: true,
-              isFinalizado: false,
-              isReservado: false,
-              isTrabajando: false,
-              enProcesoActivo: isEnOtraZona,
-              originZone,
-              currentZone: hold.zone_name,
-            });
-            const tzMeta = resolveCardTimestampMeta({
-              isHold: true,
-              isReservado: false,
-              isTrabajando: false,
-              isFinalizado: false,
-              isInterrumpido: Boolean(hold.ubicacion_interrumpida),
-              enProcesoActivo: isEnOtraZona,
-              liberadoCircuito: isFreed,
-              salidaPreviaAt: hold.salida_previa_at,
-              ubicacionActualAt: hold.ubicacion_actual_at,
-              ubicacionActualEstado: hold.ubicacion_actual_estado,
-              createdAt: hold.created_at,
-            });
-            const hasPriorOrOtherBoxInfo =
-              isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
-            const interventionAccent = isEnOtraZona
-              ? 'amber'
-              : isEnCamino
-              ? 'sky'
-              : hold.ubicacion_interrumpida
-              ? 'danger'
-              : isFreed
-              ? 'emerald'
-              : 'neutral';
-
-            return (
-              <article
-                key={hold.hold_id}
-                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
-                  isEnCamino
-                    ? 'border-sky-400 dark:border-sky-600'
-                    : 'border-amber-300/80 dark:border-amber-700/60'
-                }`}
-              >
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-end gap-2">
-                    {hasTractor && (
-                      <UnitLicensePlate
-                        plate={hold.tractor_plate}
-                        label="Tractor"
-                        size="sm"
-                        numberValue={hold.tractor_n}
-                      />
-                    )}
-                    {hasSemi && (
-                      <UnitLicensePlate
-                        plate={hold.semi_plate}
-                        label="Semi"
-                        size="sm"
-                        numberValue={hold.semi_n}
-                      />
-                    )}
-                  </div>
-
-                  {/* Badge con accent color si está en otra zona o conserva última intervención */}
-                  {hasPriorOrOtherBoxInfo ? (
-                    <CardInterventionBadge
-                      theme="auto"
-                      accent={interventionAccent}
-                      density="comfortable"
-                      locationLabel={locMeta.shortLabel}
-                      locationKind={
-                        locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
-                      }
-                      zoneName={originZone || hold.zone_name || 'Sin Zona'}
-                      boxName={originBox}
-                      timestampMeta={tzMeta}
-                      userName={hold.ubicacion_responsable}
-                    />
-                  ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
-                      <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300">
-                        {locMeta.shortLabel}
-                      </span>
-                      <CardTimestamp
-                        iso={tzMeta.iso}
-                        theme="auto"
-                        size="xs"
-                        label={tzMeta.label}
-                        labelTone={tzMeta.tone}
-                        icon={tzMeta.icon}
-                        title={tzMeta.tooltip}
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {isEnCamino ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
-                        <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                        <span>
-                          En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
-                          {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
-                        Preasignado
-                      </span>
-                    )}
-                    {!(hold.asignaciones_zona && hold.asignaciones_zona.length > 0) &&
-                      hold.encargado_nombre && (
-                        <CardEncargadoBadge
-                          name={hold.encargado_nombre}
-                          confirmed={isCardEncargadoConfirmed({
-                            isHold: true,
-                            encargadoConfirmadoAt: hold.encargado_confirmado_at,
-                          })}
-                          theme="auto"
-                          size="sm"
-                        />
-                      )}
-                  </div>
-
-                  {hold.asignaciones_zona && hold.asignaciones_zona.length > 0 && (
-                    <ZoneAsignacionesChecklist
-                      asignaciones={hold.asignaciones_zona}
-                      currentUserId={currentUserId}
-                      interactive={Boolean(onCompleteAsignacion)}
-                      isZoneActive={false}
-                      busyProcesoId={busyAsignacionProcesoId}
-                      theme="auto"
-                      compact
-                      onCompleteOwn={onCompleteAsignacion}
+          return (
+            <article
+              key={`${sectionKey}-${hold.hold_id}`}
+              className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
+                isFocused
+                  ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'
+                  : isEnCamino
+                  ? 'border-sky-400 dark:border-sky-600'
+                  : 'border-amber-300/80 dark:border-amber-700/60'
+              }`}
+            >
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  {hasTractor && (
+                    <UnitLicensePlate
+                      plate={hold.tractor_plate}
+                      label="Tractor"
+                      size="sm"
+                      numberValue={hold.tractor_n}
                     />
                   )}
-
-                  {(() => {
-                    const notePreview =
-                      (hold.notes && hold.notes.length > 0
-                        ? hold.notes[hold.notes.length - 1]?.texto
-                        : null) || hold.nota_planificacion;
-                    if (!notePreview) return null;
-                    return (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                        {notePreview}
-                      </p>
-                    );
-                  })()}
-
-                  {(() => {
-                    const hasMerged = Boolean(hold.asignaciones_zona && hold.asignaciones_zona.length > 1);
-                    const isUserInMerged =
-                      hasMerged &&
-                      Boolean(
-                        currentUserId &&
-                          hold.asignaciones_zona!.some(
-                            (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
-                          )
-                      );
-                    const isOtherEncargado = hasMerged
-                      ? Boolean(currentUserId && !isUserInMerged)
-                      : Boolean(
-                          currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
-                        );
-                    return (
-                      <button
-                        type="button"
-                        disabled={isOtherEncargado}
-                        onClick={() => onOpenPendienteActions(hold)}
-                        className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
-                      >
-                        {isOtherEncargado
-                          ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
-                          : 'Confirmar'}
-                      </button>
-                    );
-                  })()}
+                  {hasSemi && (
+                    <UnitLicensePlate
+                      plate={hold.semi_plate}
+                      label="Semi"
+                      size="sm"
+                      numberValue={hold.semi_n}
+                    />
+                  )}
                 </div>
-              </article>
-            );
-          })}
-        </section>
-      )}
+
+                {/* Badge con accent color si está en otra zona o conserva última intervención */}
+                {hasPriorOrOtherBoxInfo ? (
+                  <CardInterventionBadge
+                    theme="auto"
+                    accent={interventionAccent}
+                    density="comfortable"
+                    locationLabel={locMeta.shortLabel}
+                    locationKind={
+                      locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
+                    }
+                    zoneName={originZone || hold.zone_name || 'Sin Zona'}
+                    boxName={originBox}
+                    timestampMeta={tzMeta}
+                    userName={hold.ubicacion_responsable}
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
+                    <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300">
+                      {locMeta.shortLabel}
+                    </span>
+                    <CardTimestamp
+                      iso={tzMeta.iso}
+                      theme="auto"
+                      size="xs"
+                      label={tzMeta.label}
+                      labelTone={tzMeta.tone}
+                      icon={tzMeta.icon}
+                      title={tzMeta.tooltip}
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {isEnCamino ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
+                      <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                      <span>
+                        En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
+                        {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
+                      Preasignado
+                    </span>
+                  )}
+                  {!(hold.asignaciones_zona && hold.asignaciones_zona.length > 0) &&
+                    hold.encargado_nombre && (
+                      <CardEncargadoBadge
+                        name={hold.encargado_nombre}
+                        confirmed={isCardEncargadoConfirmed({
+                          isHold: true,
+                          encargadoConfirmadoAt: hold.encargado_confirmado_at,
+                        })}
+                        theme="auto"
+                        size="sm"
+                      />
+                    )}
+                </div>
+
+                {hold.asignaciones_zona && hold.asignaciones_zona.length > 0 && (
+                  <ZoneAsignacionesChecklist
+                    asignaciones={hold.asignaciones_zona}
+                    currentUserId={currentUserId}
+                    interactive={Boolean(onCompleteAsignacion)}
+                    isZoneActive={false}
+                    busyProcesoId={busyAsignacionProcesoId}
+                    theme="auto"
+                    compact
+                    onCompleteOwn={onCompleteAsignacion}
+                  />
+                )}
+
+                {(() => {
+                  const notePreview =
+                    (hold.notes && hold.notes.length > 0
+                      ? hold.notes[hold.notes.length - 1]?.texto
+                      : null) || hold.nota_planificacion;
+                  if (!notePreview) return null;
+                  return (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                      {notePreview}
+                    </p>
+                  );
+                })()}
+
+                {(() => {
+                  const hasMerged = Boolean(hold.asignaciones_zona && hold.asignaciones_zona.length > 1);
+                  const isUserInMerged =
+                    hasMerged &&
+                    Boolean(
+                      currentUserId &&
+                        hold.asignaciones_zona!.some(
+                          (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
+                        )
+                    );
+                  const isOtherEncargado = hasMerged
+                    ? Boolean(currentUserId && !isUserInMerged)
+                    : Boolean(
+                        currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
+                      );
+                  return (
+                    <button
+                      type="button"
+                      disabled={isOtherEncargado}
+                      onClick={() => onOpenPendienteActions(hold)}
+                      className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                    >
+                      {isOtherEncargado
+                        ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
+                        : 'Confirmar'}
+                    </button>
+                  );
+                })()}
+              </div>
+            </article>
+          );
+        };
+
+        return (
+          <div className="space-y-4">
+            <section aria-label="Mis asignaciones pendientes" className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Mis asignaciones ({misAsignaciones.length})
+                </h2>
+              </div>
+              {misAsignaciones.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-400">
+                  Sin preasignaciones asignadas a tu usuario.
+                </div>
+              ) : (
+                misAsignaciones.map((hold) => renderHoldCard(hold, 'mine'))
+              )}
+            </section>
+
+            <section aria-label="Todas las unidades pendientes de la zona" className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Todas en la zona ({pendientes.length})
+                </h2>
+              </div>
+              {pendientes.map((hold) => renderHoldCard(hold, 'all'))}
+            </section>
+          </div>
+        );
+      })()}
     </div>
   );
 };

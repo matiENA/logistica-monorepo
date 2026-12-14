@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.zonesRelations = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.zones = exports.baseSchema = void 0;
+exports.pushTokensRelations = exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.zonesRelations = exports.pushTokens = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.zones = exports.baseSchema = void 0;
 const pg_core_1 = require("drizzle-orm/pg-core");
 const drizzle_orm_1 = require("drizzle-orm");
 exports.baseSchema = (0, pg_core_1.pgSchema)('base');
@@ -148,6 +148,18 @@ exports.circuitosIntervenciones = exports.baseSchema.table('circuitos_intervenci
     asignadoAt: (0, pg_core_1.timestamp)('asignado_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+// Registro de tokens FCM por dispositivo para notificaciones push a Jerarquía 2 (encargado_zona)
+// Capa C2 On-Demand (1:N por usuario, fcm_token único por dispositivo)
+exports.pushTokens = exports.baseSchema.table('push_tokens', {
+    id: (0, pg_core_1.uuid)('id').primaryKey().defaultRandom(),
+    usuarioTallerId: (0, pg_core_1.uuid)('usuario_taller_id')
+        .notNull()
+        .references(() => exports.usuariosTaller.id, { onDelete: 'cascade' }),
+    fcmToken: (0, pg_core_1.text)('fcm_token').notNull().unique(),
+    platform: (0, pg_core_1.text)('platform').notNull().default('android'),
+    appVersion: (0, pg_core_1.text)('app_version'),
+    updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 // Relaciones Drizzle
 exports.zonesRelations = (0, drizzle_orm_1.relations)(exports.zones, ({ many }) => ({
     boxes: many(exports.boxes),
@@ -249,6 +261,12 @@ exports.circuitosIntervencionesRelations = (0, drizzle_orm_1.relations)(exports.
     }),
     encargado: one(exports.usuariosTaller, {
         fields: [exports.circuitosIntervenciones.encargadoId],
+        references: [exports.usuariosTaller.id],
+    }),
+}));
+exports.pushTokensRelations = (0, drizzle_orm_1.relations)(exports.pushTokens, ({ one }) => ({
+    usuario: one(exports.usuariosTaller, {
+        fields: [exports.pushTokens.usuarioTallerId],
         references: [exports.usuariosTaller.id],
     }),
 }));

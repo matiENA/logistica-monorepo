@@ -2,11 +2,15 @@ package com.transer.baseqr
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -54,17 +58,28 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
     private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var activeWebView: WebView? = null
+    private var webPageReady: Boolean = false
+    private var pendingNavDetail: Pair<String, String>? = null
 
-    private val cameraPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    private val permissionsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val cameraGranted = results[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
             val request = pendingWebPermissionRequest
             pendingWebPermissionRequest = null
             if (request != null) {
-                if (granted) {
+                if (cameraGranted) {
                     request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
                 } else {
                     request.deny()
@@ -76,11 +91,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
+        BaseQrFirebaseMessagingService.ensureNotificationChannel(this)
+        requestStartupPermissions()
+        initFirebaseTokenSync()
+
+        val initialUrl = buildLaunchUrl(intent)
 
         setContent {
             MaterialTheme {
@@ -89,7 +104,27 @@ class MainActivity : ComponentActivity() {
                     color = Color(0xFFF8FAFC)
                 ) {
                     BaseQrShell(
-                        startUrl = BuildConfig.BASE_QR_URL,
+                        startUrl = initialUrl,
+                        appContext = applicationContext,
+                        onWebViewAttached = { wv ->
+                            activeWebView = wv
+                            webPageReady = false
+                        },
+                        onWebViewDetached = {
+                            activeWebView = null
+                            webPageReady = false
+                        },
+                        onPageReady = {
+                            webPageReady = true
+                            val savedToken = BaseQrFirebaseMessagingService.getSavedFcmToken(this)
+                            if (savedToken.isNotBlank()) {
+                                dispatchFcmTokenToWeb(savedToken)
+                            }
+                            pendingNavDetail?.let { (tab, holdId) ->
+                                pendingNavDetail = null
+                                dispatchNavigationToWeb(tab, holdId)
+                            }
+                        },
                         onRequestCameraPermission = { request ->
                             val originHost = request.origin?.host.orEmpty()
                             val allowedHost = Uri.parse(BuildConfig.BASE_QR_URL).host.orEmpty()
@@ -106,7 +141,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 pendingWebPermissionRequest?.deny()
                                 pendingWebPermissionRequest = request
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                permissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
                             }
                         }
                     )
@@ -115,10 +150,124 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val nav = extractNotificationNav(intent) ?: return
+        if (webPageReady && activeWebView != null) {
+            dispatchNavigationToWeb(nav.first, nav.second)
+        } else {
+            pendingNavDetail = nav
+        }
+    }
+
     override fun onDestroy() {
+        BaseQrFirebaseMessagingService.onTokenRefreshed = null
         pendingWebPermissionRequest?.deny()
         pendingWebPermissionRequest = null
+        activeWebView = null
         super.onDestroy()
+    }
+
+    private fun requestStartupPermissions() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.CAMERA)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            permissionsLauncher.launch(needed.toTypedArray())
+        }
+    }
+
+    private fun initFirebaseTokenSync() {
+        BaseQrFirebaseMessagingService.onTokenRefreshed = { token ->
+            runOnUiThread { dispatchFcmTokenToWeb(token) }
+        }
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) return
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    BaseQrFirebaseMessagingService.saveFcmToken(applicationContext, token)
+                    runOnUiThread { dispatchFcmTokenToWeb(token) }
+                }
+            }
+        } catch (_: Throwable) {
+            // Compilado sin google-services.json coincidente; continúa sin FCM nativo
+        }
+    }
+
+    private fun extractNotificationNav(intent: Intent?): Pair<String, String>? {
+        if (intent == null) return null
+        val tab = intent.getStringExtra(BaseQrFirebaseMessagingService.EXTRA_NAV_TAB)
+            ?: intent.getStringExtra("tab")
+        val holdId = intent.getStringExtra(BaseQrFirebaseMessagingService.EXTRA_FOCUS_HOLD)
+            ?: intent.getStringExtra("holdId")
+            ?: ""
+        if (tab.isNullOrBlank() && holdId.isBlank()) return null
+        return Pair(tab?.takeIf { it.isNotBlank() } ?: "pendientes", holdId)
+    }
+
+    private fun buildLaunchUrl(intent: Intent?): String {
+        val nav = extractNotificationNav(intent) ?: return BuildConfig.BASE_QR_URL
+        val uriBuilder = Uri.parse(BuildConfig.BASE_QR_URL).buildUpon()
+            .appendQueryParameter("tab", nav.first)
+        if (nav.second.isNotBlank()) {
+            uriBuilder.appendQueryParameter("focusHold", nav.second)
+        }
+        return uriBuilder.build().toString()
+    }
+
+    private fun dispatchFcmTokenToWeb(token: String) {
+        val wv = activeWebView ?: return
+        if (!webPageReady || token.isBlank()) return
+        val detail = JSONObject().apply {
+            put("token", token)
+            put("appVersion", BuildConfig.APP_VERSION_LABEL)
+        }.toString()
+        wv.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('android:fcm-token', { detail: $detail }));",
+            null
+        )
+    }
+
+    private fun dispatchNavigationToWeb(tab: String, holdId: String) {
+        val wv = activeWebView ?: return
+        val detail = JSONObject().apply {
+            put("tab", tab)
+            if (holdId.isNotBlank()) put("holdId", holdId)
+        }.toString()
+        wv.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('android:navigate', { detail: $detail }));",
+            null
+        )
+    }
+}
+
+private class AndroidWebBridge(
+    private val appContext: Context,
+    private val getWebView: () -> WebView?
+) {
+    @JavascriptInterface
+    fun getFcmToken(): String = BaseQrFirebaseMessagingService.getSavedFcmToken(appContext)
+
+    @JavascriptInterface
+    fun getAppVersion(): String = BuildConfig.APP_VERSION_LABEL
+
+    @JavascriptInterface
+    fun clearWebCache() {
+        val wv = getWebView() ?: return
+        wv.post {
+            wv.clearCache(true)
+            wv.reload()
+        }
     }
 }
 
@@ -126,6 +275,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BaseQrShell(
     startUrl: String,
+    appContext: Context,
+    onWebViewAttached: (WebView) -> Unit,
+    onWebViewDetached: () -> Unit,
+    onPageReady: () -> Unit,
     onRequestCameraPermission: (PermissionRequest) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -182,6 +335,11 @@ private fun BaseQrShell(
                         setAcceptThirdPartyCookies(this@apply, true)
                     }
 
+                    addJavascriptInterface(
+                        AndroidWebBridge(appContext) { webViewRef },
+                        "AndroidBridge"
+                    )
+
                     webChromeClient = object : WebChromeClient() {
                         override fun onPermissionRequest(request: PermissionRequest) {
                             val wantsVideo = request.resources.contains(
@@ -212,6 +370,7 @@ private fun BaseQrShell(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             isLoading = false
                             canGoBack = view?.canGoBack() == true
+                            onPageReady()
                         }
 
                         override fun doUpdateVisitedHistory(
@@ -236,16 +395,26 @@ private fun BaseQrShell(
                         }
                     }
 
+                    // Purgar caché al arrancar o tras actualizar versión Enterprise
+                    val prefs = ctx.getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
+                    val lastVersion = prefs.getInt("last_version_code", -1)
+                    if (lastVersion != BuildConfig.VERSION_CODE) {
+                        clearHistory()
+                        prefs.edit().putInt("last_version_code", BuildConfig.VERSION_CODE).apply()
+                    }
                     clearCache(true)
                     webViewRef = this
+                    onWebViewAttached(this)
                     loadUrl(startUrl)
                 }
             },
             onRelease = { wv ->
+                wv.removeJavascriptInterface("AndroidBridge")
                 wv.stopLoading()
                 wv.destroy()
                 canGoBack = false
                 webViewRef = null
+                onWebViewDetached()
             }
         )
 
@@ -299,6 +468,7 @@ private fun BaseQrShell(
                         onClick = {
                             loadError = null
                             isLoading = true
+                            webViewRef?.clearCache(true)
                             webViewRef?.loadUrl(startUrl)
                         },
                         colors = ButtonDefaults.buttonColors(

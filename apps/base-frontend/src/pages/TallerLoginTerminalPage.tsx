@@ -45,6 +45,10 @@ import {
   subscribePlaneacionSocket,
   verificarAccesoTaller,
 } from '../services/planeacionApi';
+import {
+  registerAndroidPushTokenIfAvailable,
+  subscribeAndroidFcmTokenEvents,
+} from '../services/androidPushBridge';
 import type {
   BoardResponse,
   EstadoBox,
@@ -86,6 +90,12 @@ interface PendingMoveConfirm {
   targetEncargado: string | null;
   estadoAplicar: string;
   rowEffectNote: string | null;
+  ownOpenTask?: {
+    intervencionId: string;
+    encargadoNombre: string;
+  } | null;
+  completeOwnTaskChecked?: boolean;
+  otherPendingEncargados?: string[];
 }
 
 function formatUnitLabel(item: TallerCardItem): string {
@@ -212,6 +222,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   const skipVerifyOnLogoutRef = useRef(false);
   const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleCompleteAsignacionRef = useRef<(procesoId: string) => Promise<void>>(async () => {});
 
   const isGlobalCardDragging = useIsCardDragging();
   const { setRef: setGridScrollRef } = useDragAutoScroll<HTMLDivElement>({
@@ -464,37 +475,76 @@ export const TallerLoginTerminalPage: React.FC = () => {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Suscripción Socket.IO y carga inicial / por rol-zona (0 polling agresivo)
+  // Suscripción Socket.IO, registro FCM Android (si aplica) y carga inicial por rol-zona
   useEffect(() => {
     if (!user?.id) return;
     const currentUserId = user.id;
     const currentUserRol = user.rol;
+    if (currentUserRol === 'encargado_zona') {
+      void registerAndroidPushTokenIfAvailable(user);
+    }
+    const unsubAndroidToken =
+      currentUserRol === 'encargado_zona'
+        ? subscribeAndroidFcmTokenEvents((token) => {
+            void registerAndroidPushTokenIfAvailable(user, token);
+          })
+        : () => {};
     refreshBoard();
-    const unsub = subscribePlaneacionSocket(
-      (event) => {
-        refreshBoard();
-        if (
-          event?.action === 'OPERARIO_BOX_UPDATED' &&
-          currentUserRol === 'operario' &&
-          event.operarioId === currentUserId
-        ) {
-          verificarAccesoTaller(currentUserId).then((res) => {
-            if (res.authorized && res.user) {
-              setUser(res.user);
-              saveTallerUser(res.user);
-            }
+    const unsub = subscribePlaneacionSocket((event) => {
+      refreshBoard();
+      if (
+        currentUserRol === 'encargado_zona' &&
+        Array.isArray(event?.assignedEncargadoIds) &&
+        event.assignedEncargadoIds.includes(currentUserId)
+      ) {
+        playNotificationTone();
+        toast.info(event.notification?.title || 'Nueva asignación', {
+          description: event.notification?.body || 'Tenés una unidad asignada en Pendiente.',
+          duration: 7000,
+        });
+      }
+      if (
+        currentUserRol === 'encargado_zona' &&
+        event?.action === 'FINALIZAR' &&
+        Array.isArray(event.notifyEncargadoIds) &&
+        event.notifyEncargadoIds.includes(currentUserId)
+      ) {
+        const pendingIvId = event.pendingTasksByEncargado?.[currentUserId];
+        if (pendingIvId) {
+          playNotificationTone();
+          toast.info(event.terminadoNotification?.title || 'Unidad en Terminados', {
+            description:
+              event.terminadoNotification?.body ||
+              'Tenés una tarea pendiente en esta zona. Podés marcarla como hecha.',
+            duration: 12000,
+            action: {
+              label: 'Marcar tarea hecha',
+              onClick: () => {
+                void handleCompleteAsignacionRef.current(pendingIvId);
+              },
+            },
           });
         }
-      },
-      () => {
-        playNotificationTone();
       }
-    );
+      if (
+        event?.action === 'OPERARIO_BOX_UPDATED' &&
+        currentUserRol === 'operario' &&
+        event.operarioId === currentUserId
+      ) {
+        verificarAccesoTaller(currentUserId).then((res) => {
+          if (res.authorized && res.user) {
+            setUser(res.user);
+            saveTallerUser(res.user);
+          }
+        });
+      }
+    });
 
     return () => {
       unsub();
+      unsubAndroidToken();
     };
-  }, [user?.id, user?.rol, refreshBoard]);
+  }, [user, refreshBoard]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -757,12 +807,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
     },
     [user, busyAsignacionProcesoId, refreshBoard]
   );
+  handleCompleteAsignacionRef.current = handleCompleteAsignacion;
 
   // Lógica unificada de transición Drag & Drop (Optimistic UI 0 ms + Atómica)
   const executeTransition = async (
     item: TallerCardItem,
     targetCol: TallerColumnId,
-    targetOptions?: { boxId?: string | null; estado?: EstadoBox }
+    targetOptions?: { boxId?: string | null; estado?: EstadoBox; completarMiTarea?: boolean }
   ) => {
     const sourcePayload: DragPayload = {
       id: item.id,
@@ -1237,8 +1288,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
         return;
       }
 
-      // 5. HOLD / LLEGADA / INICIO -> SALIDA (fin de intervención física en zona; si quedan checkboxes sin tildar agenda 1 PREASIGNADO gris al final)
+      // 5. HOLD / LLEGADA / INICIO -> SALIDA (fin de intervención física en zona; consolida completarMiTarea en 1 sola TX)
       if ((item.col === 'HOLD' || item.col === 'LLEGADA' || item.col === 'INICIO') && targetCol === 'SALIDA') {
+        const completarMiTarea = Boolean(targetOptions?.completarMiTarea);
         setBoard((prev) => {
           if (!prev) return prev;
           const nextStepFromTimeline = item.circuito_id
@@ -1265,6 +1317,15 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     estado_proceso: 'FINALIZADO',
                     siguiente_destino: nextDestino ?? a.siguiente_destino ?? null,
                     pendiente_handoff: Boolean(nextDestino),
+                    ...(completarMiTarea && a.asignaciones_zona
+                      ? {
+                          asignaciones_zona: a.asignaciones_zona.map((iv) =>
+                            iv.encargado_id === user.id
+                              ? { ...iv, estado: 'TERMINADO' as const, termino_at: nowIso }
+                              : iv
+                          ),
+                        }
+                      : {}),
                   }
                 : a
             ),
@@ -1272,7 +1333,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
         });
 
         try {
-          await actualizarProceso(item.id, { action: 'FINALIZAR' });
+          await actualizarProceso(item.id, {
+            action: 'FINALIZAR',
+            ...(completarMiTarea ? { completarMiTarea: true } : {}),
+          });
           await refreshBoard();
         } catch (err) {
           console.error('Error finalizando salida:', err);
@@ -1396,6 +1460,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const sourceEncargado = item.encargado_nombre || null;
 
     if (target.col === 'SALIDA') {
+      const openAsignaciones = (item.asignaciones_zona || []).filter(
+        (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
+      );
+      const ownOpen = isEncargado
+        ? openAsignaciones.find((a) => a.encargado_id === user.id) || null
+        : null;
+      const otherPendingEncargados = openAsignaciones
+        .filter((a) => a.encargado_id !== user.id)
+        .map((a) => a.encargado_nombre?.trim() || 'Encargado');
+
       return {
         item,
         target,
@@ -1413,7 +1487,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
         sourceEncargado,
         targetEncargado: sourceEncargado,
         estadoAplicar: 'TERMINADO',
-        rowEffectNote: 'Registra el cierre (TERMINADO) de la etapa actual.',
+        rowEffectNote: ownOpen
+          ? null
+          : 'Registra el cierre (TERMINADO) de la etapa actual.',
+        ownOpenTask: ownOpen
+          ? {
+              intervencionId: ownOpen.intervencion_id || ownOpen.proceso_id,
+              encargadoNombre: ownOpen.encargado_nombre?.trim() || user.nombre_usuario,
+            }
+          : null,
+        completeOwnTaskChecked: Boolean(ownOpen),
+        otherPendingEncargados,
       };
     }
 
@@ -1603,6 +1687,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
       await executeTransition(pendingMove.item, pendingMove.target.col, {
         boxId: pendingMove.target.boxId,
         estado: pendingMove.target.estado,
+        completarMiTarea: Boolean(pendingMove.ownOpenTask && pendingMove.completeOwnTaskChecked),
       });
     } finally {
       setIsConfirmingMove(false);
@@ -1632,12 +1717,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const item = sourceList.find((x) => x.id === payload.id);
     if (!item) return;
 
-    const requiresConfirm =
-      target.col === 'SALIDA' ||
-      target.col === 'INICIO' ||
-      item.col === 'INICIO' ||
-      (item.col === 'HOLD' && target.col === 'LLEGADA');
-    if (requiresConfirm) {
+    // Drops internos en zona son directos (0 pop-up, Optimistic 0 ms); pop-up reservado exclusivamente para TERMINADO
+    if (target.col === 'SALIDA') {
       const confirmData = buildPendingMoveConfirm(item, target);
       if (confirmData) {
         setPendingMove(confirmData);
@@ -2331,6 +2412,74 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xs">
                     <span>Sin unidades preasignadas</span>
                   </div>
+                ) : isEncargado ? (
+                  (() => {
+                    const myHoldItems = holdItems.filter((item) => {
+                      if (!user?.id) return false;
+                      if (item.asignaciones_zona && item.asignaciones_zona.length > 0) {
+                        return item.asignaciones_zona.some(
+                          (a) => a.encargado_id === user.id && a.estado === 'PENDIENTE'
+                        );
+                      }
+                      return Boolean(item.encargado_id && item.encargado_id === user.id);
+                    });
+                    const renderTallerHoldCard = (item: TallerCardItem, prefix: string) => (
+                      <TallerUnitCard
+                        key={`${prefix}-${item.id}`}
+                        item={item}
+                        timelineSteps={
+                          item.circuito_id
+                            ? board?.circuitos_timelines?.[item.circuito_id]
+                            : undefined
+                        }
+                        layout="horizontal"
+                        isContainerHovered={isHoldExpanded}
+                        isBusy={Boolean(busyIds[item.id])}
+                        currentUserId={user?.id}
+                        busyAsignacionProcesoId={busyAsignacionProcesoId}
+                        onCompleteAsignacion={handleCompleteAsignacion}
+                        onDeployChange={(id, isDeployed) =>
+                          handleCardDeployChange('HOLD', id, isDeployed)
+                        }
+                        onNoteAdded={handleNoteSynced}
+                        onUndoCard={isEncargado ? handleUndoCard : undefined}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                      />
+                    );
+                    return (
+                      <>
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 px-1">
+                            Mis asignaciones ({myHoldItems.length})
+                          </span>
+                          <div className="flex flex-row gap-2.5 items-start">
+                            {myHoldItems.length === 0 ? (
+                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-emerald-500/25 bg-emerald-500/5 flex items-center text-[11px] text-zinc-400 whitespace-nowrap">
+                                Sin asignaciones propias
+                              </div>
+                            ) : (
+                              myHoldItems.map((item) => renderTallerHoldCard(item, 'mine'))
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          className="self-stretch w-px bg-[#1E293B] mx-1 shrink-0"
+                          aria-hidden="true"
+                        />
+
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 px-1">
+                            Todas ({holdItems.length})
+                          </span>
+                          <div className="flex flex-row gap-2.5 items-start">
+                            {holdItems.map((item) => renderTallerHoldCard(item, 'all'))}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()
                 ) : (
                   holdItems.map((item) => (
                     <TallerUnitCard
@@ -2380,6 +2529,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
         targetEncargado={pendingMove?.targetEncargado}
         estadoAplicar={pendingMove?.estadoAplicar ?? ''}
         rowEffectNote={pendingMove?.rowEffectNote}
+        ownOpenTask={pendingMove?.ownOpenTask}
+        completeOwnTaskChecked={pendingMove?.completeOwnTaskChecked}
+        onToggleCompleteOwnTask={(next) =>
+          setPendingMove((prev) => (prev ? { ...prev, completeOwnTaskChecked: next } : prev))
+        }
+        otherPendingEncargados={pendingMove?.otherPendingEncargados}
         isSubmitting={isConfirmingMove}
         onCancel={handleCancelPendingMove}
         onConfirm={handleConfirmPendingMove}

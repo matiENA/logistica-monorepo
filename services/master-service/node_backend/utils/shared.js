@@ -95,9 +95,10 @@ const googleJwtClientCache = new Map();
 function resolveGoogleServiceAccountCredentials(extraPaths = []) {
     let email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
     let key = process.env.GOOGLE_PRIVATE_KEY ? process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n') : '';
+    let projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || '';
 
     const rawJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_CREDENTIALS_JSON;
-    if ((!email || !key) && rawJson && rawJson.trim()) {
+    if ((!email || !key || !projectId) && rawJson && rawJson.trim()) {
         let parsed = null;
         try {
             parsed = JSON.parse(rawJson.trim());
@@ -112,6 +113,7 @@ function resolveGoogleServiceAccountCredentials(extraPaths = []) {
         if (parsed) {
             email = email || parsed.client_email;
             key = key || (parsed.private_key ? parsed.private_key.replace(/\\n/g, '\n') : '');
+            projectId = projectId || parsed.project_id || '';
         }
     }
 
@@ -130,6 +132,7 @@ function resolveGoogleServiceAccountCredentials(extraPaths = []) {
                     if (parsed?.client_email && parsed?.private_key) {
                         email = parsed.client_email;
                         key = parsed.private_key.replace(/\\n/g, '\n');
+                        projectId = projectId || parsed.project_id || '';
                         break;
                     }
                 }
@@ -138,7 +141,7 @@ function resolveGoogleServiceAccountCredentials(extraPaths = []) {
     }
 
     if (!email || !key) return null;
-    return { email, key };
+    return { email, key, projectId: projectId || 'ute-logistica' };
 }
 
 function getGoogleJwtClient(scopes = ['https://www.googleapis.com/auth/spreadsheets'], options = {}) {

@@ -484,8 +484,9 @@ class HotRamBaseService {
                 AND anulado_at IS NULL
             `);
         }
+        const newlyAssignedEncargadoIds = [];
         for (const encargadoId of rawIds) {
-            await tx.execute((0, drizzle_orm_1.sql) `
+            const insRes = await tx.execute((0, drizzle_orm_1.sql) `
               INSERT INTO base.circuitos_intervenciones (
                 circuito_id, alcance, zone_id, encargado_id, orden
               ) VALUES (
@@ -502,7 +503,12 @@ class HotRamBaseService {
                 COALESCE(encargado_id, '00000000-0000-0000-0000-000000000000'::uuid)
               ) WHERE termino_at IS NULL AND anulado_at IS NULL
               DO NOTHING
+              RETURNING encargado_id
             `);
+            const insertedEncargadoId = insRes.rows[0]?.encargado_id;
+            if (insertedEncargadoId) {
+                newlyAssignedEncargadoIds.push(String(insertedEncargadoId));
+            }
         }
         const firstOpenRes = await tx.execute((0, drizzle_orm_1.sql) `
           SELECT id, circuito_id, alcance, zone_id, encargado_id, orden, asignado_at, updated_at
@@ -526,6 +532,7 @@ class HotRamBaseService {
                 orden: r.orden !== null && r.orden !== undefined ? Number(r.orden) : resolvedOrden,
                 asignadoAt: this.toDateOrNull(r.asignado_at) || new Date(),
                 updatedAt: this.toDateOrNull(r.updated_at) || new Date(),
+                newlyAssignedEncargadoIds: Array.from(new Set(newlyAssignedEncargadoIds)),
             }
             : null;
     }
@@ -3337,7 +3344,7 @@ class HotRamBaseService {
      * Salida de Zona (Terminado) vía QR para Encargado de Zona:
      * - Finaliza la ubicación activa (TRABAJANDO o RESERVADO) dentro de la zona del encargado.
      */
-    async finalizarEnZonaPorDominioQr(dominioRaw, actorZoneId, encargadoUserId) {
+    async finalizarEnZonaPorDominioQr(dominioRaw, actorZoneId, encargadoUserId, options = {}) {
         const normalized = normalizeDominioKey(dominioRaw);
         if (!normalized) {
             throw new NotFoundError('Dominio de tractor vacío o inválido.');
@@ -3372,6 +3379,7 @@ class HotRamBaseService {
         }
         const updated = await this.actualizarProceso(activeRows[0].id, {
             action: 'FINALIZAR',
+            completarMiTarea: Boolean(options?.completarMiTarea),
             actorUsuarioId: encargadoUserId,
             origen: 'taller',
         });
@@ -3951,40 +3959,18 @@ class HotRamBaseService {
                         updatedAt: nowTs,
                     })
                         .returning();
-                    // Cerrar intervenciones genéricas sin encargado asignado (0-encargado zones)
-                    await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
-                        SET termino_at = now(), updated_at = now()
-                        WHERE circuito_id = ${iv.circuito_id}::uuid
-                          AND alcance = ${ivAlcance}::text
-                          AND zone_id = ${iv.zone_id}::uuid
-                          AND encargado_id IS NULL
-                          AND termino_at IS NULL
-                          AND anulado_at IS NULL`);
-                    const openAfterFinRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
-                        FROM base.circuitos_intervenciones
-                        WHERE circuito_id = ${iv.circuito_id}::uuid
-                          AND alcance = ${ivAlcance}::text
-                          AND zone_id = ${iv.zone_id}::uuid
-                          AND termino_at IS NULL
-                          AND anulado_at IS NULL`);
-                    if (Number(openAfterFinRes.rows[0]?.cnt || 0) > 0) {
-                        const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
-                            FROM base.circuitos_intervenciones
-                            WHERE circuito_id = ${iv.circuito_id}::uuid
-                              AND termino_at IS NULL
-                              AND anulado_at IS NULL`);
-                        const nextOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
-                        await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
-                            SET orden = ${nextOrden}::smallint, updated_at = now()
-                            WHERE circuito_id = ${iv.circuito_id}::uuid
-                              AND alcance = ${ivAlcance}::text
-                              AND zone_id = ${iv.zone_id}::uuid
-                              AND termino_at IS NULL
-                              AND anulado_at IS NULL`);
-                    }
+                    const finInterv = await this.consolidateFinalizarIntervencionesTx(tx, {
+                        circuitoId: iv.circuito_id,
+                        alcance: ivAlcance,
+                        zoneId: iv.zone_id,
+                        actorMeta,
+                        completarMiTarea: Boolean(patch.completarMiTarea),
+                    });
                     return {
                         ...finRow,
                         proceso_id: finRow.id,
+                        circuito_id: iv.circuito_id,
+                        zone_id: iv.zone_id,
                         box_name: '',
                         estado: null,
                         encargado_id: null,
@@ -3995,6 +3981,11 @@ class HotRamBaseService {
                         salida_at: finRow.salidaAt ? finRow.salidaAt.toISOString() : nowTs.toISOString(),
                         ultima_tarea: null,
                         pending_hold: null,
+                        mi_tarea_completada: Boolean(finInterv.completedOwnIntervencionId),
+                        completedOwnIntervencionId: finInterv.completedOwnIntervencionId,
+                        notifyEncargadoIds: finInterv.notifyEncargadoIds,
+                        pendingTasksByEncargado: finInterv.pendingTasksByEncargado,
+                        _finActorNombre: actorMeta?.nombre_usuario || null,
                     };
                 }
                 throw new NotFoundError('Ubicación no encontrada en base.ubicacion.');
@@ -4627,6 +4618,7 @@ class HotRamBaseService {
             }
             let pendingHold = null;
             let lastNoteText = null;
+            let finIntervSummary = null;
             let skipStandardUpdateRow = null;
             if (patch.action === 'REABRIR') {
                 let targetZoneId = current.zone_id;
@@ -4786,40 +4778,13 @@ class HotRamBaseService {
                     updates.salidaAt = (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`;
                 }
                 updates.vistaPendienteTaller = false;
-                // Cerrar intervenciones genéricas sin encargado asignado (zonas de 0 encargados)
-                await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
-                    SET termino_at = now(), updated_at = now()
-                    WHERE circuito_id = ${current.circuito_id}::uuid
-                      AND alcance = ${currentAlcance}::text
-                      AND zone_id = ${current.zone_id}::uuid
-                      AND encargado_id IS NULL
-                      AND termino_at IS NULL
-                      AND anulado_at IS NULL`);
-                // Si quedan intervenciones pendientes (termino_at IS NULL) en esta zona:
-                // actualizar su orden al final en base.circuitos_intervenciones (0 filas fantasma en base.ubicacion).
-                const openIntervRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
-                FROM base.circuitos_intervenciones
-                WHERE circuito_id = ${current.circuito_id}::uuid
-                  AND alcance = ${currentAlcance}::text
-                  AND zone_id = ${current.zone_id}::uuid
-                  AND termino_at IS NULL
-                  AND anulado_at IS NULL`);
-                if (Number(openIntervRes.rows[0]?.cnt || 0) > 0) {
-                    const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
-                        FROM base.circuitos_intervenciones
-                        WHERE circuito_id = ${current.circuito_id}::uuid
-                          AND termino_at IS NULL
-                          AND anulado_at IS NULL`);
-                    const nextOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
-                    await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
-                        SET orden = ${nextOrden}::smallint,
-                            updated_at = now()
-                        WHERE circuito_id = ${current.circuito_id}::uuid
-                          AND alcance = ${currentAlcance}::text
-                          AND zone_id = ${current.zone_id}::uuid
-                          AND termino_at IS NULL
-                          AND anulado_at IS NULL`);
-                }
+                finIntervSummary = await this.consolidateFinalizarIntervencionesTx(tx, {
+                    circuitoId: current.circuito_id,
+                    alcance: currentAlcance,
+                    zoneId: current.zone_id,
+                    actorMeta: actorMetaForTaller,
+                    completarMiTarea: Boolean(patch.completarMiTarea),
+                });
                 const [holdRows, noteRows] = await Promise.all([
                     tx
                         .select({
@@ -4887,10 +4852,33 @@ class HotRamBaseService {
                 salida_at: row.salidaAt ? row.salidaAt.toISOString() : null,
                 ultima_tarea: lastNoteText,
                 pending_hold: pendingHold,
+                circuito_id: current.circuito_id,
+                zone_id: row.zoneId || current.zone_id,
+                ...(finIntervSummary
+                    ? {
+                        mi_tarea_completada: Boolean(finIntervSummary.completedOwnIntervencionId),
+                        completedOwnIntervencionId: finIntervSummary.completedOwnIntervencionId,
+                        notifyEncargadoIds: finIntervSummary.notifyEncargadoIds,
+                        pendingTasksByEncargado: finIntervSummary.pendingTasksByEncargado,
+                        _finActorNombre: actorMetaForTaller?.nombre_usuario || null,
+                    }
+                    : {}),
             };
         });
         this.invalidate();
-        await this.hydrateBoard();
+        const snap = await this.hydrateBoard();
+        if (patch.action === 'FINALIZAR' && Array.isArray(updated?.notifyEncargadoIds) && updated.notifyEncargadoIds.length > 0) {
+            updated.terminadoNotificationContext = this.buildTerminadoNotificationContext(snap, {
+                procesoId: updated.proceso_id || procesoId,
+                circuitoId: updated.circuito_id || updated.circuitoId || null,
+                zoneId: updated.zone_id || updated.zoneId || null,
+                boxName: updated.box_name || '',
+                actorNombre: updated._finActorNombre || null,
+            });
+        }
+        if (updated && '_finActorNombre' in updated) {
+            delete updated._finActorNombre;
+        }
         return updated;
     }
     /**
@@ -5153,11 +5141,141 @@ class HotRamBaseService {
                 orden: primaryIv.orden,
                 encargadoId: null,
                 asignadoAt: primaryIv.asignadoAt,
+                newlyAssignedEncargadoIds: primaryIv.newlyAssignedEncargadoIds || [],
             };
         });
         this.invalidate();
-        await this.hydrateBoard();
+        const snap = await this.hydrateBoard();
+        if (result.newlyAssignedEncargadoIds.length > 0) {
+            result.notificationContext = this.buildHoldNotificationContext(snap, {
+                holdId: result.hold_id,
+                circuitoId: result.circuitoId,
+                zoneId: result.zoneId,
+                notaPlanificacion: input.notaPlanificacion,
+            });
+        }
         return result;
+    }
+    buildHoldNotificationContext(snapshot, { holdId, circuitoId, zoneId, notaPlanificacion }) {
+        const holds = snapshot?.holds || [];
+        const activos = snapshot?.activos || [];
+        const matchedHold = holds.find((h) => h.hold_id === holdId)
+            || holds.find((h) => h.circuito_id === circuitoId && h.zone_id === zoneId)
+            || null;
+        const fallbackActivo = matchedHold
+            ? null
+            : activos.find((a) => a.circuito_id === circuitoId && a.zone_id === zoneId)
+                || activos.find((a) => a.circuito_id === circuitoId)
+                || null;
+        const src = matchedHold || fallbackActivo || {};
+        return {
+            holdId,
+            circuitoId,
+            zoneId,
+            tractorPlate: src.tractor_plate || null,
+            semiPlate: src.semi_plate || null,
+            nUte: src.n_ute || null,
+            enProcesoActivo: Boolean(matchedHold?.en_proceso_activo),
+            ubicacionActualZone: matchedHold?.ubicacion_actual_zone || null,
+            ubicacionActualBox: matchedHold?.ubicacion_actual_box || null,
+            salidaOrigenZone: src.salida_origen_zone || null,
+            salidaOrigenBox: src.salida_origen_box || null,
+            salidaPreviaAt: src.salida_previa_at || null,
+            salidaOrigenResponsable: matchedHold?.ubicacion_responsable || src.salida_origen_responsable || null,
+            notaPlanificacion: notaPlanificacion ? String(notaPlanificacion).trim() : null,
+        };
+    }
+    async consolidateFinalizarIntervencionesTx(tx, { circuitoId, alcance, zoneId, actorMeta, completarMiTarea }) {
+        let completedOwnIntervencionId = null;
+        if (completarMiTarea && actorMeta?.rol === 'encargado_zona' && actorMeta.id) {
+            const ownRes = await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                SET termino_at = now(), updated_at = now()
+                WHERE circuito_id = ${circuitoId}::uuid
+                  AND alcance = ${alcance}::text
+                  AND zone_id = ${zoneId}::uuid
+                  AND encargado_id = ${actorMeta.id}::uuid
+                  AND termino_at IS NULL
+                  AND anulado_at IS NULL
+                RETURNING id`);
+            if (ownRes.rows.length > 0 && ownRes.rows[0]?.id) {
+                completedOwnIntervencionId = String(ownRes.rows[0].id);
+            }
+        }
+        // Cerrar intervenciones genéricas sin encargado asignado (zonas de 0 encargados)
+        await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+            SET termino_at = now(), updated_at = now()
+            WHERE circuito_id = ${circuitoId}::uuid
+              AND alcance = ${alcance}::text
+              AND zone_id = ${zoneId}::uuid
+              AND encargado_id IS NULL
+              AND termino_at IS NULL
+              AND anulado_at IS NULL`);
+        // Evaluar intervenciones aún abiertas (termino_at IS NULL) en esta zona tras aplicar completarMiTarea
+        const openIntervRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT id, encargado_id
+            FROM base.circuitos_intervenciones
+            WHERE circuito_id = ${circuitoId}::uuid
+              AND alcance = ${alcance}::text
+              AND zone_id = ${zoneId}::uuid
+              AND termino_at IS NULL
+              AND anulado_at IS NULL
+            ORDER BY asignado_at ASC, id ASC`);
+        const openRows = openIntervRes.rows || [];
+        if (openRows.length > 0) {
+            const maxOrdRes = await tx.execute((0, drizzle_orm_1.sql) `SELECT COALESCE(MAX(COALESCE(orden, 0)), 0)::int AS max_ord
+                FROM base.circuitos_intervenciones
+                WHERE circuito_id = ${circuitoId}::uuid
+                  AND termino_at IS NULL
+                  AND anulado_at IS NULL`);
+            const nextOrden = Math.max(1, Number(maxOrdRes.rows[0]?.max_ord || 0) + 1);
+            await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
+                SET orden = ${nextOrden}::smallint,
+                    updated_at = now()
+                WHERE circuito_id = ${circuitoId}::uuid
+                  AND alcance = ${alcance}::text
+                  AND zone_id = ${zoneId}::uuid
+                  AND termino_at IS NULL
+                  AND anulado_at IS NULL`);
+        }
+        const pendingTasksByEncargado = {};
+        const actorId = actorMeta?.id ? String(actorMeta.id) : null;
+        for (const r of openRows) {
+            const encId = r.encargado_id ? String(r.encargado_id) : null;
+            if (!encId || encId === actorId)
+                continue;
+            if (!pendingTasksByEncargado[encId]) {
+                pendingTasksByEncargado[encId] = String(r.id);
+            }
+        }
+        return {
+            completedOwnIntervencionId,
+            pendingTasksByEncargado,
+            notifyEncargadoIds: Object.keys(pendingTasksByEncargado),
+        };
+    }
+    buildTerminadoNotificationContext(snapshot, { procesoId, circuitoId, zoneId, boxName, actorNombre }) {
+        const activos = snapshot?.activos || [];
+        const matchedActivo = activos.find((a) => a.proceso_id === procesoId)
+            || activos.find((a) => a.circuito_id === circuitoId && a.zone_id === zoneId)
+            || activos.find((a) => a.circuito_id === circuitoId)
+            || null;
+        const fallbackCirc = matchedActivo
+            ? null
+            : (snapshot?.circuitos_abiertos || []).find((c) => c.circuito_id === circuitoId) || null;
+        const src = matchedActivo || fallbackCirc || {};
+        const zoneName = matchedActivo?.zone_name
+            || (zoneId && this.runtimeIndex?.zonesMap?.get(zoneId))
+            || '';
+        return {
+            procesoId,
+            circuitoId,
+            zoneId,
+            zoneName,
+            boxName: boxName || matchedActivo?.box_name || '',
+            actorNombre: actorNombre || null,
+            tractorPlate: src.tractor_plate || null,
+            semiPlate: src.semi_plate || null,
+            nUte: src.n_ute || null,
+        };
     }
     async actualizarHold(holdId, patch) {
         const { index } = await this.ensureRuntimeIndex();
@@ -5277,10 +5395,21 @@ class HotRamBaseService {
                 ...resultIv,
                 hold_id: resultIv.id,
                 previousZoneId: String(current.zone_id),
+                newlyAssignedEncargadoIds: Array.isArray(resultIv.newlyAssignedEncargadoIds)
+                    ? resultIv.newlyAssignedEncargadoIds
+                    : [],
             };
         });
         this.invalidate();
-        await this.hydrateBoard();
+        const snap = await this.hydrateBoard();
+        if (updated.newlyAssignedEncargadoIds.length > 0) {
+            updated.notificationContext = this.buildHoldNotificationContext(snap, {
+                holdId: updated.hold_id,
+                circuitoId: updated.circuitoId,
+                zoneId: updated.zoneId,
+                notaPlanificacion: patch.notaPlanificacion,
+            });
+        }
         return updated;
     }
     async eliminarHold(holdId) {

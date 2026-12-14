@@ -16,6 +16,10 @@ import {
   saveTallerToken,
   saveTallerUser,
 } from './sessionStorage';
+import {
+  getAndroidFcmToken,
+  resetRegisteredPushTokenCache,
+} from './androidPushBridge';
 import type {
   BoardResponse,
   CircuitoAbierto,
@@ -262,6 +266,7 @@ export async function actualizarProceso(
     targetEstado?: 'LLEGADA' | 'INICIO' | 'PENDIENTE';
     encargadoId?: string | null;
     encargadosIds?: string[];
+    completarMiTarea?: boolean;
     action?:
       | 'INICIAR'
       | 'FINALIZAR'
@@ -696,11 +701,19 @@ export async function loginUsuarioTaller(payload: {
 }
 
 export async function logoutUsuarioTaller(): Promise<void> {
+  const fcmToken = getAndroidFcmToken();
+  const headers = buildSessionAuthHeaders('taller');
+  if (fcmToken) {
+    headers['Content-Type'] = 'application/json';
+  }
+  resetRegisteredPushTokenCache();
   clearTallerUser();
   clearBoardCache();
   try {
     await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/logout`, {
       method: 'POST',
+      headers,
+      ...(fcmToken ? { body: JSON.stringify({ fcmToken }) } : {}),
     });
   } catch {
     // Best-effort: el estado local ya se limpió
@@ -917,6 +930,23 @@ export interface PlaneacionBoardUpdateEvent {
   operarioId?: string;
   boxId?: string | null;
   zoneId?: string | null;
+  zoneIds?: string[];
+  assignedEncargadoIds?: string[];
+  notification?: {
+    title: string;
+    body: string;
+    holdId?: string;
+    circuitoId?: string;
+  };
+  notifyEncargadoIds?: string[];
+  pendingTasksByEncargado?: Record<string, string>;
+  terminadoNotification?: {
+    title: string;
+    body: string;
+    procesoId?: string;
+    circuitoId?: string;
+    zoneName?: string;
+  };
   updatedAt?: number;
 }
 

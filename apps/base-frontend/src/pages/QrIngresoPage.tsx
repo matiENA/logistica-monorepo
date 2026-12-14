@@ -18,6 +18,11 @@ import {
   type QrResolveTractorResult,
 } from '../services/qrApi';
 import { extractDominioTractorFromQr } from '../services/qrDecoder';
+import {
+  playAssignmentNotificationTone,
+  registerAndroidPushTokenIfAvailable,
+  subscribeAndroidFcmTokenEvents,
+} from '../services/androidPushBridge';
 import { useQrTheme } from '../hooks/useQrTheme';
 import { useQrZoneBoard } from '../hooks/useQrZoneBoard';
 import { QrMobileShell, type FieldTab } from '../components/qr/QrMobileShell';
@@ -64,8 +69,23 @@ export const QrIngresoPage: React.FC = () => {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Navegación de 3 tabs (inicia directo en Escáner QR)
-  const [activeTab, setActiveTab] = useState<FieldTab>('scanner');
+  // Navegación de 4 tabs (soporta ?tab=pendientes desde deep-link de notificación)
+  const [activeTab, setActiveTab] = useState<FieldTab>(() => {
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'pendientes' || t === 'boxes' || t === 'terminados' || t === 'scanner') {
+        return t;
+      }
+    }
+    return 'scanner';
+  });
+  const [focusHoldId, setFocusHoldId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const h = new URLSearchParams(window.location.search).get('focusHold');
+      return h && h.trim() ? h.trim() : null;
+    }
+    return null;
+  });
 
   // Estado del Tab Escáner QR
   const [scanPhase, setScanPhase] = useState<ScanPhase>('scan');
@@ -80,6 +100,7 @@ export const QrIngresoPage: React.FC = () => {
   const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
 
   const handledQueryRawRef = useRef(false);
+  const handleCompleteAsignacionRef = useRef<(procesoId: string) => Promise<void>>(async () => {});
 
   const handleUnauthorized = useCallback((message: string) => {
     setSessionUser(null);
@@ -88,6 +109,42 @@ export const QrIngresoPage: React.FC = () => {
     setScanPhase('scan');
     setSheet(null);
   }, []);
+
+  const handleAssignedNotification = useCallback(
+    (notif: { title: string; body: string; holdId?: string }) => {
+      playAssignmentNotificationTone();
+      toast.info(notif.title, {
+        description: notif.body,
+        duration: 7000,
+        action: {
+          label: 'Ver',
+          onClick: () => {
+            setFocusHoldId(notif.holdId || null);
+            setActiveTab('pendientes');
+          },
+        },
+      });
+    },
+    []
+  );
+
+  const handleTerminadoPendingTask = useCallback(
+    (notif: { title: string; body: string; procesoId?: string; intervencionId: string }) => {
+      playAssignmentNotificationTone();
+      toast.info(notif.title, {
+        description: notif.body,
+        duration: 12000,
+        action: {
+          label: 'Marcar tarea hecha',
+          onClick: () => {
+            if (notif.procesoId) setFocusHoldId(notif.procesoId);
+            void handleCompleteAsignacionRef.current(notif.intervencionId);
+          },
+        },
+      });
+    },
+    []
+  );
 
   const {
     boxes,
@@ -101,7 +158,12 @@ export const QrIngresoPage: React.FC = () => {
     loading: boardLoading,
     error: boardError,
     refresh: refreshBoard,
-  } = useQrZoneBoard(sessionUser, handleUnauthorized);
+  } = useQrZoneBoard(
+    sessionUser,
+    handleUnauthorized,
+    handleAssignedNotification,
+    handleTerminadoPendingTask
+  );
 
   // 1. Verificación inicial de sesión persistente (30 días)
   useEffect(() => {
@@ -179,11 +241,39 @@ export const QrIngresoPage: React.FC = () => {
     [handleUnauthorized]
   );
 
-  // 3. Soporte opcional ?raw=... en query string
+  // 3. Soporte opcional ?raw=..., ?tab=..., y eventos nativos Android (FCM + deep-link onNewIntent)
+  useEffect(() => {
+    if (!sessionUser) return;
+    void registerAndroidPushTokenIfAvailable(sessionUser);
+    const unsubToken = subscribeAndroidFcmTokenEvents((token) => {
+      void registerAndroidPushTokenIfAvailable(sessionUser, token);
+    });
+    const onAndroidNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string; holdId?: string }>).detail;
+      const t = detail?.tab;
+      if (t === 'pendientes' || t === 'boxes' || t === 'terminados' || t === 'scanner') {
+        setActiveTab(t);
+      } else {
+        setActiveTab('pendientes');
+      }
+      if (detail?.holdId) {
+        setFocusHoldId(detail.holdId);
+      }
+      void refreshBoard(true);
+    };
+    window.addEventListener('android:navigate', onAndroidNavigate);
+    return () => {
+      unsubToken();
+      window.removeEventListener('android:navigate', onAndroidNavigate);
+    };
+  }, [sessionUser, refreshBoard]);
+
   useEffect(() => {
     if (!sessionUser || handledQueryRawRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const rawParam = params.get('raw');
+    const tabParam = params.get('tab');
+    const focusParam = params.get('focusHold');
     if (rawParam && rawParam.trim()) {
       handledQueryRawRef.current = true;
       window.history.replaceState(null, '', window.location.pathname);
@@ -194,6 +284,22 @@ export const QrIngresoPage: React.FC = () => {
         setActiveTab('scanner');
         setScanError('QR inválido: no contiene un dominioTractor válido.');
       }
+      return;
+    }
+    if (tabParam || focusParam) {
+      handledQueryRawRef.current = true;
+      if (
+        tabParam === 'pendientes' ||
+        tabParam === 'boxes' ||
+        tabParam === 'terminados' ||
+        tabParam === 'scanner'
+      ) {
+        setActiveTab(tabParam);
+      }
+      if (focusParam && focusParam.trim()) {
+        setFocusHoldId(focusParam.trim());
+      }
+      window.history.replaceState(null, '', window.location.pathname);
     }
   }, [sessionUser, lookupDominio]);
 
@@ -217,6 +323,7 @@ export const QrIngresoPage: React.FC = () => {
     },
     [busyAsignacionProcesoId, refreshBoard]
   );
+  handleCompleteAsignacionRef.current = handleCompleteAsignacion;
 
   // Handlers de Login / Logout
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -335,17 +442,19 @@ export const QrIngresoPage: React.FC = () => {
     }
   };
 
-  const handleConfirmSalida = async () => {
+  const handleConfirmSalida = async (options?: { completarMiTarea?: boolean }) => {
     if (!resolved || !resolved.found) return;
     const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
 
     setConfirmError(null);
     setSubmitting(true);
     try {
-      const res = await confirmarSalidaZonaQr(dominioToSubmit);
+      const res = await confirmarSalidaZonaQr(dominioToSubmit, options);
       await refreshBoard(true);
       setDoneFeedback({
-        title: 'Salida de Zona registrada',
+        title: res.mi_tarea_completada
+          ? 'Salida y tarea registradas'
+          : 'Salida de Zona registrada',
         subtitle: `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
@@ -353,7 +462,11 @@ export const QrIngresoPage: React.FC = () => {
         semiN: resolved.semi_n,
         nextTabHint: 'terminados',
       });
-      toast.success(`Salida registrada: ${dominioToSubmit}`);
+      toast.success(
+        res.mi_tarea_completada
+          ? `Salida y tarea completadas: ${dominioToSubmit}`
+          : `Salida registrada: ${dominioToSubmit}`
+      );
     } catch (err) {
       if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
         handleUnauthorized(err.message);
@@ -574,6 +687,7 @@ export const QrIngresoPage: React.FC = () => {
             <QrPostScanView
               resolved={resolved}
               zoneLabel={zoneLabel}
+              currentUserId={sessionUser.id}
               submitting={submitting}
               confirmError={confirmError}
               doneFeedback={doneFeedback}
@@ -609,6 +723,7 @@ export const QrIngresoPage: React.FC = () => {
               reservados={reservados}
               pendientes={pendientes}
               currentUserId={sessionUser.id}
+              focusHoldId={focusHoldId}
               busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
               onCompleteAsignacion={handleCompleteAsignacion}
@@ -698,7 +813,12 @@ export const QrIngresoPage: React.FC = () => {
           ) : (
             <QrTerminadosTab
               terminados={terminados}
+              currentUserId={sessionUser.id}
+              currentZoneId={sessionUser.zone_id}
+              focusProcesoId={focusHoldId}
+              busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
+              onCompleteAsignacion={handleCompleteAsignacion}
               onSelectTerminado={(card) => setSheet({ kind: 'unit_terminado', card })}
             />
           )}

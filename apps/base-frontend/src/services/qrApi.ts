@@ -6,6 +6,10 @@ import {
   getSavedTallerUser,
   saveTallerUser,
 } from './sessionStorage';
+import {
+  getAndroidFcmToken,
+  resetRegisteredPushTokenCache,
+} from './androidPushBridge';
 import type {
   EstadoBox,
   PlaneacionCard,
@@ -121,6 +125,7 @@ export interface QrSalidaZonaResult {
   zone_id: string;
   zone_name: string;
   salida_at: string;
+  mi_tarea_completada?: boolean;
 }
 
 export class QrApiError extends Error {
@@ -258,10 +263,13 @@ export async function loginEncargadoZona(
 }
 
 export async function logoutEncargadoZona(): Promise<void> {
+  const fcmToken = getAndroidFcmToken();
+  resetRegisteredPushTokenCache();
   try {
     await fetchWithTimeout(`${API_BASE}/api/planeacion/auth/logout`, {
       method: 'POST',
-      headers: buildAuthHeaders(),
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(fcmToken ? { fcmToken } : {}),
     });
   } catch {
     // ignore
@@ -346,6 +354,11 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
                 orden: typeof rawSiguiente.orden === 'number' ? rawSiguiente.orden : null,
               }
             : null,
+          hold_pendiente_id:
+            typeof rawZone.hold_pendiente_id === 'string' ? rawZone.hold_pendiente_id : null,
+          asignaciones_zona: Array.isArray(rawZone.asignaciones_zona)
+            ? (rawZone.asignaciones_zona as import('../types/planeacion').ZoneAsignacionItem[])
+            : [],
         }
       : null,
     entrega_entrante: rawEntregaEntrante
@@ -460,12 +473,19 @@ export async function confirmarLlegadaZonaQr(
 }
 
 export async function confirmarSalidaZonaQr(
-  dominioTractor: string
+  dominioTractor: string,
+  options?: { completarMiTarea?: boolean }
 ): Promise<QrSalidaZonaResult> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/qr/salida`, {
     method: 'POST',
     headers: buildAuthHeaders(),
-    body: JSON.stringify({ dominioTractor, tipo: 'zona' }),
+    body: JSON.stringify({
+      dominioTractor,
+      tipo: 'zona',
+      ...(options?.completarMiTarea !== undefined
+        ? { completarMiTarea: options.completarMiTarea }
+        : {}),
+    }),
   });
   const body = await parseJsonSafe(res);
 
@@ -484,6 +504,7 @@ export async function confirmarSalidaZonaQr(
     zone_id: String(body.zone_id || ''),
     zone_name: String(body.zone_name || ''),
     salida_at: typeof body.salida_at === 'string' ? body.salida_at : new Date().toISOString(),
+    mi_tarea_completada: Boolean(body.mi_tarea_completada),
   };
 }
 
@@ -649,6 +670,7 @@ export async function actualizarProcesoQr(
     usuariosIds?: string[];
     action?: 'INICIAR' | 'FINALIZAR' | 'VOLVER_A_RESERVADO' | 'MOVER_A_PENDIENTE_TALLER' | 'REABRIR';
     targetEstado?: 'LLEGADA' | 'INICIO' | 'PENDIENTE';
+    completarMiTarea?: boolean;
   }
 ): Promise<void> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/procesos/${procesoId}`, {
@@ -763,7 +785,37 @@ export async function agregarNotaProcesoQr(
   return Array.isArray(result?.notes) ? result.notes : [];
 }
 
-export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () => void {
+export interface QrZoneSocketPayload {
+  action?: string;
+  procesoId?: string;
+  holdId?: string;
+  circuitoId?: string;
+  zoneId?: string | null;
+  destinoZoneId?: string | null;
+  zoneIds?: string[];
+  assignedEncargadoIds?: string[];
+  notification?: {
+    title: string;
+    body: string;
+    holdId?: string;
+    circuitoId?: string;
+  };
+  notifyEncargadoIds?: string[];
+  pendingTasksByEncargado?: Record<string, string>;
+  terminadoNotification?: {
+    title: string;
+    body: string;
+    procesoId?: string;
+    circuitoId?: string;
+    zoneName?: string;
+  };
+  updatedAt?: number;
+}
+
+export function subscribeQrZoneSocket(
+  zoneId: string,
+  onUpdate: (payload?: QrZoneSocketPayload) => void
+): () => void {
   const baseUrl = (SOCKET_BASE || window.location.origin).replace(/\/+$/, '');
   const token = getSavedTallerToken();
   const socket: Socket = io(`${baseUrl}/planeacion`, {
@@ -771,11 +823,7 @@ export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () 
     withCredentials: true,
     auth: token ? { token } : undefined,
   });
-  const handleUpdate = (payload?: {
-    zoneId?: string | null;
-    destinoZoneId?: string | null;
-    zoneIds?: string[];
-  }) => {
+  const handleUpdate = (payload?: QrZoneSocketPayload) => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       return;
     }
@@ -789,7 +837,7 @@ export function subscribeQrZoneSocket(zoneId: string, onUpdate: () => void): () 
         return;
       }
     }
-    onUpdate();
+    onUpdate(payload);
   };
   socket.on('planeacion_board_updated', handleUpdate);
   return () => {

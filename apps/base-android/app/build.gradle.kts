@@ -6,18 +6,35 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val targetApplicationId = "com.transer.baseqr"
+val resolvedVersionCode = (
+    System.getenv("BASE_QR_VERSION_CODE")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (project.findProperty("BASE_QR_VERSION_CODE") as String?)?.trim()
+        ?: "2"
+).toInt()
+val resolvedVersionName = (
+    System.getenv("BASE_QR_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (project.findProperty("BASE_QR_VERSION_NAME") as String?)?.trim()
+        ?: "1.1.0"
+)
+
 android {
-    namespace = "com.transer.baseqr"
+    namespace = targetApplicationId
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.transer.baseqr"
+        applicationId = targetApplicationId
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         buildConfigField("String", "BASE_QR_URL", "\"https://ingreso-qr.onrender.com/\"")
+        buildConfigField(
+            "String",
+            "APP_VERSION_LABEL",
+            "\"$resolvedVersionName ($resolvedVersionCode)\""
+        )
     }
 
     signingConfigs {
@@ -80,4 +97,25 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging-ktx")
+}
+
+val googleServicesFile = file("google-services.json")
+if (googleServicesFile.exists()) {
+    val rawGs = googleServicesFile.readText()
+    if (rawGs.contains("\"$targetApplicationId\"")) {
+        apply(plugin = "com.google.gms.google-services")
+    } else {
+        logger.warn(
+            "⚠️ [BaseQR] google-services.json existe pero no contiene package_name '$targetApplicationId'. " +
+                "Registrá '$targetApplicationId' en Firebase (ute-logistica) y reemplazá app/google-services.json para habilitar FCM nativo."
+        )
+    }
+} else {
+    logger.warn(
+        "⚠️ [BaseQR] No se encontró apps/base-android/app/google-services.json; " +
+            "se compila sin el plugin com.google.gms.google-services (FCM deshabilitado hasta cargarlo)."
+    )
 }

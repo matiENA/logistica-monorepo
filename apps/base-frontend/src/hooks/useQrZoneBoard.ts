@@ -6,6 +6,7 @@ import {
   subscribeQrZoneSocket,
   type EncargadoZonaSession,
   type QrZoneBoardData,
+  type QrZoneSocketPayload,
 } from '../services/qrApi';
 import type {
   PlaneacionCard,
@@ -36,7 +37,14 @@ export function formatBoxShortCode(boxName: string): string {
 
 export function useQrZoneBoard(
   user: EncargadoZonaSession | null,
-  onUnauthorized?: (message: string) => void
+  onUnauthorized?: (message: string) => void,
+  onAssignedNotification?: (notif: { title: string; body: string; holdId?: string }) => void,
+  onTerminadoPendingTask?: (notif: {
+    title: string;
+    body: string;
+    procesoId?: string;
+    intervencionId: string;
+  }) => void
 ) {
   const [board, setBoard] = useState<QrZoneBoardData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,10 +52,15 @@ export function useQrZoneBoard(
 
   const onUnauthorizedRef = useRef(onUnauthorized);
   onUnauthorizedRef.current = onUnauthorized;
+  const onAssignedNotificationRef = useRef(onAssignedNotification);
+  onAssignedNotificationRef.current = onAssignedNotification;
+  const onTerminadoPendingTaskRef = useRef(onTerminadoPendingTask);
+  onTerminadoPendingTaskRef.current = onTerminadoPendingTask;
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasBoardRef = useRef(false);
 
   const zoneId = user?.zone_id || null;
+  const userId = user?.id || null;
 
   const refresh = useCallback(
     async (forceInvalidate = false) => {
@@ -93,7 +106,36 @@ export function useQrZoneBoard(
     setLoading(true);
     void refreshRef.current(false);
 
-    const scheduleSync = () => {
+    const scheduleSync = (payload?: QrZoneSocketPayload) => {
+      if (
+        userId &&
+        Array.isArray(payload?.assignedEncargadoIds) &&
+        payload.assignedEncargadoIds.includes(userId)
+      ) {
+        onAssignedNotificationRef.current?.({
+          title: payload.notification?.title || 'Nueva asignación',
+          body: payload.notification?.body || 'Tenés una unidad asignada en Pendientes.',
+          holdId: payload.notification?.holdId || payload.holdId,
+        });
+      }
+      if (
+        userId &&
+        payload?.action === 'FINALIZAR' &&
+        Array.isArray(payload.notifyEncargadoIds) &&
+        payload.notifyEncargadoIds.includes(userId)
+      ) {
+        const pendingIvId = payload.pendingTasksByEncargado?.[userId];
+        if (pendingIvId) {
+          onTerminadoPendingTaskRef.current?.({
+            title: payload.terminadoNotification?.title || 'Unidad en Terminados',
+            body:
+              payload.terminadoNotification?.body ||
+              'Tenés una tarea pendiente en esta zona. Tocá para marcarla hecha.',
+            procesoId: payload.terminadoNotification?.procesoId || payload.procesoId,
+            intervencionId: pendingIvId,
+          });
+        }
+      }
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(() => {
         void refreshRef.current(false);
@@ -114,7 +156,7 @@ export function useQrZoneBoard(
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [zoneId]);
+  }, [zoneId, userId]);
 
   const boxes = useMemo<TallerBoxSlot[]>(() => {
     const rawBoxes = board?.taller_zone_map?.boxes || [];
