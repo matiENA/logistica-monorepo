@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import {
   ArrowRight,
   ArrowRightLeft,
+  Bell,
+  Check,
   CheckCircle2,
   Loader2,
   LogIn,
@@ -36,6 +38,13 @@ export interface TallerConfirmMoveModalProps {
   targetEncargado?: string | null;
   estadoAplicar: string;
   rowEffectNote?: string | null;
+  ownOpenTask?: {
+    intervencionId: string;
+    encargadoNombre: string;
+  } | null;
+  completeOwnTaskChecked?: boolean;
+  onToggleCompleteOwnTask?: (next: boolean) => void;
+  otherPendingEncargados?: string[];
   isSubmitting?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -83,6 +92,10 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
   targetEncargado = null,
   estadoAplicar,
   rowEffectNote,
+  ownOpenTask = null,
+  completeOwnTaskChecked = true,
+  onToggleCompleteOwnTask,
+  otherPendingEncargados = [],
   isSubmitting = false,
   onCancel,
   onConfirm,
@@ -368,6 +381,64 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
             </div>
           )}
 
+          {kind === 'TERMINADO' && ownOpenTask && (
+            <div className="mt-3">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={completeOwnTaskChecked}
+                disabled={isSubmitting}
+                onClick={() => onToggleCompleteOwnTask?.(!completeOwnTaskChecked)}
+                className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E] ${
+                  completeOwnTaskChecked
+                    ? 'bg-emerald-500/12 border-emerald-400/65 hover:bg-emerald-500/18'
+                    : 'bg-[#141A26] border-[#475569] hover:border-zinc-400'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 w-5 h-5 rounded border-2 shrink-0 inline-flex items-center justify-center transition-colors ${
+                    completeOwnTaskChecked
+                      ? 'bg-[#047857] border-[#10B981] text-white'
+                      : 'bg-[#0A0F1A] border-[#64748B] text-transparent'
+                  }`}
+                >
+                  <Check size={14} strokeWidth={2.5} />
+                </span>
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block text-sm font-semibold text-white leading-snug">
+                    Marcar mi tarea asignada como hecha
+                  </span>
+                  <span className="block text-xs text-zinc-300 leading-relaxed">
+                    {completeOwnTaskChecked
+                      ? `Cierra la tarea de ${ownOpenTask.encargadoNombre} junto con Terminado en un solo registro.`
+                      : `La unidad pasará a Terminado, pero la tarea de ${ownOpenTask.encargadoNombre} quedará pendiente en el circuito.`}
+                  </span>
+                </span>
+              </button>
+            </div>
+          )}
+
+          {kind === 'TERMINADO' && otherPendingEncargados.length > 0 && (
+            <div className="mt-3 bg-[#141A26] border border-amber-500/40 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-100">
+              <Bell
+                size={15}
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+                className="text-amber-300 shrink-0 mt-0.5"
+              />
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-amber-200 leading-snug">
+                  Se notificará a: {otherPendingEncargados.join(', ')}
+                </p>
+                <p className="text-zinc-300 leading-relaxed">
+                  Tienen tarea pendiente en esta zona y podrán marcarla como hecha desde la alerta o en Terminados.
+                </p>
+              </div>
+            </div>
+          )}
+
           {rowEffectNote && (
             <p
               className={
@@ -408,7 +479,11 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                 <span>Aplicando...</span>
               </>
             ) : (
-              <span>Confirmar</span>
+              <span>
+                {kind === 'TERMINADO' && ownOpenTask && completeOwnTaskChecked
+                  ? 'Confirmar y marcar tarea'
+                  : 'Confirmar'}
+              </span>
             )}
           </button>
         </div>

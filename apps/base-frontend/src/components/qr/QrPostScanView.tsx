@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bell,
+  Check,
   CheckCircle2,
   Loader2,
   Send,
@@ -28,6 +30,7 @@ export interface PostScanDoneFeedback {
 interface QrPostScanViewProps {
   resolved: QrResolveTractorResult;
   zoneLabel: string;
+  currentUserId?: string | null;
   submitting: boolean;
   confirmError: string | null;
   doneFeedback: PostScanDoneFeedback | null;
@@ -37,7 +40,7 @@ interface QrPostScanViewProps {
     registrarLlegadaZona: boolean;
   }) => Promise<void>;
   onConfirmLlegada: () => Promise<void>;
-  onConfirmSalida: () => Promise<void>;
+  onConfirmSalida: (options?: { completarMiTarea?: boolean }) => Promise<void>;
   onConfirmEntrega: (destinoZoneId?: string | null) => Promise<void>;
   onResetScan: () => void;
   onNavigateTab: (tab: FieldTab) => void;
@@ -48,6 +51,7 @@ type PostScanStep = 'choose' | 'ot_form' | 'confirm_salida' | 'pick_entrega_zone
 export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   resolved,
   zoneLabel,
+  currentUserId = null,
   submitting,
   confirmError,
   doneFeedback,
@@ -60,12 +64,14 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 }) => {
   const [step, setStep] = useState<PostScanStep>('choose');
   const [registrarLlegadaZona, setRegistrarLlegadaZona] = useState(true);
+  const [completeOwnTaskOnSalida, setCompleteOwnTaskOnSalida] = useState(true);
   const [tractorNInput, setTractorNInput] = useState('');
   const [semiNInput, setSemiNInput] = useState('');
 
   useEffect(() => {
     setStep('choose');
     setRegistrarLlegadaZona(true);
+    setCompleteOwnTaskOnSalida(true);
     setTractorNInput('');
     setSemiNInput('');
   }, [resolved.dominio_normalizado, resolved.circuito_abierto_id]);
@@ -429,6 +435,15 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   const isAlreadyDelivered = Boolean(isFinishedInMyZone && miZona?.entregado_at);
   const entregaEntrante = resolved.entrega_entrante ?? null;
   const zonasDisponibles = resolved.zonas_disponibles ?? [];
+  const openAsignacionesMiZona = (miZona?.asignaciones_zona || []).filter(
+    (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
+  );
+  const ownOpenTaskMiZona = currentUserId
+    ? openAsignacionesMiZona.find((a) => a.encargado_id === currentUserId) || null
+    : null;
+  const otherPendingEncargadosMiZona = openAsignacionesMiZona
+    .filter((a) => a.encargado_id !== currentUserId)
+    .map((a) => a.encargado_nombre?.trim() || 'Encargado');
 
   return (
     <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
@@ -545,16 +560,66 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 
       {isInMyZone ? (
         step === 'confirm_salida' ? (
-          <div className="rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-700 p-4 space-y-3">
-            <p className="text-sm font-semibold text-red-950 dark:text-red-100 text-center">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-4 space-y-3">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white text-center">
               ¿Confirmás la Salida de {zoneLabel}? La unidad pasará a Terminado.
             </p>
+
+            {ownOpenTaskMiZona && (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={completeOwnTaskOnSalida}
+                disabled={submitting}
+                onClick={() => setCompleteOwnTaskOnSalida((prev) => !prev)}
+                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                  completeOwnTaskOnSalida
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
+                    : 'bg-white dark:bg-[#070A0F] border-slate-300 dark:border-slate-600'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
+                    completeOwnTaskOnSalida
+                      ? 'bg-[#047857] border-[#047857] text-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                  }`}
+                >
+                  <Check size={15} strokeWidth={2.5} />
+                </span>
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                    Marcar mi tarea asignada como hecha
+                  </span>
+                  <span className="block text-xs text-slate-600 dark:text-slate-300">
+                    {completeOwnTaskOnSalida
+                      ? 'Cierra tu tarea junto con Terminado en 1 solo paso.'
+                      : 'Tu tarea quedará pendiente en el circuito.'}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {otherPendingEncargadosMiZona.length > 0 && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-100">
+                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+                <span className="min-w-0">
+                  Se notificará a <strong>{otherPendingEncargadosMiZona.join(', ')}</strong> para que puedan marcar su tarea como hecha.
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-col gap-3">
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => void onConfirmSalida()}
-                className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 transition-transform"
+                onClick={() =>
+                  void onConfirmSalida({
+                    completarMiTarea: Boolean(ownOpenTaskMiZona && completeOwnTaskOnSalida),
+                  })
+                }
+                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
               >
                 {submitting ? (
                   <>
@@ -562,14 +627,18 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                     <span>Finalizando...</span>
                   </>
                 ) : (
-                  <span>Confirmar Salida de Zona</span>
+                  <span>
+                    {ownOpenTaskMiZona && completeOwnTaskOnSalida
+                      ? 'Confirmar y marcar tarea'
+                      : 'Confirmar Salida de Zona'}
+                  </span>
                 )}
               </button>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => setStep('choose')}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
               >
                 Cancelar
               </button>

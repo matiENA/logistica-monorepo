@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowRightLeft,
+  Bell,
+  Check,
   CheckCircle2,
   Loader2,
   MessageSquare,
@@ -108,6 +110,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const [busyOperarioId, setBusyOperarioId] = useState<string | null>(null);
   const [busyAsignacionId, setBusyAsignacionId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmUnitAction>(null);
+  const [completeOwnTaskOnFinish, setCompleteOwnTaskOnFinish] = useState(true);
   const [showChangeBoxPicker, setShowChangeBoxPicker] = useState(false);
   const [showDeliveryZonePicker, setShowDeliveryZonePicker] = useState(false);
 
@@ -127,6 +130,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     setBusy(false);
     setBusyOperarioId(null);
     setConfirmAction(null);
+    setCompleteOwnTaskOnFinish(true);
     setShowChangeBoxPicker(false);
     setShowDeliveryZonePicker(false);
     setNotesOpen(false);
@@ -481,12 +485,28 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   // MODO 0b: Confirmación rápida tras deslizar unidad fuera del Box -> Terminados
   if (sheet.kind === 'confirm_swipe_finish') {
     const { card, boxName } = sheet;
+    const openAsignaciones = (card.asignaciones_zona || []).filter(
+      (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
+    );
+    const ownOpenTask = openAsignaciones.find((a) => a.encargado_id === user.id) || null;
+    const otherPendingEncargados = openAsignaciones
+      .filter((a) => a.encargado_id !== user.id)
+      .map((a) => a.encargado_nombre?.trim() || 'Encargado');
+
     const handleConfirmSwipeFinish = async () => {
       setBusy(true);
       try {
-        await actualizarProcesoQr(card.proceso_id, { action: 'FINALIZAR' });
+        const shouldCompleteOwn = Boolean(ownOpenTask && completeOwnTaskOnFinish);
+        await actualizarProcesoQr(card.proceso_id, {
+          action: 'FINALIZAR',
+          ...(shouldCompleteOwn ? { completarMiTarea: true } : {}),
+        });
         await onMutationSuccess();
-        toast.success('Unidad pasada a Terminados');
+        toast.success(
+          shouldCompleteOwn
+            ? 'Unidad en Terminados y tu tarea marcada como hecha'
+            : 'Unidad pasada a Terminados'
+        );
         onClose();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Error pasando a Terminados.');
@@ -535,7 +555,55 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             )}
           </div>
 
-          <div className="flex flex-col gap-2.5">
+          {ownOpenTask && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={completeOwnTaskOnFinish}
+              disabled={busy}
+              onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
+              className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                completeOwnTaskOnFinish
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600/70 dark:border-emerald-400/75'
+                  : 'bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-600'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
+                  completeOwnTaskOnFinish
+                    ? 'bg-[#047857] border-[#047857] text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                }`}
+              >
+                <Check size={15} strokeWidth={2.5} />
+              </span>
+              <span className="min-w-0 flex-1 space-y-0.5">
+                <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                  Marcar mi tarea asignada como hecha
+                </span>
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
+                  {completeOwnTaskOnFinish
+                    ? 'Cierra tu tarea junto con Terminados en 1 solo paso.'
+                    : 'Tu tarea quedará pendiente en el circuito.'}
+                </span>
+              </span>
+            </button>
+          )}
+
+          {otherPendingEncargados.length > 0 && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+              <div className="min-w-0 text-amber-950 dark:text-amber-100">
+                <p className="font-semibold">Se notificará a: {otherPendingEncargados.join(', ')}</p>
+                <p className="text-amber-900/90 dark:text-amber-200/90">
+                  Podrán marcar su tarea como hecha desde la alerta o en Terminados.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3">
             <button
               type="button"
               disabled={busy}
@@ -547,14 +615,18 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               ) : (
                 <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
               )}
-              <span>Confirmar paso a Terminados</span>
+              <span>
+                {ownOpenTask && completeOwnTaskOnFinish
+                  ? 'Confirmar y marcar tarea'
+                  : 'Confirmar paso a Terminados'}
+              </span>
             </button>
 
             <button
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
             >
               Cancelar
             </button>
@@ -706,6 +778,33 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               />
             );
           })()}
+
+          {isFromMyZone && card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
+            <ZoneAsignacionesChecklist
+              asignaciones={card.asignaciones_zona}
+              currentUserId={user.id}
+              interactive
+              isZoneActive={false}
+              busyProcesoId={busyAsignacionId}
+              theme="auto"
+              onCompleteOwn={async (intervencionId) => {
+                if (busyAsignacionId) return;
+                setBusyAsignacionId(intervencionId);
+                try {
+                  await completarAsignacionProcesoQr(intervencionId);
+                  toast.success('Tu tarea en la zona fue marcada como hecha.');
+                  await onMutationSuccess();
+                  onClose();
+                } catch (err) {
+                  toast.error(
+                    err instanceof Error ? err.message : 'No se pudo completar tu tarea.'
+                  );
+                } finally {
+                  setBusyAsignacionId(null);
+                }
+              }}
+            />
+          )}
 
           {/* QR Embebido para traspaso Mobile x Mobile */}
           {!confirmAction && !showChangeBoxPicker && !showDeliveryZonePicker && (
@@ -1595,6 +1694,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const currentBoxSlot = card.box_id ? boxes.find((b) => b.box_id === card.box_id) || null : null;
   const canToggleEstado = boxAllowsEstado(currentBoxSlot, nextEstado);
   const notesCount = card.notes_count ?? card.notes?.length ?? 0;
+  const openAsignacionesCard = (card.asignaciones_zona || []).filter(
+    (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
+  );
+  const ownOpenTaskCard = openAsignacionesCard.find((a) => a.encargado_id === user.id) || null;
+  const otherPendingEncargadosCard = openAsignacionesCard
+    .filter((a) => a.encargado_id !== user.id)
+    .map((a) => a.encargado_nombre?.trim() || 'Encargado');
 
   const executeCardAction = async () => {
     if (!confirmAction) return;
@@ -1615,8 +1721,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         await actualizarProcesoQr(card.proceso_id, { action: 'VOLVER_A_RESERVADO' });
         toast.success('Unidad devuelta a Reservado');
       } else if (confirmAction.type === 'finalizar') {
-        await actualizarProcesoQr(card.proceso_id, { action: 'FINALIZAR' });
-        toast.success('Salida de zona registrada (Terminado)');
+        const shouldCompleteOwn = Boolean(ownOpenTaskCard && completeOwnTaskOnFinish);
+        await actualizarProcesoQr(card.proceso_id, {
+          action: 'FINALIZAR',
+          ...(shouldCompleteOwn ? { completarMiTarea: true } : {}),
+        });
+        toast.success(
+          shouldCompleteOwn
+            ? 'Salida registrada y tu tarea marcada como hecha'
+            : 'Salida de zona registrada (Terminado)'
+        );
       }
       await onMutationSuccess();
       onClose();
@@ -1767,27 +1881,76 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 `¿Confirmás Finalizar / Salida de Zona para ${card.tractor_plate || card.semi_plate}?`}
             </p>
 
-            <div className="flex flex-col gap-2.5">
+            {confirmAction.type === 'finalizar' && ownOpenTaskCard && (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={completeOwnTaskOnFinish}
+                disabled={busy}
+                onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
+                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                  completeOwnTaskOnFinish
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
+                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
+                    completeOwnTaskOnFinish
+                      ? 'bg-[#047857] border-[#047857] text-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                  }`}
+                >
+                  <Check size={15} strokeWidth={2.5} />
+                </span>
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                    Marcar mi tarea asignada como hecha
+                  </span>
+                  <span className="block text-xs text-slate-600 dark:text-slate-300">
+                    {completeOwnTaskOnFinish
+                      ? 'Cierra tu tarea junto con Terminado en 1 solo paso.'
+                      : 'Tu tarea quedará pendiente en el circuito.'}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {confirmAction.type === 'finalizar' && otherPendingEncargadosCard.length > 0 && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-100">
+                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+                <span className="min-w-0">
+                  Se notificará a <strong>{otherPendingEncargadosCard.join(', ')}</strong> para que puedan marcar su tarea como hecha.
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void executeCardAction()}
                 className={`w-full h-[52px] rounded-xl border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 ${
                   confirmAction.type === 'finalizar'
-                    ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
+                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700'
                     : 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600'
                 }`}
               >
                 {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />}
                 <span>
-                  {confirmAction.type === 'finalizar' ? 'Confirmar Salida de Zona' : 'Confirmar'}
+                  {confirmAction.type === 'finalizar'
+                    ? ownOpenTaskCard && completeOwnTaskOnFinish
+                      ? 'Confirmar y marcar tarea'
+                      : 'Confirmar Salida de Zona'
+                    : 'Confirmar'}
                 </span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setConfirmAction(null)}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
               >
                 Cancelar
               </button>
@@ -1936,7 +2099,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
             <button
               type="button"
-              onClick={() => setConfirmAction({ type: 'finalizar' })}
+              onClick={() => {
+                setCompleteOwnTaskOnFinish(true);
+                setConfirmAction({ type: 'finalizar' });
+              }}
               className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
             >
               Finalizar / Salida de Zona

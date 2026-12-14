@@ -26,23 +26,24 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
   const validAsignaciones = (asignaciones || []).filter((a) => Boolean(a.encargado_id));
   if (validAsignaciones.length === 0) return null;
 
-  const openItems = validAsignaciones.filter((a) => a.estado !== 'TERMINADO');
+  const openItems = validAsignaciones.filter((a) => a.estado !== 'TERMINADO' && !a.termino_at);
   const openCount = openItems.length;
   const doneCount = validAsignaciones.length - openCount;
+  const isMobileTheme = theme === 'auto';
 
   const containerCls =
     theme === 'light'
-      ? 'rounded-lg border border-slate-200 bg-slate-50/90 px-2 py-1.5 space-y-1'
-      : theme === 'auto'
-      ? 'rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 px-2.5 py-2 space-y-1.5'
-      : 'rounded-lg border border-white/10 bg-[#0A0F1A]/85 px-2 py-1.5 space-y-1';
+      ? 'rounded-lg border border-slate-300 bg-slate-50/90 px-2 py-1.5 space-y-1'
+      : isMobileTheme
+      ? 'rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/60 px-2.5 py-2 space-y-1.5'
+      : 'rounded-lg border border-[#334155] bg-[#0A0F1A]/90 px-2 py-1.5 space-y-1';
 
   const headerTextCls =
     theme === 'light'
-      ? 'text-[9.5px] font-semibold uppercase tracking-wider text-slate-600'
-      : theme === 'auto'
-      ? 'text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300'
-      : 'text-[9.5px] font-semibold uppercase tracking-wider text-zinc-400';
+      ? 'text-[10px] font-semibold uppercase tracking-wider text-slate-700'
+      : isMobileTheme
+      ? 'text-[10.5px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300'
+      : 'text-[10px] font-semibold uppercase tracking-wider text-zinc-300';
 
   const stopBubble = (e: React.SyntheticEvent) => {
     e.stopPropagation();
@@ -59,30 +60,24 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
         e.stopPropagation();
       }}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 px-0.5">
         <span className={headerTextCls}>Asignaciones zona</span>
         <span
-          className={`font-numeric tabular-nums text-[10px] font-bold ${
+          className={`font-numeric tabular-nums text-[10.5px] font-bold ${
             openCount === 0
-              ? theme === 'auto'
+              ? theme === 'light'
+                ? 'text-emerald-700'
+                : isMobileTheme
                 ? 'text-emerald-700 dark:text-emerald-300'
                 : 'text-emerald-300'
-              : theme === 'auto'
+              : theme === 'light'
+              ? 'text-slate-700'
+              : isMobileTheme
               ? 'text-slate-700 dark:text-slate-200'
-              : 'text-zinc-300'
+              : 'text-zinc-200'
           }`}
         >
-          {openCount === 0
-            ? theme === 'light'
-              ? <span className="text-emerald-700">{doneCount}/{validAsignaciones.length}</span>
-              : theme === 'auto'
-              ? <span className="text-emerald-700 dark:text-emerald-300">{doneCount}/{validAsignaciones.length}</span>
-              : <span className="text-emerald-300">{doneCount}/{validAsignaciones.length}</span>
-            : theme === 'light'
-            ? <span className="text-slate-700">{doneCount}/{validAsignaciones.length}</span>
-            : theme === 'auto'
-            ? <span className="text-slate-700 dark:text-slate-200">{doneCount}/{validAsignaciones.length}</span>
-            : <span className="text-zinc-300">{doneCount}/{validAsignaciones.length}</span>}
+          {doneCount}/{validAsignaciones.length}
         </span>
       </div>
 
@@ -94,114 +89,163 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
           const isBusy = busyProcesoId === itemId;
           const canCheckOwn = Boolean(interactive && isOwn && !isDone && onCompleteOwn);
 
-          const rowBg = isDone
+          // Fila propia accionable: toda la fila es botón WCAG 2.2 (32px desktop btn-sm / 44px mobile)
+          if (canCheckOwn) {
+            return (
+              <li key={itemId}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={false}
+                  draggable={false}
+                  disabled={isBusy}
+                  aria-label={`Marcar tarea de ${item.encargado_nombre || 'Encargado'} como hecha`}
+                  title="Clic para marcar tu tarea como hecha"
+                  onDragStart={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isBusy && onCompleteOwn) {
+                      onCompleteOwn(itemId);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 rounded-lg border transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 ${
+                    isMobileTheme
+                      ? 'min-h-[44px] px-2.5 py-2 text-sm font-semibold bg-white dark:bg-slate-800/90 border-emerald-600/70 dark:border-emerald-400/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-900 dark:text-white focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900'
+                      : theme === 'light'
+                      ? 'min-h-[32px] px-2 py-1 text-xs font-semibold bg-white border-emerald-600/70 hover:bg-emerald-50 text-slate-900 focus-visible:ring-offset-white'
+                      : 'min-h-[32px] px-2 py-1 text-xs font-semibold bg-[#111827] border-emerald-400/75 hover:bg-emerald-500/15 text-zinc-100 focus-visible:ring-offset-[#0A0F1A]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0 flex-1">
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 inline-flex items-center justify-center rounded border-2 ${
+                        isMobileTheme ? 'w-[22px] h-[22px]' : 'w-[18px] h-[18px]'
+                      } ${
+                        isMobileTheme
+                          ? 'border-emerald-600 dark:border-emerald-400 bg-white dark:bg-slate-900'
+                          : 'border-emerald-400 bg-[#0A0F1A]'
+                      }`}
+                    >
+                      {isBusy ? (
+                        <Loader2
+                          size={isMobileTheme ? 14 : 12}
+                          strokeWidth={2}
+                          className="animate-spin text-emerald-500 dark:text-emerald-300"
+                        />
+                      ) : null}
+                    </span>
+                    <span className="truncate">{item.encargado_nombre || 'Mi tarea'}</span>
+                  </span>
+
+                  <span
+                    className={`shrink-0 text-[10px] font-mono font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                      isMobileTheme
+                        ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
+                        : 'bg-emerald-500/20 text-emerald-200'
+                    }`}
+                  >
+                    {isBusy ? '...' : 'Marcar'}
+                  </span>
+                </button>
+              </li>
+            );
+          }
+
+          const rowToneCls = isDone
             ? theme === 'light'
-              ? 'text-slate-500'
-              : theme === 'auto'
-              ? 'text-slate-500 dark:text-slate-400'
+              ? 'text-slate-600'
+              : isMobileTheme
+              ? 'text-slate-600 dark:text-slate-400'
               : 'text-zinc-400'
             : item.es_titular_box
             ? theme === 'light'
               ? 'text-slate-900 font-semibold'
-              : theme === 'auto'
+              : isMobileTheme
               ? 'text-slate-900 dark:text-white font-semibold'
               : 'text-zinc-100 font-semibold'
             : theme === 'light'
-            ? 'text-slate-700'
-            : theme === 'auto'
-            ? 'text-slate-700 dark:text-slate-200'
+            ? 'text-slate-800'
+            : isMobileTheme
+            ? 'text-slate-800 dark:text-slate-200'
             : 'text-zinc-200';
 
           return (
             <li
               key={itemId}
-              className={`flex items-center justify-between gap-2 text-[11px] leading-tight ${rowBg}`}
+              className={`flex items-center justify-between gap-2 px-1.5 py-1 rounded-md ${
+                isMobileTheme ? 'text-xs min-h-[32px]' : 'text-[11px] min-h-[24px]'
+              } leading-tight ${rowToneCls}`}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                {interactive ? (
-                  <button
-                    type="button"
-                    disabled={!canCheckOwn || isBusy}
-                    aria-label={
-                      isDone
-                        ? `${item.encargado_nombre || 'Encargado'} terminado`
-                        : canCheckOwn
-                        ? `Marcar intervención de ${item.encargado_nombre || 'Encargado'} como terminada`
-                        : `Intervención de ${item.encargado_nombre || 'Encargado'}`
-                    }
-                    title={
-                      isDone
-                        ? 'Intervención terminada'
-                        : canCheckOwn
-                        ? 'Marcar mi intervención como terminada'
-                        : 'Solo el encargado asignado puede tildar'
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (canCheckOwn && onCompleteOwn) {
-                        onCompleteOwn(itemId);
-                      }
-                    }}
-                    className={`shrink-0 flex items-center justify-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
-                      theme === 'auto' ? 'w-6 h-6' : 'w-4 h-4'
-                    } ${
-                      isDone
-                        ? 'bg-emerald-600 border-emerald-600 text-white cursor-default'
-                        : canCheckOwn
-                        ? theme === 'auto'
-                          ? 'bg-white dark:bg-slate-800 border-slate-400 dark:border-emerald-400 hover:border-emerald-600 text-transparent cursor-pointer'
-                          : 'bg-[#111827] border-emerald-400/80 hover:bg-emerald-500/20 text-transparent cursor-pointer'
-                        : theme === 'auto'
-                        ? 'bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700 text-transparent opacity-60 cursor-not-allowed'
-                        : 'bg-[#0D131F] border-white/15 text-transparent opacity-55 cursor-not-allowed'
-                    }`}
-                  >
-                    {isBusy ? (
-                      <Loader2
-                        className="w-3 h-3 animate-spin text-emerald-400"
-                        aria-hidden="true"
-                      />
-                    ) : isDone ? (
-                      <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
-                    ) : null}
-                  </button>
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className={`w-3.5 h-3.5 shrink-0 rounded-full flex items-center justify-center ${
-                      isDone
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : item.es_titular_box
-                        ? 'bg-sky-500/20 text-sky-400'
-                        : 'bg-amber-500/20 text-amber-400'
-                    }`}
-                  >
-                    {isDone ? (
-                      <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
-                    ) : item.es_titular_box ? (
-                      <ShieldCheck className="w-2.5 h-2.5" strokeWidth={2.2} />
-                    ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                    )}
-                  </span>
-                )}
+                <span
+                  aria-hidden="true"
+                  className={`shrink-0 inline-flex items-center justify-center rounded ${
+                    isMobileTheme ? 'w-5 h-5' : 'w-4 h-4'
+                  } ${
+                    isDone
+                      ? 'bg-[#047857] text-white'
+                      : interactive
+                      ? isMobileTheme
+                        ? 'border border-slate-400 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/70'
+                        : 'border border-[#475569] bg-[#0D131F]'
+                      : item.es_titular_box
+                      ? 'bg-sky-500/20 text-sky-400 rounded-full'
+                      : 'bg-amber-500/20 text-amber-400 rounded-full'
+                  }`}
+                >
+                  {isDone ? (
+                    <Check size={isMobileTheme ? 13 : 11} strokeWidth={2.5} />
+                  ) : !interactive && item.es_titular_box ? (
+                    <ShieldCheck size={11} strokeWidth={2} />
+                  ) : !interactive ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  ) : null}
+                </span>
 
-                <span className={`truncate ${isDone ? 'line-through opacity-75' : ''}`}>
+                <span className={`truncate ${isDone ? 'line-through opacity-80' : ''}`}>
                   {item.encargado_nombre || 'Sin encargado'}
                 </span>
               </div>
 
-              <span className="shrink-0 text-[9.5px] font-mono uppercase tracking-wide">
+              <span className="shrink-0 text-[10px] font-mono font-semibold uppercase tracking-wide">
                 {isDone ? (
-                  <span className={theme === 'light' ? 'text-emerald-700' : theme === 'auto' ? 'text-emerald-700 dark:text-emerald-300' : 'text-emerald-300'}>
+                  <span
+                    className={
+                      theme === 'light'
+                        ? 'text-emerald-700'
+                        : isMobileTheme
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-emerald-300'
+                    }
+                  >
                     Listo
                   </span>
                 ) : item.es_titular_box ? (
-                  <span className={theme === 'light' ? 'text-sky-700' : theme === 'auto' ? 'text-sky-700 dark:text-sky-300' : 'text-sky-300'}>
+                  <span
+                    className={
+                      theme === 'light'
+                        ? 'text-sky-700'
+                        : isMobileTheme
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : 'text-sky-300'
+                    }
+                  >
                     En box
                   </span>
                 ) : (
-                  <span className={theme === 'light' ? 'text-amber-700' : theme === 'auto' ? 'text-amber-700 dark:text-amber-300' : 'text-amber-300'}>
+                  <span
+                    className={
+                      theme === 'light'
+                        ? 'text-amber-700'
+                        : isMobileTheme
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-amber-300'
+                    }
+                  >
                     Pend.
                   </span>
                 )}

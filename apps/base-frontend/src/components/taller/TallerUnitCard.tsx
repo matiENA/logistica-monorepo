@@ -732,6 +732,14 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   const hasMergedAsignaciones = Boolean(
     item.asignaciones_zona && item.asignaciones_zona.length > 0
   );
+  const hasOwnOpenTask = Boolean(
+    currentUserId &&
+      item.asignaciones_zona?.some(
+        (a) => a.encargado_id === currentUserId && a.estado !== 'TERMINADO' && !a.termino_at
+      )
+  );
+  const showChecklistInAssignedBadges =
+    hasMergedAsignaciones && (item.col === 'INICIO' || item.col === 'SALIDA');
   const hasEncargadoBadge = Boolean(
     item.encargado_nombre || item.encargado_id || item.encargado_at
   );
@@ -744,7 +752,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
     showBoxBadge ||
     showOperariosInAssignedBadges ||
     showEncargadoInAssignedBadges ||
-    hasMergedAsignaciones;
+    showChecklistInAssignedBadges;
   const canUndo = Boolean(onUndoCard) && item.col !== 'SALIDA' && !item.salida_at && !isBusy;
 
   const renderUndoButton = () => (
@@ -957,12 +965,12 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
               </span>
             );
           })}
-        {hasMergedAsignaciones ? (
+        {showChecklistInAssignedBadges ? (
           <div className="w-full">
             <ZoneAsignacionesChecklist
               asignaciones={item.asignaciones_zona!}
               currentUserId={currentUserId}
-              interactive={item.col === 'LLEGADA' || item.col === 'INICIO'}
+              interactive={Boolean(onCompleteAsignacion)}
               isZoneActive={item.col === 'LLEGADA' || item.col === 'INICIO'}
               busyProcesoId={busyAsignacionProcesoId}
               theme="dark"
@@ -971,6 +979,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             />
           </div>
         ) : (
+          !hasMergedAsignaciones &&
           showEncargadoInAssignedBadges && (
             <CardEncargadoBadge
               name={item.encargado_nombre || 'Encargado'}
@@ -1382,7 +1391,11 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   // ============================================================================
   const isZoomedOut = isCompactStage && !isContainerHovered && !isExpanded;
   const showSideExtraBlock = !compact && !isZoomedOut;
-  const showBadgesBlock = hasAssignedBadges && (item.col === 'INICIO' || isExpanded);
+  const showBadgesBlock =
+    hasAssignedBadges &&
+    (item.col === 'INICIO' ||
+      isExpanded ||
+      (isFinalizadoCol && showChecklistInAssignedBadges && !isZoomedOut));
   const zoneCardState = resolveZoneMatrixCardState({
     isPinned: isExpanded,
     isHovered: isCardHovered,
@@ -1446,7 +1459,9 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                     : 'Finalizado · Listo para egreso'
                 }
                 className={`inline-flex items-center gap-1 max-w-full px-1.5 py-[2px] rounded border text-[8px] font-mono font-extrabold uppercase tracking-wider truncate ${
-                  isEntregado
+                  hasOwnOpenTask
+                    ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                    : isEntregado
                     ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
                     : siguienteDestinoName
                     ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
@@ -1461,7 +1476,9 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">
-                  {siguienteDestinoName
+                  {hasOwnOpenTask
+                    ? 'TAREA PEND.'
+                    : siguienteDestinoName
                     ? isEntregado
                       ? `ENV · ${siguienteDestinoName}`
                       : siguienteDestinoName
