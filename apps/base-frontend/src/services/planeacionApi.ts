@@ -20,6 +20,7 @@ import {
   getAndroidFcmToken,
   resetRegisteredPushTokenCache,
 } from './androidPushBridge';
+import { sanitizeBackendMessage } from '../utils/friendlyErrorCopy';
 import type {
   BoardResponse,
   CircuitoAbierto,
@@ -52,7 +53,9 @@ export class PlaneacionApiError extends Error {
 function extractApiErrorMessage(errBody: unknown, fallback: string): string {
   if (!errBody || typeof errBody !== 'object') return fallback;
   const rawError = (errBody as { error?: unknown }).error;
-  if (typeof rawError === 'string' && rawError.trim()) return rawError;
+  if (typeof rawError === 'string' && rawError.trim()) {
+    return sanitizeBackendMessage(rawError, fallback);
+  }
   if (rawError && typeof rawError === 'object') {
     const flat = rawError as { formErrors?: unknown; fieldErrors?: Record<string, unknown> };
     const parts: string[] = [];
@@ -60,13 +63,15 @@ function extractApiErrorMessage(errBody: unknown, fallback: string): string {
       parts.push(...flat.formErrors.filter((m): m is string => typeof m === 'string' && m.trim().length > 0));
     }
     if (flat.fieldErrors && typeof flat.fieldErrors === 'object') {
-      for (const [field, msgs] of Object.entries(flat.fieldErrors)) {
+      for (const msgs of Object.values(flat.fieldErrors)) {
         if (Array.isArray(msgs) && msgs.length > 0) {
-          parts.push(`${field}: ${msgs.map(String).join(', ')}`);
+          parts.push(msgs.map(String).join(', '));
         }
       }
     }
-    if (parts.length > 0) return parts.join(' | ');
+    if (parts.length > 0) {
+      return sanitizeBackendMessage(parts.join(' · '), fallback);
+    }
   }
   return fallback;
 }
@@ -160,7 +165,7 @@ async function loadBoardWithEtag(mode: 'full' | 'lite', zoneId?: string): Promis
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, `Error HTTP ${res.status} cargando tablero de planeación`),
+      extractApiErrorMessage(err, 'No pudimos cargar el tablero en este momento. Intentá de nuevo.'),
       res.status
     );
   }
@@ -202,7 +207,7 @@ export async function fetchFinalizados(limit = 50, offset = 0): Promise<Planeaci
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, `Error HTTP ${res.status} cargando finalizados`),
+      extractApiErrorMessage(err, 'No pudimos cargar las unidades finalizadas.'),
       res.status
     );
   }
@@ -253,7 +258,7 @@ export async function registrarLlegadaBox(payload: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error registrando llegada a box'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos registrar la llegada al box.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -290,7 +295,7 @@ export async function actualizarProceso(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error actualizando proceso'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos actualizar el estado de la unidad.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -315,7 +320,7 @@ export async function completarAsignacionProceso(procesoId: string): Promise<{
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error completando asignación de zona'),
+      extractApiErrorMessage(err, 'No pudimos marcar tu tarea como hecha.'),
       res.status
     );
   }
@@ -345,7 +350,10 @@ export async function crearHold(payload: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(err.error || 'Error creando preasignación', res.status);
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'No pudimos preasignar la unidad a esta zona.'),
+      res.status
+    );
   }
   clearBoardCache();
   return res.json();
@@ -367,7 +375,7 @@ export async function altaCircuito(payload: {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      typeof err.error === 'string' ? err.error : 'Error incorporando unidad al circuito',
+      extractApiErrorMessage(err, 'No pudimos ingresar la unidad al tablero.'),
       res.status
     );
   }
@@ -383,7 +391,7 @@ export async function bajaCircuito(circuitoId: string) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      typeof err.error === 'string' ? err.error : 'Error dando de baja el circuito',
+      extractApiErrorMessage(err, 'No pudimos finalizar el circuito.'),
       res.status
     );
   }
@@ -408,7 +416,7 @@ export async function desengancharCircuito(circuitoId: string): Promise<{
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error desenganchando el circuito'),
+      extractApiErrorMessage(err, 'No pudimos registrar el desenganche.'),
       res.status
     );
   }
@@ -433,7 +441,7 @@ export async function reengancharCircuito(circuitoId: string): Promise<{
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error reenganchando el circuito'),
+      extractApiErrorMessage(err, 'No pudimos registrar el reenganche.'),
       res.status
     );
   }
@@ -463,7 +471,7 @@ export async function cerrarCircuitoDirectoCold(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error cerrando circuito a cold'),
+      extractApiErrorMessage(err, 'No pudimos cerrar el circuito de la unidad.'),
       res.status
     );
   }
@@ -491,7 +499,7 @@ export async function actualizarNumerosCircuito(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error actualizando números del circuito'),
+      extractApiErrorMessage(err, 'No pudimos guardar el número de OT.'),
       res.status
     );
   }
@@ -514,7 +522,7 @@ export async function reordenarProcesosCircuito(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error reordenando procesos del circuito'),
+      extractApiErrorMessage(err, 'No pudimos cambiar el orden de las zonas.'),
       res.status
     );
   }
@@ -529,7 +537,7 @@ export async function fetchProcesoNotas(procesoId: string): Promise<ProcesoNota[
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error cargando notas del proceso'),
+      extractApiErrorMessage(err, 'No pudimos cargar las notas.'),
       res.status
     );
   }
@@ -599,7 +607,7 @@ export async function agregarNotaProceso(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error agregando nota'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos guardar la nota.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -621,7 +629,9 @@ export async function loginUsuarioCoordinacion(payload: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.authenticated || !data.user) {
-    throw new Error(data.error || 'Usuario o contraseña de coordinación incorrectos');
+    throw new Error(
+      sanitizeBackendMessage(data.error, 'Usuario o contraseña de Coordinación incorrectos.')
+    );
   }
   saveCoordinacionUser(data.user, typeof data.sessionToken === 'string' ? data.sessionToken : undefined);
   return data;
@@ -658,7 +668,10 @@ export async function verificarAccesoCoordinacion(
       clearCoordinacionUser();
       return {
         authorized: false,
-        error: data.error || 'Acceso delimitado a base.user_coordinacion',
+        error: sanitizeBackendMessage(
+          data.error,
+          'Tu usuario no tiene permisos para acceder a Coordinación.'
+        ),
       };
     }
     if (!res.ok || !data.user) {
@@ -666,7 +679,7 @@ export async function verificarAccesoCoordinacion(
       return {
         authorized: false,
         transientError: true,
-        error: data.error || `Error temporal verificando sesión (${res.status})`,
+        error: 'No pudimos validar tu sesión en este momento.',
       };
     }
     saveCoordinacionUser(data.user, typeof data.sessionToken === 'string' ? data.sessionToken : undefined);
@@ -697,7 +710,7 @@ export async function loginUsuarioTaller(payload: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.authenticated || !data.user) {
-    throw new Error(data.error || 'Usuario o contraseña incorrectos');
+    throw new Error(sanitizeBackendMessage(data.error, 'Usuario o contraseña incorrectos.'));
   }
   saveTallerUser(data.user, typeof data.sessionToken === 'string' ? data.sessionToken : undefined);
   return data;
@@ -742,7 +755,10 @@ export async function verificarAccesoTaller(
       clearTallerUser();
       return {
         authorized: false,
-        error: data.error || 'Acceso delimitado a base.usuarios_taller',
+        error: sanitizeBackendMessage(
+          data.error,
+          'Tu usuario no está habilitado para acceder a Taller.'
+        ),
       };
     }
     if (!res.ok || !data.user) {
@@ -750,7 +766,7 @@ export async function verificarAccesoTaller(
       return {
         authorized: false,
         transientError: true,
-        error: data.error || `Error temporal verificando sesión (${res.status})`,
+        error: 'No pudimos validar tu sesión en este momento.',
       };
     }
     saveTallerUser(data.user, typeof data.sessionToken === 'string' ? data.sessionToken : undefined);
@@ -804,7 +820,7 @@ export async function editarNotaProceso(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error editando nota'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos editar la nota.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -817,7 +833,7 @@ export async function eliminarNotaProceso(procesoId: string, noteId: string) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error eliminando nota'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos borrar la nota.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -840,7 +856,7 @@ export async function activarHoldProceso(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error activando unidad en box'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos ingresar la unidad al box.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -863,7 +879,7 @@ export async function actualizarHold(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(extractApiErrorMessage(err, 'Error actualizando preasignación'), res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos actualizar la preasignación.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -876,7 +892,7 @@ export async function eliminarHold(id: string) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(err.error || 'Error eliminando preasignación', res.status);
+    throw new PlaneacionApiError(extractApiErrorMessage(err, 'No pudimos quitar la preasignación.'), res.status);
   }
   clearBoardCache();
   return res.json();
@@ -898,7 +914,7 @@ export async function fetchTrayectoriaUnidad(params: {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error consultando timeline de unidad'),
+      extractApiErrorMessage(err, 'No pudimos consultar el recorrido de la unidad.'),
       res.status
     );
   }
@@ -979,7 +995,7 @@ export async function reasignarBoxOperario(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error reasignando box de operario'),
+      extractApiErrorMessage(err, 'No pudimos cambiar el box del operario.'),
       res.status
     );
   }
@@ -1001,7 +1017,7 @@ export async function quitarOperarioDeProceso(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error quitando operario del proceso'),
+      extractApiErrorMessage(err, 'No pudimos quitar al operario de esta unidad.'),
       res.status
     );
   }
@@ -1026,7 +1042,7 @@ export async function fetchSeguimientoOverview(params?: {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error consultando seguimiento y ranking'),
+      extractApiErrorMessage(err, 'No pudimos cargar los datos de seguimiento.'),
       res.status
     );
   }
@@ -1051,7 +1067,7 @@ export async function fetchSeguimientoUsuarioHistorial(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'Error consultando historial del usuario'),
+      extractApiErrorMessage(err, 'No pudimos cargar el historial de este usuario.'),
       res.status
     );
   }

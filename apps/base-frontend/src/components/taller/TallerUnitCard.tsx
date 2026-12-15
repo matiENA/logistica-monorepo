@@ -29,6 +29,7 @@ import {
   fetchProcesoNotas,
   getSavedTallerUser,
 } from '../../services/planeacionApi';
+import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
 import type {
   CircuitoTimelineStep,
   EstadoBox,
@@ -87,9 +88,13 @@ export interface TallerCardItem {
   salida_origen_responsable?: string | null;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  acercandose_zone_name?: string | null;
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
   ubicacion_responsable?: string | null;
+  estacionamiento_id?: string | null;
+  estacionamiento_nombre?: string | null;
+  estacionado_at?: string | null;
   ubicacion_interrumpida?: boolean;
   ultima_tarea?: string | null;
   ultima_tarea_usuario?: string | null;
@@ -504,7 +509,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
           }
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error registrando nota');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos guardar la nota. Intentá de nuevo.'));
       } finally {
         setIsSubmitting(false);
       }
@@ -579,10 +584,20 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   const originOrCurrentZone = item.ubicacion_actual_zone || item.salida_origen_zone || null;
   const originOrCurrentBox = item.ubicacion_actual_box || item.salida_origen_box || null;
 
+  const isHoldApproaching =
+    isHoldCol && !isHoldYellow && item.ubicacion_actual_estado === 'RESERVADO';
+  const isHoldEstacionado =
+    isHoldCol &&
+    !isHoldYellow &&
+    !isHoldApproaching &&
+    (item.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(item.estacionamiento_nombre));
+
   const locationMeta = resolveLocationMeta({
     isHold: isHoldCol,
+    isEstacionado: isHoldEstacionado,
+    isApproaching: isHoldApproaching,
     isFinalizado: isFinalizadoCol,
-    isReservado: isReservadoCol,
+    isReservado: isReservadoCol || isHoldApproaching,
     isTrabajando: isZoneMatrixCard,
     enProcesoActivo: item.en_proceso_activo,
     originZone: originOrCurrentZone,
@@ -591,7 +606,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
   const generalStatus = resolveCardGeneralStatus({
     isHold: isHoldCol,
-    isReservado: isReservadoCol,
+    isReservado: isReservadoCol || isHoldApproaching,
     isTrabajando: isZoneMatrixCard,
     isFinalizado: isFinalizadoCol,
     enProcesoActivo: item.en_proceso_activo,
@@ -705,10 +720,16 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
   });
 
   const hasHoldInterventionBadge =
-    isHoldCol && (isHoldYellow || Boolean(originOrCurrentZone || item.salida_previa_at));
-  const holdInterventionAccent: InterventionBadgeAccent = isHoldYellow
+    isHoldCol &&
+    (isHoldApproaching ||
+      isHoldYellow ||
+      isHoldEstacionado ||
+      Boolean(originOrCurrentZone || item.salida_previa_at));
+  const holdInterventionAccent: InterventionBadgeAccent = isHoldApproaching
+    ? 'sky'
+    : isHoldYellow
     ? 'amber'
-    : isEntregaEnCamino
+    : isHoldEstacionado || isEntregaEnCamino
     ? 'sky'
     : item.ubicacion_interrumpida
     ? 'danger'
@@ -788,8 +809,8 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         onUndoCard?.(item);
       }}
       onKeyDown={(e) => e.stopPropagation()}
-      title="Deshacer card"
-      aria-label={`Deshacer card de unidad ${item.tractor_plate || item.semi_plate || 'seleccionada'}`}
+      title="Deshacer movimiento"
+      aria-label={`Deshacer movimiento de unidad ${item.tractor_plate || item.semi_plate || 'seleccionada'}`}
       className={`w-5 h-5 rounded inline-flex items-center justify-center shrink-0 ${
         holdTone === 'standard' ? 'text-zinc-400' : 'text-zinc-200'
       } hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400`}
@@ -949,7 +970,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                 draggable={isBadgeDraggable}
                 title={
                   isBadgeDraggable
-                    ? 'Arrastrá fuera de la card para quitar del proceso'
+                    ? 'Arrastrá fuera de la tarjeta para quitarlo de esta unidad'
                     : uname
                 }
                 onDragStart={
@@ -1248,7 +1269,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   )}
                   {isExpanded && (
                     <span
-                      title="Card fijada · Clic para desfijar"
+                      title="Fijada · Hacé clic para soltar"
                       className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
                     >
                       <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
@@ -1288,9 +1309,21 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   theme="dark"
                   accent={holdInterventionAccent}
                   locationLabel={locationMeta.shortLabel}
-                  locationKind={isHoldYellow ? 'other_zone' : 'last_intervention'}
-                  zoneName={displayLocationZone}
-                  boxName={displayLocationBox}
+                  locationKind={
+                    isHoldApproaching
+                      ? 'approaching'
+                      : isHoldYellow
+                      ? 'other_zone'
+                      : isHoldEstacionado
+                      ? 'parked'
+                      : 'last_intervention'
+                  }
+                  zoneName={
+                    isHoldApproaching
+                      ? item.acercandose_zone_name || originOrCurrentZone || item.zone_name || 'Sin Zona'
+                      : displayLocationZone
+                  }
+                  boxName={isHoldApproaching || isHoldEstacionado ? '' : displayLocationBox}
                   timestampMeta={timestampMeta}
                   userName={item.ubicacion_responsable}
                 />
@@ -1647,7 +1680,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   <div className="flex items-center gap-1 shrink-0">
                     {isExpanded && (
                       <span
-                        title="Card fijada · Clic para desfijar"
+                        title="Fijada · Hacé clic para soltar"
                         className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
                       >
                         <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
@@ -1686,7 +1719,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                   )}
                   {isExpanded && (
                     <span
-                      title="Card fijada · Clic para desfijar"
+                      title="Fijada · Hacé clic para soltar"
                       className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
                     >
                       <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
@@ -1727,7 +1760,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 
                   {isExpanded && (
                     <span
-                      title="Card fijada · Clic para desfijar"
+                      title="Fijada · Hacé clic para soltar"
                       className="inline-flex items-center justify-center w-4 h-4 text-zinc-200 shrink-0"
                     >
                       <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
@@ -1857,7 +1890,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                             ? `Entregó ${item.entregado_por_nombre || 'Encargado'} · ${formatDateTimeShort(
                                 item.entregado_at
                               )} · Esperando recibido`
-                            : 'Escaneá el QR o confirmá entrega desde /qr'}
+                            : 'Escaneá el QR o confirmá la entrega desde el celular'}
                         </p>
                       </>
                     ) : (
@@ -1866,7 +1899,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
                           ÚLTIMA ETAPA · LISTO EGRESO
                         </span>
                         <p className="text-[10.5px] text-zinc-400 leading-snug">
-                          Sin siguiente zona en timeline
+                          Sin próxima zona asignada
                         </p>
                       </>
                     )}

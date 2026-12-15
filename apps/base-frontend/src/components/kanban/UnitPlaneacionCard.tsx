@@ -3,6 +3,7 @@ import { History, Loader2, MapPin, Navigation, Pin, User, X } from 'lucide-react
 import { toast } from 'sonner';
 import type { CircuitoTimelineStep, PlaneacionCard, ProcesoNota } from '../../types/planeacion';
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
+import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
@@ -293,8 +294,18 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       (card.box_name && card.box_name !== 'Sin Box' ? card.box_name : '')
     : card.box_name || '';
 
+  const isEstacionado =
+    isPreasignadoHold &&
+    !isUnfinalizedPreasignado &&
+    (card.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(card.estacionamiento_nombre));
+
+  const isApproaching =
+    isReservado || (isPreasignadoHold && card.ubicacion_actual_estado === 'RESERVADO');
+
   const locationMeta = resolveLocationMeta({
     isHold: isPreasignadoHold,
+    isEstacionado,
+    isApproaching,
     isFinalizado,
     isReservado,
     isTrabajando,
@@ -340,15 +351,17 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
 
   const hasPriorOrOtherIntervention =
     isPreasignadoHold &&
-    (isUnfinalizedPreasignado || Boolean(lastZone || card.salida_previa_at));
-  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizado;
+    (isUnfinalizedPreasignado || isEstacionado || Boolean(lastZone || card.salida_previa_at));
+  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizado || isApproaching;
   const interventionAccent: InterventionBadgeAccent = isFinalizado
     ? resolveFinalizadoBadgeAccent({
         isEntregado: isFinalizadoEntregado,
       })
+    : isApproaching
+    ? 'sky'
     : isUnfinalizedPreasignado
     ? 'amber'
-    : isEntregaEnCamino
+    : isEstacionado || isEntregaEnCamino
     ? 'sky'
     : card.ubicacion_interrumpida
     ? 'danger'
@@ -366,25 +379,6 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     isHold: isPreasignadoHold,
     encargadoConfirmadoAt: card.encargado_confirmado_at,
   });
-
-  const hasReservadoPriorIntervention =
-    isReservado &&
-    Boolean(
-      card.salida_origen_zone &&
-        card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
-        card.salida_previa_at
-    );
-  const reservadoPriorTimestampMeta = hasReservadoPriorIntervention
-    ? resolveCardTimestampMeta({
-        isHold: true,
-        isReservado: false,
-        isTrabajando: false,
-        isFinalizado: false,
-        enProcesoActivo: false,
-        liberadoCircuito: true,
-        salidaPreviaAt: card.salida_previa_at,
-      })
-    : null;
 
   const statusDotClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
@@ -591,7 +585,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           }
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error registrando nota');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos guardar la nota. Intentá de nuevo.'));
       } finally {
         setIsSubmitting(false);
       }
@@ -930,7 +924,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
 
               {isPinned && (
                 <span
-                  title="Card fijada · Clic para desfijar"
+                  title="Fijada · Hacé clic para soltar"
                   className={`inline-flex items-center justify-center w-4 h-4 shrink-0 ${toneTheme.pinIconText}`}
                 >
                   <Pin
@@ -958,8 +952,8 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                     onUndoCard?.(card);
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
-                  title="Deshacer card"
-                  aria-label={`Deshacer card de unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'}`}
+                  title="Quitar de esta zona"
+                  aria-label={`Quitar unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'} de esta zona`}
                   className={`w-5 h-5 rounded inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 ${toneTheme.undoButton}`}
                 >
                   <X size={12} strokeWidth={2.25} aria-hidden="true" focusable="false" />
@@ -995,9 +989,29 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
               theme="light"
               accent={interventionAccent}
               locationLabel={locationMeta.shortLabel}
-              locationKind={isUnfinalizedPreasignado ? 'other_zone' : 'last_intervention'}
-              zoneName={isFinalizado ? card.zone_name || 'Sin Zona' : lastZone || 'Sin Zona'}
-              boxName={isFinalizado ? card.box_name || '' : lastBox || 'Sin Box'}
+              locationKind={
+                isApproaching
+                  ? 'approaching'
+                  : isUnfinalizedPreasignado
+                  ? 'other_zone'
+                  : isEstacionado
+                  ? 'parked'
+                  : 'last_intervention'
+              }
+              zoneName={
+                isApproaching
+                  ? card.acercandose_zone_name || lastZone || card.zone_name || 'Sin Zona'
+                  : isFinalizado
+                  ? card.zone_name || 'Sin Zona'
+                  : lastZone || 'Sin Zona'
+              }
+              boxName={
+                isApproaching || isEstacionado
+                  ? ''
+                  : isFinalizado
+                  ? card.box_name || ''
+                  : lastBox || 'Sin Box'
+              }
               timestampMeta={timestampMeta}
               userName={interventionResponsable}
             />
@@ -1018,7 +1032,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                 >
                   <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX</span>
                   <span className="font-extrabold font-mono truncate text-zinc-950">
-                    {isReservado ? 'Sin Box' : lastBox || 'Sin Box'}
+                    {lastBox || 'Sin Box'}
                   </span>
                 </span>
               </div>
@@ -1035,20 +1049,6 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                   title={timestampMeta.tooltip}
                 />
               </div>
-
-              {hasReservadoPriorIntervention && reservadoPriorTimestampMeta && (
-                <CardInterventionBadge
-                  theme="light"
-                  accent="emerald"
-                  locationLabel="ÚLT. INTERVENCIÓN"
-                  locationKind="last_intervention"
-                  zoneName={card.salida_origen_zone || 'Zona previa'}
-                  boxName={card.salida_origen_box}
-                  timestampMeta={reservadoPriorTimestampMeta}
-                  userName={card.salida_origen_responsable}
-                  className="mt-0.5"
-                />
-              )}
             </>
           )}
 

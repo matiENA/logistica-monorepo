@@ -164,7 +164,7 @@ export function syncAndroidPushWithRetry(
     if (!diag) return;
     if (!diag.notificationsEnabled || !diag.notificationsGranted || diag.channelImportance === 0) {
       warnOnce(
-        'Notificaciones desactivadas en Ajustes de Android para Base QR (habilitá el permiso o el canal "Asignaciones de Zona").'
+        'Tenés las notificaciones desactivadas en el teléfono. Activalas en Ajustes para recibir avisos de tu zona.'
       );
     }
   };
@@ -177,7 +177,7 @@ export function syncAndroidPushWithRetry(
       if (ok) {
         checkPermissionsWarning();
       } else if (isFinalCheck) {
-        warnOnce('No se pudo registrar este teléfono para push en el servidor. Probá reabrir Base QR.');
+        warnOnce('No pudimos activar los avisos en este teléfono. Cerrá y volvé a abrir Base QR.');
       }
       return;
     }
@@ -186,14 +186,9 @@ export function syncAndroidPushWithRetry(
       retryAndroidFcmToken();
     }
     if (isFinalCheck) {
-      const diag = getAndroidPushDiagnostics();
-      if (diag?.lastError) {
-        warnOnce(`Push FCM sin token en este equipo (${diag.lastError}).`);
-      } else if (diag && !diag.hasFirebaseApp) {
-        warnOnce('Esta compilación de Base QR no tiene Firebase FCM activo.');
-      } else {
-        warnOnce('No se obtuvo token FCM en este equipo (verificá Google Play Services y conexión).');
-      }
+      warnOnce(
+        'No pudimos conectar los avisos automáticos en este equipo. Revisá que tenga internet o avisale a soporte.'
+      );
     }
   };
 

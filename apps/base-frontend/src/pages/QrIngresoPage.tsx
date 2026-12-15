@@ -42,12 +42,13 @@ import {
   type QrBottomSheetState,
 } from '../components/qr/QrActionBottomSheet';
 import { splitHourAndDate } from '../components/common/CardTimestamp';
+import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 
 type ScanPhase = 'scan' | 'resolving' | 'post_scan';
 
 const TAB_TITLES: Record<FieldTab, string> = {
   scanner: 'Escáner QR',
-  pendientes: 'Pendientes y En Zona',
+  pendientes: 'Pendientes',
   boxes: 'Boxes',
   terminados: 'Terminados',
 };
@@ -343,7 +344,7 @@ export const QrIngresoPage: React.FC = () => {
           handleUnauthorized(err.message);
           return;
         }
-        const msg = err instanceof Error ? err.message : 'No se pudo consultar el tractor.';
+        const msg = toFriendlyErrorMessage(err, 'No pudimos consultar esa patente. Intentá de nuevo.');
         setScanError(msg);
         toast.error(msg);
         setScanPhase('scan');
@@ -356,7 +357,7 @@ export const QrIngresoPage: React.FC = () => {
   useEffect(() => {
     if (!sessionUser) return;
     const unsubToken = syncAndroidPushWithRetry(sessionUser, (msg) => {
-      toast.warning('Notificaciones Push', { description: msg, duration: 10000 });
+      toast.warning('Avisos en el teléfono', { description: msg, duration: 10000 });
     });
     const onAndroidNavigate = (ev: Event) => {
       const detail = (ev as CustomEvent<{ tab?: string; holdId?: string }>).detail;
@@ -392,7 +393,7 @@ export const QrIngresoPage: React.FC = () => {
         void lookupDominio(dom);
       } else {
         setActiveTab('scanner');
-        setScanError('QR inválido: no contiene un dominioTractor válido.');
+        setScanError('Este código QR no corresponde a un tractor válido. Probá buscar la patente en "Manual".');
       }
       return;
     }
@@ -426,7 +427,7 @@ export const QrIngresoPage: React.FC = () => {
         }
         await refreshBoard(true);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'No se pudo completar tu asignación.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha. Intentá de nuevo.'));
       } finally {
         setBusyAsignacionProcesoId(null);
       }
@@ -474,6 +475,8 @@ export const QrIngresoPage: React.FC = () => {
     tractorN: string | null;
     semiN: string | null;
     registrarLlegadaZona: boolean;
+    estacionamientoId?: string | null;
+    estacionamientoNombre?: string | null;
   }) => {
     if (!resolved || !resolved.found) return;
     const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
@@ -485,16 +488,24 @@ export const QrIngresoPage: React.FC = () => {
         tractorN: options.tractorN,
         semiN: options.semiN,
         registrarLlegadaZona: options.registrarLlegadaZona,
+        estacionamientoId: options.estacionamientoId ?? null,
       });
 
       await refreshBoard(true);
+      const parkedName =
+        res.estacionamiento?.estacionamiento_nombre || options.estacionamientoNombre || null;
+      const parkedAt = res.estacionamiento?.llegada_at || res.ingreso_at;
       setDoneFeedback({
-        title: options.registrarLlegadaZona
+        title: parkedName
+          ? `Ingreso a Base · Estacionado en ${parkedName}`
+          : options.registrarLlegadaZona
           ? `Ingreso a Base + Llegada a ${res.llegada_zona?.zone_name || zoneLabel}`
           : 'Ingreso a Base registrado',
-        subtitle: options.registrarLlegadaZona
+        subtitle: parkedName
+          ? `Estacionado en ${parkedName} · ${formatShortTime(parkedAt)}`
+          : options.registrarLlegadaZona
           ? `Unidad en zona en ${res.llegada_zona?.zone_name || zoneLabel} · ${formatShortTime(res.ingreso_at)}`
-          : `Circuito abierto en planta · ${formatShortTime(res.ingreso_at)}`,
+          : `Ya figura dentro de Base · ${formatShortTime(res.ingreso_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: res.tractor_n ?? options.tractorN,
@@ -502,7 +513,9 @@ export const QrIngresoPage: React.FC = () => {
         nextTabHint: options.registrarLlegadaZona ? 'pendientes' : null,
       });
       toast.success(
-        options.registrarLlegadaZona
+        parkedName
+          ? `Ingreso + Estacionado en ${parkedName}: ${dominioToSubmit}`
+          : options.registrarLlegadaZona
           ? `Ingreso + Llegada registrados: ${dominioToSubmit}`
           : `Ingreso a Base registrado: ${dominioToSubmit}`
       );
@@ -511,7 +524,7 @@ export const QrIngresoPage: React.FC = () => {
         handleUnauthorized(err.message);
         return;
       }
-      const msg = err instanceof Error ? err.message : 'No se pudo completar el ingreso.';
+      const msg = toFriendlyErrorMessage(err, 'No pudimos registrar el ingreso. Intentá de nuevo.');
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -546,7 +559,7 @@ export const QrIngresoPage: React.FC = () => {
         handleUnauthorized(err.message);
         return;
       }
-      const msg = err instanceof Error ? err.message : 'No se pudo registrar la llegada.';
+      const msg = toFriendlyErrorMessage(err, 'No pudimos registrar la llegada. Intentá de nuevo.');
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -567,7 +580,7 @@ export const QrIngresoPage: React.FC = () => {
         title: res.mi_tarea_completada
           ? 'Salida y tarea registradas'
           : 'Salida de Zona registrada',
-        subtitle: `Proceso finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
+        subtitle: `Trabajo finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
@@ -584,7 +597,7 @@ export const QrIngresoPage: React.FC = () => {
         handleUnauthorized(err.message);
         return;
       }
-      const msg = err instanceof Error ? err.message : 'No se pudo registrar la salida.';
+      const msg = toFriendlyErrorMessage(err, 'No pudimos registrar la salida. Intentá de nuevo.');
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -616,7 +629,7 @@ export const QrIngresoPage: React.FC = () => {
         handleUnauthorized(err.message);
         return;
       }
-      const msg = err instanceof Error ? err.message : 'No se pudo confirmar la entrega.';
+      const msg = toFriendlyErrorMessage(err, 'No pudimos confirmar la entrega. Intentá de nuevo.');
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -834,7 +847,6 @@ export const QrIngresoPage: React.FC = () => {
             </div>
           ) : (
             <QrPendientesReservadosTab
-              reservados={reservados}
               pendientes={pendientes}
               currentUserId={sessionUser.id}
               zoneName={liveZoneName}
@@ -842,14 +854,6 @@ export const QrIngresoPage: React.FC = () => {
               busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}
               onCompleteAsignacion={handleCompleteAsignacion}
-              onAssignBoxFromReservado={(card, preferredEstado) =>
-                setSheet({
-                  kind: 'assign_box',
-                  presetCard: card,
-                  presetEstado: preferredEstado,
-                })
-              }
-              onOpenReservadoActions={(card) => setSheet({ kind: 'unit_card', card })}
               onOpenPendienteActions={(hold) => setSheet({ kind: 'unit_hold', hold })}
               onGoToScanner={() => {
                 resetScannerFlow();

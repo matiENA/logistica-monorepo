@@ -183,7 +183,7 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
     return (
       <div
         role="list"
-        aria-label="Timeline completo de procesos del circuito"
+        aria-label="Recorrido de la unidad en planta"
         data-timeline-mode="expanded"
         onClick={(e) => e.stopPropagation()}
         className={`w-full border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}
@@ -392,14 +392,14 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
   const collapsedSummaryTitle = hasCollapsedSummary
     ? `${collapsedTerminados.length} terminados: ${collapsedTerminados
         .map((s) => s.zone_name || 'Zona')
-        .join(' → ')} (Clic en la card para ver completo)`
+        .join(' → ')} (Hacé clic en la unidad para ver todo el recorrido)`
     : '';
   const collapsedOffset = collapsedTerminados.length;
 
   return (
     <div
       role="list"
-      aria-label="Timeline de procesos del circuito"
+      aria-label="Recorrido de la unidad en planta"
       data-timeline-mode="compact"
       onClick={(e) => e.stopPropagation()}
       className={`flex items-center w-full overflow-hidden border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}

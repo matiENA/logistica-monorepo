@@ -253,6 +253,11 @@ export function usePlaneacionKanban(enabled = true) {
         liberado_circuito: liberadoCircuito,
         ubicacion_actual_box: ubicacionBox,
         ubicacion_actual_zone: ubicacionZone,
+        acercandose_zone_name:
+          h.acercandose_zone_name ??
+          (activeUnfinalized && !activeUnfinalized.inicio_at
+            ? activeUnfinalized.acercandose_zone_name || activeUnfinalized.zone_name || null
+            : null),
         ubicacion_actual_at: ubicacionAt,
         ubicacion_actual_estado: ubicacionEstado,
         ubicacion_responsable:
@@ -264,6 +269,9 @@ export function usePlaneacionKanban(enabled = true) {
                 ubicacionResponsable: activeUnfinalized.ubicacion_responsable,
               })
             : null),
+        estacionamiento_id: h.estacionamiento_id ?? null,
+        estacionamiento_nombre: h.estacionamiento_nombre ?? null,
+        estacionado_at: h.estacionado_at ?? null,
         ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         entrega_en_camino: Boolean(h.entrega_en_camino),
         entregado_at: h.entregado_at ?? null,
@@ -291,6 +299,9 @@ export function usePlaneacionKanban(enabled = true) {
         (c.semi_n || '').toLowerCase().includes(q) ||
         c.box_name.toLowerCase().includes(q) ||
         c.zone_name.toLowerCase().includes(q) ||
+        (c.estacionamiento_nombre || '').toLowerCase().includes(q) ||
+        (c.ubicacion_actual_zone || '').toLowerCase().includes(q) ||
+        (c.acercandose_zone_name || '').toLowerCase().includes(q) ||
         c.n_ute.toLowerCase().includes(q) ||
         (c.encargado_nombre || '').toLowerCase().includes(q) ||
         (c.ubicacion_responsable || '').toLowerCase().includes(q) ||
@@ -428,22 +439,29 @@ export function usePlaneacionKanban(enabled = true) {
         semi_n: circ.semi_n ?? null,
         modalidad_tracking: circ.modalidad_tracking,
         zone_id: circ.ultima_ubicacion_zone_id ?? null,
-        zone_name: circ.ultima_ubicacion_zone || 'Sin asignar',
+        zone_name: circ.estacionamiento_nombre || circ.ultima_ubicacion_zone || 'Sin asignar',
         box_id: null,
-        box_name: circ.ultima_ubicacion_box || '',
-        ubicacion_actual_zone: circ.ultima_ubicacion_zone ?? null,
-        ubicacion_actual_box: circ.ultima_ubicacion_box ?? null,
-        ubicacion_actual_at: circ.ultima_ubicacion_at ?? null,
-        ubicacion_actual_estado: circ.ultima_ubicacion_at
-          ? circ.ultimo_proceso_interrumpido
-            ? 'INTERRUMPIDO'
-            : 'FINALIZADO'
-          : null,
-        ubicacion_responsable: circ.ultima_ubicacion_responsable ?? null,
+        box_name: circ.estacionamiento_nombre ? '' : circ.ultima_ubicacion_box || '',
+        ubicacion_actual_zone: circ.estacionamiento_nombre || circ.ultima_ubicacion_zone || null,
+        ubicacion_actual_box: circ.estacionamiento_nombre ? null : circ.ultima_ubicacion_box ?? null,
+        ubicacion_actual_at: circ.estacionado_at || circ.ultima_ubicacion_at || null,
+        ubicacion_actual_estado:
+          circ.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(circ.estacionamiento_nombre)
+            ? 'ESTACIONADO'
+            : circ.ultima_ubicacion_at
+            ? circ.ultimo_proceso_interrumpido
+              ? 'INTERRUMPIDO'
+              : 'FINALIZADO'
+            : null,
+        ubicacion_responsable:
+          circ.estacionado_por_nombre || circ.ultima_ubicacion_responsable || null,
+        estacionamiento_id: circ.estacionamiento_id ?? null,
+        estacionamiento_nombre: circ.estacionamiento_nombre ?? null,
+        estacionado_at: circ.estacionado_at ?? null,
         ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
         cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
         created_at: circ.ingreso_at,
-        timestamp: circ.ultima_ubicacion_at || circ.ingreso_at,
+        timestamp: circ.estacionado_at || circ.ultima_ubicacion_at || circ.ingreso_at,
         notes: circ.notes || [],
         notes_count: circ.notes_count ?? circ.notes?.length ?? 0,
         ultima_tarea: lastNote?.texto || null,
@@ -534,8 +552,10 @@ export function usePlaneacionKanban(enabled = true) {
           modalidad_tracking: a.modalidad_tracking,
           zone_id: a.zone_id,
           zone_name: a.zone_name,
+          acercandose_zone_name: a.acercandose_zone_name ?? a.zone_name,
           box_id: a.box_id || null,
           box_name: a.box_name || '',
+          ubicacion_responsable: a.ubicacion_responsable ?? null,
           timestamp: a.llegada_at,
           notes: a.notes || [],
           notes_count: a.notes_count ?? a.notes?.length ?? 0,
@@ -610,6 +630,7 @@ export function usePlaneacionKanban(enabled = true) {
             !h.en_proceso_activo && Boolean(h.liberado_circuito ?? h.salida_previa_at),
           ubicacion_actual_box: h.ubicacion_actual_box || h.salida_origen_box || null,
           ubicacion_actual_zone: h.ubicacion_actual_zone || h.salida_origen_zone || null,
+          acercandose_zone_name: h.acercandose_zone_name ?? null,
           ubicacion_actual_at: h.ubicacion_actual_at ?? h.salida_previa_at ?? null,
           ubicacion_actual_estado: h.ubicacion_actual_estado ?? null,
           ubicacion_responsable: h.ubicacion_responsable || null,

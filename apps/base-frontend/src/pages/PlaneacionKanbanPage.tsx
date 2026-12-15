@@ -31,6 +31,7 @@ import {
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { CoordinacionConfirmTerminarModal } from '../components/kanban/CoordinacionConfirmTerminarModal';
 import { CoordinacionConfirmUndoModal } from '../components/kanban/CoordinacionConfirmUndoModal';
+import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import {
   COORDINACION_AUTH_STORAGE_KEY,
   PlaneacionApiError,
@@ -452,7 +453,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         forceAuthLogout(err.message);
         return;
       }
-      toast.error(err instanceof Error ? err.message : 'No se pudo deshacer la card');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos quitar la unidad de la zona.'));
     }
   }, [pendingUndoCard, optimisticUndoCard, rollbackBoard, forceAuthLogout]);
 
@@ -477,7 +478,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           return null;
         }
         toast.error(
-          err instanceof Error ? err.message : 'No se pudo incorporar la unidad al circuito'
+          toFriendlyErrorMessage(err, 'No pudimos ingresar la unidad al tablero.')
         );
         refresh();
         return null;
@@ -535,7 +536,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           setAuthStatus('unauthenticated');
           return;
         }
-        toast.error(err instanceof Error ? err.message : 'Error al reordenar zonas del circuito');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos cambiar el orden de las zonas.'));
       }
     },
     [optimisticReorderCircuitoTimeline, rollbackBoard]
@@ -556,7 +557,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           return;
         }
         toast.error(
-          err instanceof Error ? err.message : 'No se pudo actualizar el número de circuito'
+          toFriendlyErrorMessage(err, 'No pudimos guardar el número de OT.')
         );
       }
     },
@@ -681,7 +682,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           forceAuthLogout(err.message);
           return;
         }
-        toast.error(err instanceof Error ? err.message : 'Error asignando unidad a zona');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos asignar la unidad a la zona.'));
       }
       return;
     }
@@ -716,7 +717,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           forceAuthLogout(err.message);
           return;
         }
-        toast.error(err instanceof Error ? err.message : 'Error preasignando unidad');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos preasignar la unidad en esta zona.'));
       }
       return;
     }
@@ -744,7 +745,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
             forceAuthLogout(err.message);
             return;
           }
-          toast.error(err instanceof Error ? err.message : 'Error trasladando unidad a preasignado');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos trasladar la unidad a preasignado.'));
         }
         return;
       }
@@ -777,7 +778,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           forceAuthLogout(err.message);
           return;
         }
-        toast.error(err instanceof Error ? err.message : 'Error preasignando unidad activa');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos preasignar la unidad en esta zona.'));
       }
       return;
     }
@@ -964,7 +965,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           ? `Trabajando · ${zName}`
           : 'Trabajando';
       } else {
-        sourceStageLabel = zName ? `Esperando Box · ${zName}` : 'Esperando Box';
+        sourceStageLabel = zName ? `Acercándose · ${zName}` : 'Acercándose';
       }
     }
 
@@ -1005,7 +1006,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         const pendingAlta = pendingAltaByTempIdRef.current.get(finalCircuitoId);
         const created = pendingAlta ? await pendingAlta : null;
         if (!created?.circuito_id) {
-          throw new Error('No se pudo resolver el circuito recién creado para finalizarlo.');
+          throw new Error('Todavía se está registrando el ingreso. Esperá un segundo y volvé a intentar.');
         }
         finalCircuitoId = created.circuito_id;
       }
@@ -1016,7 +1017,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         const fallbackProcesoId =
           pending.payload.procesoId || pending.payload.holdId || null;
         if (!fallbackProcesoId || String(fallbackProcesoId).startsWith('temp_')) {
-          throw new Error('No se pudo identificar el circuito de la unidad para finalizar.');
+          throw new Error('Todavía se está registrando la unidad. Esperá un segundo y volvé a intentar.');
         }
         await actualizarProceso(String(fallbackProcesoId), { action: 'ARCHIVAR' });
       }
@@ -1043,7 +1044,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         forceAuthLogout(err.message);
         return;
       }
-      toast.error(err instanceof Error ? err.message : 'Error al finalizar el circuito');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos finalizar el circuito.'));
     } finally {
       setIsTerminating(false);
     }
@@ -1144,8 +1145,8 @@ export const PlaneacionKanbanPage: React.FC = () => {
             </div>
           ) : columns.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-zinc-600 gap-2">
-              <span className="text-sm font-bold">Sin zonas configuradas en base.zones</span>
-              <span className="text-xs">Agregá zonas y boxes para visualizar columnas.</span>
+              <span className="text-sm font-bold">Todavía no hay zonas cargadas</span>
+              <span className="text-xs">Cuando se configuren las zonas y boxes vas a ver las columnas acá.</span>
             </div>
           ) : (
             <div className="flex flex-row items-stretch flex-1 min-h-0 h-full gap-0 w-max">
@@ -1343,7 +1344,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           type="button"
                           onClick={() => toggleZoneSection(col.id, 'EN_ESPERA')}
                           aria-expanded={isEnEsperaOpen}
-                          title={`En zona y preasignadas para ${col.title}`}
+                          title={`Acercándose y preasignadas para ${col.title}`}
                           className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
@@ -1371,7 +1372,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             }`}
                           >
                             <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
-                              En zona y preasignadas para {col.title}
+                              Acercándose y preasignadas para {col.title}
                             </span>
                           </div>
                         </button>
@@ -1503,10 +1504,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       className="text-zinc-500 mb-2"
                     />
                     <span className="text-xs font-bold text-zinc-800 uppercase tracking-wide">
-                      Fin del flow · Egreso Planta
+                      Egreso de planta
                     </span>
                     <p className="text-[11px] text-zinc-600 mt-1 leading-snug">
-                      Arrastrá aquí cualquier card para finalizar el circuito y terminar todos los procesos de la unidad en esta instancia.
+                      Arrastrá una unidad acá cuando termine su recorrido para cerrar el circuito.
                     </p>
                   </div>
                 ) : (
@@ -1678,7 +1679,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       Confirmar asignación en {displayDrop.zoneName}
                     </h3>
                     <p className="text-xs text-zinc-600 mt-0.5">
-                      Elegí uno o varios encargados de la zona (1 única card):
+                      Elegí uno o más encargados para esta unidad:
                     </p>
                   </div>
                 </div>

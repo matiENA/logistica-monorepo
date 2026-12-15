@@ -9,7 +9,6 @@ import {
   Loader2,
   MessageSquare,
   QrCode,
-  RotateCcw,
   Send,
   UserMinus,
   UserPlus,
@@ -50,6 +49,7 @@ import {
   resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
+import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
 
 export type QrBottomSheetState =
   | { kind: 'unit_card'; card: PlaneacionCard; estadoActual?: EstadoBox | null }
@@ -82,10 +82,7 @@ interface QrActionBottomSheetProps {
 type ConfirmUnitAction =
   | { type: 'toggle_estado'; nextEstado: EstadoBox }
   | { type: 'change_box'; targetBox: TallerBoxSlot; nextEstado: EstadoBox }
-  | { type: 'volver_reservado' }
-  | { type: 'pasar_reservado' }
   | { type: 'finalizar' }
-  | { type: 'reabrir_reservado' }
   | { type: 'reabrir_box'; targetBox: TallerBoxSlot; nextEstado: EstadoBox }
   | { type: 'confirmar_entrega'; destinoZoneId: string; destinoZoneName: string }
   | null;
@@ -288,7 +285,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       const list = await fetchProcesoNotasQr(activeProcesoId);
       setNotes(list);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'No se pudieron cargar las notas.');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos cargar las notas.'));
     } finally {
       setNotesLoading(false);
     }
@@ -305,7 +302,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       await onMutationSuccess();
       toast.success('Nota agregada');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Error guardando nota.');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos guardar la nota. Intentá de nuevo.'));
     } finally {
       setNoteSending(false);
     }
@@ -317,7 +314,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#070A0F] p-3.5 space-y-3">
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-            Notas del circuito
+            Notas de la unidad
           </p>
           {notesLoading && (
             <Loader2 className="w-4 h-4 animate-spin text-slate-500" strokeWidth={2} />
@@ -391,7 +388,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             : `${op.nombre_usuario} movido a disponibles (Sin box)`
         );
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error reasignando operario.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos cambiar el box del operario.'));
       } finally {
         setBusyOperarioId(null);
       }
@@ -572,7 +569,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         );
         onClose();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error pasando a Terminados.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos pasar la unidad a Terminados.'));
       } finally {
         setBusy(false);
       }
@@ -589,7 +586,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               Sacar de {boxName} y pasar a Terminados
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-300">
-              Se registrará la salida del proceso en tu zona.
+              Se registrará que terminó el trabajo en tu zona.
             </p>
           </div>
 
@@ -642,7 +639,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 <span className="block text-xs text-slate-600 dark:text-slate-300">
                   {completeOwnTaskOnFinish
                     ? 'Cierra tu tarea junto con Terminados en 1 solo paso.'
-                    : 'Tu tarea quedará pendiente en el circuito.'}
+                    : 'Tu tarea seguirá pendiente en esta zona.'}
                 </span>
               </span>
             </button>
@@ -709,12 +706,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         if (confirmAction.type === 'confirmar_entrega') {
           await confirmarEntregaProcesoQr(card.proceso_id, confirmAction.destinoZoneId);
           toast.success(`Entrega confirmada hacia ${confirmAction.destinoZoneName}`);
-        } else if (confirmAction.type === 'reabrir_reservado') {
-          await actualizarProcesoQr(card.proceso_id, {
-            action: 'REABRIR',
-            targetEstado: 'LLEGADA',
-          });
-          toast.success('Unidad reabierta en En Zona');
         } else if (confirmAction.type === 'reabrir_box') {
           await actualizarProcesoQr(card.proceso_id, {
             action: 'REABRIR',
@@ -730,7 +721,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         await onMutationSuccess();
         onClose();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error ejecutando la acción.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
       } finally {
         setBusy(false);
       }
@@ -838,7 +829,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   onClose();
                 } catch (err) {
                   toast.error(
-                    err instanceof Error ? err.message : 'No se pudo completar tu tarea.'
+                    toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha. Intentá de nuevo.')
                   );
                 } finally {
                   setBusyAsignacionId(null);
@@ -855,7 +846,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   <UnitQrCode dominioTractor={card.tractor_plate} size={176} />
                   <div className="space-y-0.5">
                     <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                      QR de traspaso (Mobile × Mobile)
+                      Código QR para entregar a otra zona
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-300">
                       {nextDestName
@@ -866,7 +857,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 </>
               ) : (
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Unidad solo semi · Confirmá entrega manualmente hacia la zona destino.
+                  Esta unidad no tiene tractor acoplado. Confirmá la entrega con el botón de abajo.
                 </p>
               )}
             </div>
@@ -888,8 +879,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <p className="text-sm font-semibold text-slate-900 dark:text-white text-center">
                 {confirmAction.type === 'confirmar_entrega'
                   ? `¿Confirmás la entrega de esta unidad hacia ${confirmAction.destinoZoneName}?`
-                  : confirmAction.type === 'reabrir_reservado'
-                  ? '¿Confirmás reabrir esta unidad en En Zona?'
                   : confirmAction.type === 'reabrir_box'
                   ? `¿Confirmás reabrir en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
                   : ''}
@@ -1059,14 +1048,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmAction({ type: 'reabrir_reservado' })}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base inline-flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
-                <span>{isFromMyZone ? 'Reabrir en En Zona' : 'Ingresar en En Zona'}</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => void handleToggleNotes()}
                 className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 font-medium text-base inline-flex items-center justify-center gap-2"
               >
@@ -1118,7 +1099,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         toast.success(`Unidad ingresada a ${selectedBox.box_name} (${selectedEstado})`);
         onClose();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'No se pudo asignar al box.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos asignar la unidad al box.'));
       } finally {
         setBusy(false);
       }
@@ -1147,7 +1128,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               {unitChoicesCount === 0 ? (
                 <div className="rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-4 text-center space-y-3">
                   <p className="text-sm text-slate-600 dark:text-slate-300">
-                    No hay unidades En Zona ni Pendientes en esta zona.
+                    No hay unidades pendientes en esta zona.
                   </p>
                   <button
                     type="button"
@@ -1273,9 +1254,15 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             />
                           )}
                         </div>
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
-                          Pendiente
-                        </span>
+                        {hold.ubicacion_actual_estado === 'RESERVADO' ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200 shrink-0">
+                            Acercándose
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+                            Pendiente
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1427,21 +1414,15 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     );
   }
 
-  // MODO 2: Acciones sobre unidad Pendiente (Hold)
+  // MODO 2: Acciones sobre unidad Pendiente (Hold / Acercándose)
   if (sheet.kind === 'unit_hold') {
     const { hold } = sheet;
+    const isApproachingHold = hold.ubicacion_actual_estado === 'RESERVADO';
     const executeHoldAction = async () => {
       if (!confirmAction) return;
       setBusy(true);
       try {
-        if (confirmAction.type === 'pasar_reservado') {
-          await activarHoldQr(hold.hold_id, {
-            boxId: null,
-            iniciarInmediato: false,
-            estado: null,
-          });
-          toast.success('Unidad pasada a Reservado');
-        } else if (confirmAction.type === 'change_box') {
+        if (confirmAction.type === 'change_box') {
           await activarHoldQr(hold.hold_id, {
             boxId: confirmAction.targetBox.box_id,
             iniciarInmediato: true,
@@ -1452,7 +1433,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         await onMutationSuccess();
         onClose();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error ejecutando acción.');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
       } finally {
         setBusy(false);
       }
@@ -1464,8 +1445,14 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         closeDisabled={busy}
         onClose={onClose}
         header={
-          <span className="inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            Pendiente · Preasignado
+          <span
+            className={`inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full ${
+              isApproachingHold
+                ? 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200'
+                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+            }`}
+          >
+            {isApproachingHold ? 'Pendiente · Acercándose' : 'Pendiente · Preasignado'}
           </span>
         }
       >
@@ -1507,11 +1494,17 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
             const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
             const isEnOtraZona = Boolean(hold.en_proceso_activo);
-            const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
+            const isEstacionado =
+              !isApproachingHold &&
+              !isEnOtraZona &&
+              (hold.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(hold.estacionamiento_nombre));
+            const isFreed = !isApproachingHold && !isEnOtraZona && Boolean(hold.liberado_circuito);
             const locMeta = resolveLocationMeta({
               isHold: true,
+              isEstacionado,
+              isApproaching: isApproachingHold,
               isFinalizado: false,
-              isReservado: false,
+              isReservado: isApproachingHold,
               isTrabajando: false,
               enProcesoActivo: isEnOtraZona,
               originZone,
@@ -1519,7 +1512,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             });
             const tzMeta = resolveCardTimestampMeta({
               isHold: true,
-              isReservado: false,
+              isReservado: isApproachingHold,
               isTrabajando: false,
               isFinalizado: false,
               isInterrumpido: Boolean(hold.ubicacion_interrumpida),
@@ -1530,11 +1523,14 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               ubicacionActualEstado: hold.ubicacion_actual_estado,
               createdAt: hold.created_at,
             });
-            const hasPriorOrOtherBox = isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
+            const hasPriorOrOtherBox =
+              isApproachingHold || isEnOtraZona || isEstacionado || Boolean(originZone || hold.salida_previa_at);
             if (hasPriorOrOtherBox) {
-              const accent = isEnOtraZona
+              const accent = isApproachingHold
+                ? 'sky'
+                : isEnOtraZona
                 ? 'amber'
-                : hold.entrega_en_camino
+                : isEstacionado || hold.entrega_en_camino
                 ? 'sky'
                 : hold.ubicacion_interrumpida
                 ? 'danger'
@@ -1548,10 +1544,20 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   density="comfortable"
                   locationLabel={locMeta.shortLabel}
                   locationKind={
-                    locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
+                    isApproachingHold
+                      ? 'approaching'
+                      : locMeta.mode === 'ACTIVA_OTRA_ZONA'
+                      ? 'other_zone'
+                      : locMeta.mode === 'ESTACIONADO'
+                      ? 'parked'
+                      : 'last_intervention'
                   }
-                  zoneName={originZone || hold.zone_name || 'Sin Zona'}
-                  boxName={originBox}
+                  zoneName={
+                    isApproachingHold
+                      ? hold.acercandose_zone_name || originZone || hold.zone_name || 'Sin Zona'
+                      : originZone || hold.zone_name || 'Sin Zona'
+                  }
+                  boxName={isApproachingHold || isEstacionado ? '' : originBox}
                   timestampMeta={tzMeta}
                   userName={hold.ubicacion_responsable}
                 />
@@ -1589,9 +1595,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           {confirmAction ? (
             <div className="rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-4 space-y-3">
               <p className="text-sm font-semibold text-slate-900 dark:text-white text-center">
-                {confirmAction.type === 'pasar_reservado'
-                  ? 'Confirmar llegada a zona'
-                  : confirmAction.type === 'change_box'
+                {confirmAction.type === 'change_box'
                   ? `¿Confirmás ingresar directo a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
                   : ''}
               </p>
@@ -1670,17 +1674,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <div className="flex flex-col gap-2.5">
               {Boolean(hold.en_proceso_activo) && (
                 <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2.5 text-xs font-medium text-amber-950 dark:text-amber-100">
-                  Bloqueada en {hold.ubicacion_actual_zone || 'otra zona'}: la unidad debe pasar a TERMINADO antes de poder recibirla.
+                  Todavía está trabajando en {hold.ubicacion_actual_zone || 'otra zona'}. Vas a poder recibirla apenas terminen allá.
                 </div>
               )}
-              <button
-                type="button"
-                disabled={Boolean(hold.en_proceso_activo)}
-                onClick={() => setConfirmAction({ type: 'pasar_reservado' })}
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-base"
-              >
-                Confirmar recepción
-              </button>
               <button
                 type="button"
                 disabled={Boolean(hold.en_proceso_activo)}
@@ -1688,9 +1684,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-slate-900 dark:text-slate-100 font-semibold text-base"
+                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] border border-transparent text-white font-semibold text-base transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
               >
-                Ingresar directo a Box
+                Asignar Box
               </button>
               <button
                 type="button"
@@ -1738,9 +1734,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           usuariosIds: getBoxOperarioIds(confirmAction.targetBox),
         });
         toast.success(`Unidad en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})`);
-      } else if (confirmAction.type === 'volver_reservado') {
-        await actualizarProcesoQr(card.proceso_id, { action: 'VOLVER_A_RESERVADO' });
-        toast.success('Unidad devuelta a Reservado');
       } else if (confirmAction.type === 'finalizar') {
         const shouldCompleteOwn = Boolean(ownOpenTaskCard && completeOwnTaskOnFinish);
         await actualizarProcesoQr(card.proceso_id, {
@@ -1756,7 +1749,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       await onMutationSuccess();
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Error ejecutando la acción.');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
     } finally {
       setBusy(false);
     }
@@ -1879,8 +1872,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 `¿Confirmás cambiar la posición a ${confirmAction.nextEstado.toUpperCase()} en ${card.box_name}?`}
               {confirmAction.type === 'change_box' &&
                 `¿Confirmás mover a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`}
-              {confirmAction.type === 'volver_reservado' &&
-                '¿Confirmás sacar la unidad del box y devolverla a Reservados?'}
               {confirmAction.type === 'finalizar' &&
                 `¿Confirmás Finalizar / Salida de Zona para ${card.tractor_plate || card.semi_plate}?`}
             </p>
@@ -1915,7 +1906,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   <span className="block text-xs text-slate-600 dark:text-slate-300">
                     {completeOwnTaskOnFinish
                       ? 'Cierra tu tarea junto con Terminado en 1 solo paso.'
-                      : 'Tu tarea quedará pendiente en el circuito.'}
+                      : 'Tu tarea seguirá pendiente en esta zona.'}
                   </span>
                 </span>
               </button>
@@ -2040,15 +2031,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 >
                   Cambiar de Box
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction({ type: 'volver_reservado' })}
-                  className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base inline-flex items-center justify-center gap-2"
-                >
-                  <RotateCcw className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
-                  <span>Volver a Reservado</span>
-                </button>
               </>
             ) : (
               <button
@@ -2087,12 +2069,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setBusyAsignacionId(intervencionId);
                   try {
                     await completarAsignacionProcesoQr(intervencionId);
-                    toast.success('Tu intervención en la zona fue marcada como terminada.');
+                    toast.success('Tu tarea en la zona quedó marcada como hecha.');
                     await onMutationSuccess();
                     onClose();
                   } catch (err) {
                     toast.error(
-                      err instanceof Error ? err.message : 'No se pudo completar tu intervención.'
+                      toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha. Intentá de nuevo.')
                     );
                   } finally {
                     setBusyAsignacionId(null);

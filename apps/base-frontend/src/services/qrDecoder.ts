@@ -91,7 +91,7 @@ export async function startQrCameraScanner(
 
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
     throw new Error(
-      'Este navegador no habilita cámara en vivo (requiere HTTPS). Usá el modo "Manual".'
+      'No pudimos activar la cámara en esta pantalla. Usá la pestaña "Manual" para escribir la patente.'
     );
   }
 
@@ -108,12 +108,18 @@ export async function startQrCameraScanner(
   } catch (err) {
     const name = err instanceof DOMException ? err.name : '';
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      throw new Error('Permiso de cámara denegado. Habilitalo en Chrome o usá el modo "Manual".');
+      throw new Error(
+        'La cámara no tiene permiso activado. Habilitalo en el teléfono o escribí la patente en "Manual".'
+      );
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-      throw new Error('No se detectó cámara trasera disponible en este dispositivo.');
+      throw new Error(
+        'No encontramos una cámara disponible en este equipo. Escribí la patente en "Manual".'
+      );
     }
-    throw new Error('No se pudo abrir la cámara en vivo. Probá con el modo "Manual".');
+    throw new Error(
+      'No pudimos encender la cámara. Probá reintentar o escribí la patente en "Manual".'
+    );
   }
 
   let stopped = false;
@@ -155,7 +161,7 @@ export async function startQrCameraScanner(
     await videoElement.play();
   } catch {
     stop();
-    throw new Error('No se pudo iniciar la vista previa de cámara.');
+    throw new Error('No pudimos iniciar la vista de la cámara. Probá de nuevo o usá "Manual".');
   }
 
   const decodeFrame = async (): Promise<string | null> => {

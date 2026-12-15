@@ -6,11 +6,14 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronRight,
   Loader2,
+  MapPin,
   Send,
   XCircle,
 } from 'lucide-react';
 import type { QrResolveTractorResult } from '../../services/qrApi';
+import type { EstacionamientoOption } from '../../types/planeacion';
 import {
   UnitLicensePlate,
   sanitizeCircuitoNumeroInput,
@@ -38,6 +41,8 @@ interface QrPostScanViewProps {
     tractorN: string | null;
     semiN: string | null;
     registrarLlegadaZona: boolean;
+    estacionamientoId?: string | null;
+    estacionamientoNombre?: string | null;
   }) => Promise<void>;
   onConfirmLlegada: () => Promise<void>;
   onConfirmSalida: (options?: { completarMiTarea?: boolean }) => Promise<void>;
@@ -46,7 +51,12 @@ interface QrPostScanViewProps {
   onNavigateTab: (tab: FieldTab) => void;
 }
 
-type PostScanStep = 'choose' | 'ot_form' | 'confirm_salida' | 'pick_entrega_zone';
+type PostScanStep =
+  | 'choose'
+  | 'pick_estacionamiento'
+  | 'ot_form'
+  | 'confirm_salida'
+  | 'pick_entrega_zone';
 
 export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   resolved,
@@ -64,6 +74,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 }) => {
   const [step, setStep] = useState<PostScanStep>('choose');
   const [registrarLlegadaZona, setRegistrarLlegadaZona] = useState(true);
+  const [selectedEstacionamiento, setSelectedEstacionamiento] =
+    useState<EstacionamientoOption | null>(null);
   const [completeOwnTaskOnSalida, setCompleteOwnTaskOnSalida] = useState(true);
   const [tractorNInput, setTractorNInput] = useState('');
   const [semiNInput, setSemiNInput] = useState('');
@@ -71,6 +83,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   useEffect(() => {
     setStep('choose');
     setRegistrarLlegadaZona(true);
+    setSelectedEstacionamiento(null);
     setCompleteOwnTaskOnSalida(true);
     setTractorNInput('');
     setSemiNInput('');
@@ -160,9 +173,9 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             aria-hidden="true"
           />
           <div className="text-sm text-red-900 dark:text-red-100 space-y-1">
-            <p className="font-semibold">Tractor no registrado</p>
+            <p className="font-semibold">Patente no registrada</p>
             <p className="text-xs text-red-800 dark:text-red-200">
-              El dominio no figura en el índice <code>base.tractores</code>.
+              Esta patente no figura en el sistema. Revisá si está bien escrita o avisale a Coordinación.
             </p>
           </div>
         </div>
@@ -197,10 +210,9 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               aria-hidden="true"
             />
             <div className="text-sm text-amber-950 dark:text-amber-100 space-y-1">
-              <p className="font-semibold">Semi acoplado ya está en circuito</p>
+              <p className="font-semibold">El semi acoplado ya está en Base</p>
               <p className="text-xs text-amber-900 dark:text-amber-200">
-                El semi <strong>{resolved.semi_dominio}</strong> ya tiene un circuito abierto.
-                Ingreso bloqueado.
+                El semi <strong>{resolved.semi_dominio}</strong> todavía figura con una estadía activa en planta. Avisale a Coordinación para actualizar el enganche.
               </p>
             </div>
           </div>
@@ -216,6 +228,78 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
       );
     }
 
+    const estacionamientosDisponibles = resolved.estacionamientos_disponibles ?? [];
+
+    if (step === 'pick_estacionamiento') {
+      return (
+        <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
+          <div className="text-center space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-700 dark:text-sky-300">
+              Seleccionar estacionamiento
+            </p>
+
+            <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:items-end sm:gap-3">
+              <UnitLicensePlate plate={displayDominio} label="Tractor" size="md" />
+              {hasSemiAsset && resolved.semi_dominio && (
+                <UnitLicensePlate plate={resolved.semi_dominio} label="Semi" size="md" />
+              )}
+            </div>
+          </div>
+
+          {estacionamientosDisponibles.length === 0 ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 p-4 text-center text-sm text-amber-950 dark:text-amber-100">
+              No hay playas de estacionamiento disponibles en este momento.
+            </div>
+          ) : (
+            <div
+              className="flex flex-col gap-3"
+              role="group"
+              aria-label="Opciones de estacionamiento"
+            >
+              {estacionamientosDisponibles.map((est) => (
+                <button
+                  key={est.id}
+                  type="button"
+                  onClick={() => {
+                    setRegistrarLlegadaZona(false);
+                    setSelectedEstacionamiento(est);
+                    setStep('ot_form');
+                  }}
+                  className="w-full min-h-[52px] px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] text-slate-900 dark:text-white font-semibold text-base flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <MapPin
+                      className="w-5 h-5 shrink-0 text-sky-700 dark:text-sky-300"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{est.nombre}</span>
+                  </span>
+                  <ChevronRight
+                    className="w-5 h-5 shrink-0 text-slate-500 dark:text-slate-400"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEstacionamiento(null);
+              setStep('choose');
+            }}
+            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          >
+            <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+            <span>Volver</span>
+          </button>
+        </div>
+      );
+    }
+
     if (step === 'ot_form') {
       const cleanTractorN = sanitizeCircuitoNumeroInput(tractorNInput) || null;
       const cleanSemiN = hasSemiAsset ? sanitizeCircuitoNumeroInput(semiNInput) || null : null;
@@ -223,8 +307,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
       return (
         <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-5 shadow-xs">
           <div className="text-center space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-              {registrarLlegadaZona
+            <p
+              className={`text-xs font-semibold uppercase tracking-widest ${
+                selectedEstacionamiento
+                  ? 'text-sky-700 dark:text-sky-300'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {selectedEstacionamiento
+                ? `Ingreso a base · Estacionar en ${selectedEstacionamiento.nombre}`
+                : registrarLlegadaZona
                 ? `Ingreso a base y llegada a ${userZoneLabel}`
                 : 'Ingreso a base'}
             </p>
@@ -324,6 +416,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   tractorN: cleanTractorN,
                   semiN: cleanSemiN,
                   registrarLlegadaZona,
+                  estacionamientoId: selectedEstacionamiento?.id ?? null,
+                  estacionamientoNombre: selectedEstacionamiento?.nombre ?? null,
                 })
               }
               className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
@@ -344,7 +438,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             <button
               type="button"
               disabled={submitting}
-              onClick={() => setStep('choose')}
+              onClick={() => setStep(selectedEstacionamiento ? 'pick_estacionamiento' : 'choose')}
               className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
             >
               <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
@@ -373,7 +467,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 
         <div className="rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-3.5 text-center">
           <p className="text-sm text-slate-700 dark:text-slate-200">
-            Esta unidad todavía no tiene circuito abierto en planta.
+            Esta unidad todavía no figura ingresada en Base. Elegí cómo registrarla:
           </p>
         </div>
 
@@ -381,6 +475,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              setSelectedEstacionamiento(null);
               setRegistrarLlegadaZona(false);
               setStep('ot_form');
             }}
@@ -392,6 +487,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              setSelectedEstacionamiento(null);
               setRegistrarLlegadaZona(true);
               setStep('ot_form');
             }}
@@ -402,10 +498,26 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 
           <button
             type="button"
-            disabled
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 font-semibold text-base flex items-center justify-start text-left cursor-not-allowed"
+            disabled={estacionamientosDisponibles.length === 0}
+            onClick={() => {
+              setRegistrarLlegadaZona(false);
+              setStep('pick_estacionamiento');
+            }}
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-slate-900 dark:text-white font-semibold text-base flex items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            <span>Estacionar</span>
+            <span className="inline-flex items-center gap-2.5">
+              <MapPin
+                className="w-5 h-5 shrink-0 text-sky-700 dark:text-sky-300"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <span>Estacionar</span>
+            </span>
+            <ChevronRight
+              className="w-5 h-5 shrink-0 text-slate-500 dark:text-slate-400"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
           </button>
 
           <button
@@ -475,7 +587,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
             {miZona?.estado_en_zona === 'TRABAJANDO'
               ? `Trabajando en ${miZona.box_name || 'Box'}${miZona.estado_box ? ` · ${miZona.estado_box.toUpperCase()}` : ''}`
-              : `Reservado esperando box en ${miZona?.zone_name || zoneLabel}`}
+              : `Acercándose a ${miZona?.zone_name || zoneLabel} (en Pendientes)`}
           </p>
           <p className="text-xs text-slate-600 dark:text-slate-300">
             Podés registrar la Salida de Zona o gestionarla desde {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Boxes' : 'Pendientes'}.
@@ -501,11 +613,11 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             </p>
           ) : siguienteDestino ? (
             <p className="text-xs text-amber-900 dark:text-amber-200">
-              Siguiente destino en timeline: <strong>{siguienteDestino.zone_name}</strong>
+              Próxima zona asignada: <strong>{siguienteDestino.zone_name}</strong>
             </p>
           ) : (
             <p className="text-xs text-slate-600 dark:text-slate-300">
-              Última etapa del circuito. Podés entregarla a otra zona o verla en Terminados.
+              No tiene otra zona asignada después. Podés enviarla a otra zona o verla en Terminados.
             </p>
           )}
         </div>
@@ -526,19 +638,24 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 {entregaEntrante.entregado_por_nombre
                   ? `Remitente: ${entregaEntrante.entregado_por_nombre}. `
                   : ''}
-                Confirmá recibido para pasarla a En Zona en {miZona?.zone_name || zoneLabel}.
+                Confirmá recibido para registrarla acercándose a {miZona?.zone_name || zoneLabel}.
               </p>
             </>
           ) : (
             <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
               {miZona?.estado_en_zona === 'PREASIGNADO'
-                ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para pasar a En Zona.`
-                : `Se registrará Llegada (En Zona) en ${miZona?.zone_name || zoneLabel}.`}
+                ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para marcarla acercándose a tu zona.`
+                : `Se registrará acercándose a ${miZona?.zone_name || zoneLabel} (en Pendientes).`}
             </p>
           )}
           {miZona?.en_otra_zona && (
             <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
-              Bloqueado: la unidad continúa activa en {miZona.en_otra_zona}. Debe pasar a TERMINADO antes de tomarla.
+              Todavía está trabajando en {miZona.en_otra_zona}. Vas a poder recibirla apenas terminen allá.
+            </p>
+          )}
+          {!miZona?.en_otra_zona && resolved.estacionamiento_actual?.estacionamiento_nombre && (
+            <p className="text-xs font-medium text-sky-800 dark:text-sky-200">
+              Estacionado en <strong>{resolved.estacionamiento_actual.estacionamiento_nombre}</strong>. Al confirmar llegada se cerrará el estacionamiento.
             </p>
           )}
         </div>
@@ -595,7 +712,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   <span className="block text-xs text-slate-600 dark:text-slate-300">
                     {completeOwnTaskOnSalida
                       ? 'Cierra tu tarea junto con Terminado en 1 solo paso.'
-                      : 'Tu tarea quedará pendiente en el circuito.'}
+                      : 'Tu tarea seguirá pendiente en esta zona.'}
                   </span>
                 </span>
               </button>

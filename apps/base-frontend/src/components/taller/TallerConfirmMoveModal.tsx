@@ -319,7 +319,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
             )}
 
             <div className="flex items-center justify-between gap-3">
-              <span className="text-zinc-300 shrink-0">Estado a aplicar</span>
+              <span className="text-zinc-300 shrink-0">Nuevo estado</span>
               <span className={`font-bold text-right uppercase tracking-wide ${estadoToneClass}`}>
                 {estadoAplicar}
               </span>
@@ -353,7 +353,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                 }`}
               >
                 <Users size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>Cambio de usuarios</span>
+                <span>Cambio en el equipo</span>
               </div>
 
               {operariosChanged &&
@@ -405,8 +405,8 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                   </span>
                   <span className="block text-xs text-zinc-300 leading-relaxed">
                     {completeOwnTaskChecked
-                      ? `Cierra la tarea de ${ownOpenTask.encargadoNombre} junto con Terminado en un solo registro.`
-                      : `La unidad pasará a Terminado, pero la tarea de ${ownOpenTask.encargadoNombre} quedará pendiente en el circuito.`}
+                      ? `Marca como hecha la tarea de ${ownOpenTask.encargadoNombre} en este mismo paso.`
+                      : `La unidad pasará a Terminado y la tarea de ${ownOpenTask.encargadoNombre} seguirá pendiente en esta zona.`}
                   </span>
                 </span>
               </button>

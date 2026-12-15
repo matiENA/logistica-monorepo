@@ -8,6 +8,7 @@ import {
   type QrZoneBoardData,
   type QrZoneSocketPayload,
 } from '../services/qrApi';
+import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import type {
   PlaneacionCard,
   PlaneacionHold,
@@ -105,7 +106,7 @@ export function useQrZoneBoard(
           onUnauthorizedRef.current?.(err.message);
           return;
         }
-        setError(err instanceof Error ? err.message : 'Error cargando tablero de zona.');
+        setError(toFriendlyErrorMessage(err, 'No pudimos cargar los datos de tu zona. Revisá tu conexión.'));
       } finally {
         setLoading(false);
       }
@@ -144,10 +145,11 @@ export function useQrZoneBoard(
       if (
         userId &&
         Array.isArray(payload?.coEncargadoMovedIds) &&
-        payload.coEncargadoMovedIds.includes(userId)
+        payload.coEncargadoMovedIds.includes(userId) &&
+        payload.movedNotification?.stage === 'INICIO'
       ) {
         onCoEncargadoMovedRef.current?.({
-          title: payload.movedNotification?.title || 'Unidad ubicada en zona',
+          title: payload.movedNotification?.title || 'Unidad ubicada en box',
           body: payload.movedNotification?.body || 'Tenés una tarea pendiente en esta zona.',
           mobile: payload.movedNotification?.mobile,
           procesoId: payload.movedNotification?.procesoId || payload.procesoId,
@@ -245,6 +247,9 @@ export function useQrZoneBoard(
     return board.holds
       .filter((h) => h.zone_id === zoneId)
       .sort((a, b) => {
+        const aApp = a.ubicacion_actual_estado === 'RESERVADO' ? 0 : 1;
+        const bApp = b.ubicacion_actual_estado === 'RESERVADO' ? 0 : 1;
+        if (aApp !== bApp) return aApp - bApp;
         const aEnt = a.entrega_en_camino ? 0 : 1;
         const bEnt = b.entrega_en_camino ? 0 : 1;
         if (aEnt !== bEnt) return aEnt - bEnt;
@@ -316,7 +321,7 @@ export function useQrZoneBoard(
     return {
       reservados: reservados.length,
       pendientes: pendientes.length,
-      pendientesReservados: reservados.length + pendientes.length,
+      pendientesReservados: pendientes.length,
       boxesOcupados,
       totalBoxes: physical.length,
       terminados: terminados.length,

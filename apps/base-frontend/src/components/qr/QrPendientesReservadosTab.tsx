@@ -1,6 +1,6 @@
 import React from 'react';
 import { Clock, QrCode, Send } from 'lucide-react';
-import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/planeacion';
+import type { PlaneacionHold } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
@@ -19,7 +19,6 @@ function formatHandoverTime(iso: string | null | undefined): string {
 }
 
 interface QrPendientesReservadosTabProps {
-  reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
   currentUserId?: string | null;
   zoneName?: string | null;
@@ -27,14 +26,11 @@ interface QrPendientesReservadosTabProps {
   busyAsignacionProcesoId?: string | null;
   loading: boolean;
   onCompleteAsignacion?: (procesoId: string) => void;
-  onAssignBoxFromReservado: (card: PlaneacionCard, preferredEstado: EstadoBox) => void;
-  onOpenReservadoActions: (card: PlaneacionCard) => void;
   onOpenPendienteActions: (hold: PlaneacionHold) => void;
   onGoToScanner: () => void;
 }
 
 export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps> = ({
-  reservados,
   pendientes,
   currentUserId,
   zoneName = null,
@@ -42,12 +38,10 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   busyAsignacionProcesoId = null,
   loading,
   onCompleteAsignacion,
-  onAssignBoxFromReservado,
-  onOpenReservadoActions,
   onOpenPendienteActions,
   onGoToScanner,
 }) => {
-  if (!loading && reservados.length === 0 && pendientes.length === 0) {
+  if (!loading && pendientes.length === 0) {
     return (
       <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-4 shadow-xs">
         <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200">
@@ -55,7 +49,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Sin unidades pendientes ni en zona
+            Sin unidades pendientes
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300">
             Escaneá un QR al llegar una unidad o esperá una preasignación de Coordinación.
@@ -64,7 +58,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         <button
           type="button"
           onClick={onGoToScanner}
-          className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform"
+          className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
         >
           <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
           <span>Ir al Escáner QR</span>
@@ -75,154 +69,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
   return (
     <div className="space-y-5">
-      {/* Grupo 1: En zona (esperando ingreso a box) */}
-      {reservados.length > 0 && (
-        <section aria-label="Unidades en zona" className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-              En zona ({reservados.length})
-            </h2>
-          </div>
-
-          {reservados.map((card) => {
-            const hasTractor = Boolean(card.tractor_plate);
-            const hasSemi = Boolean(card.semi_plate);
-            const isFocused = Boolean(focusHoldId && card.proceso_id === focusHoldId);
-            const tzMeta = resolveCardTimestampMeta({
-              isHold: false,
-              isReservado: true,
-              isTrabajando: false,
-              isFinalizado: false,
-              llegadaAt: card.llegada_at,
-            });
-
-            return (
-              <article
-                key={card.proceso_id}
-                data-qr-card-id={card.proceso_id}
-                className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
-                  isFocused
-                    ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'
-                    : 'border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <div className="min-w-0 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-end gap-2">
-                      {hasTractor && (
-                        <UnitLicensePlate
-                          plate={card.tractor_plate}
-                          label="Tractor"
-                          size="sm"
-                          numberValue={card.tractor_n}
-                        />
-                      )}
-                      {hasSemi && (
-                        <UnitLicensePlate
-                          plate={card.semi_plate}
-                          label="Semi"
-                          size="sm"
-                          numberValue={card.semi_n}
-                        />
-                      )}
-                    </div>
-                    <CardTimestamp
-                      iso={tzMeta.iso}
-                      theme="auto"
-                      size="sm"
-                      minimalRepose
-                      title={tzMeta.tooltip}
-                    />
-                  </div>
-
-                  {/* Badge con accent color si llegó desde otra zona con última intervención */}
-                  {card.salida_origen_zone &&
-                    card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
-                    card.salida_previa_at && (
-                      <CardInterventionBadge
-                        theme="auto"
-                        accent="emerald"
-                        density="compact"
-                        locationLabel="ÚLT. INTERVENCIÓN"
-                        locationKind="last_intervention"
-                        zoneName={card.salida_origen_zone}
-                        boxName={card.salida_origen_box}
-                        userName={card.salida_origen_responsable}
-                        timestampMeta={{
-                          iso: card.salida_previa_at,
-                          label: 'FINALIZÓ',
-                          tone: 'success',
-                          icon: 'check',
-                          tooltip: `Finalizó intervención previa en ${card.salida_origen_zone}`,
-                        }}
-                      />
-                    )}
-
-                  {/* Checklist unificado de intervenciones de la zona (>= 1 encargado) */}
-                  {card.asignaciones_zona && card.asignaciones_zona.length > 0 ? (
-                    <ZoneAsignacionesChecklist
-                      asignaciones={card.asignaciones_zona}
-                      currentUserId={currentUserId}
-                      interactive
-                      isZoneActive
-                      busyProcesoId={busyAsignacionProcesoId}
-                      theme="auto"
-                      compact
-                      onCompleteOwn={onCompleteAsignacion}
-                    />
-                  ) : (
-                    card.encargado_nombre && (
-                      <div className="flex items-center gap-1.5">
-                        <CardEncargadoBadge
-                          name={card.encargado_nombre}
-                          confirmed={isCardEncargadoConfirmed({
-                            isHold: false,
-                            encargadoConfirmadoAt: card.encargado_confirmado_at,
-                          })}
-                          theme="auto"
-                          size="sm"
-                        />
-                      </div>
-                    )
-                  )}
-
-                  {/* Acción principal única: Asignar Box */}
-                  {(() => {
-                    const hasMerged = Boolean(card.asignaciones_zona && card.asignaciones_zona.length > 1);
-                    const isUserInMerged =
-                      hasMerged &&
-                      Boolean(
-                        currentUserId &&
-                          card.asignaciones_zona!.some((a) => a.encargado_id === currentUserId)
-                      );
-                    const isOtherEncargado = hasMerged
-                      ? Boolean(currentUserId && !isUserInMerged)
-                      : Boolean(
-                          currentUserId && card.encargado_id && card.encargado_id !== currentUserId
-                        );
-                    return (
-                      <div className="pt-0.5">
-                        <button
-                          type="button"
-                          disabled={isOtherEncargado}
-                          onClick={() => onAssignBoxFromReservado(card, 'adentro')}
-                          className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
-                        >
-                          {isOtherEncargado
-                            ? `Asignada a ${card.encargado_nombre || 'otro encargado'}`
-                            : 'Asignar Box'}
-                        </button>
-                      </div>
-                    );
-                  })()}
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      )}
-
-      {/* Grupo 2: Pendientes (Preasignados por Coordinación — partición disjunta Mis asignaciones + Zona) */}
+      {/* Pendientes (Acercándose primero + Preasignados — partición disjunta Mis asignaciones + Zona) */}
       {pendientes.length > 0 && (() => {
         const { mine: misAsignaciones, zone: zonaPendientes } = partitionPendientesByUserUuid(
           pendientes,
@@ -235,16 +82,23 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         const renderHoldCard = (hold: PlaneacionHold) => {
           const hasTractor = Boolean(hold.tractor_plate);
           const hasSemi = Boolean(hold.semi_plate);
+          const isApproaching = hold.ubicacion_actual_estado === 'RESERVADO';
           const isEnCamino = Boolean(hold.entrega_en_camino);
           const isFocused = Boolean(focusHoldId && hold.hold_id === focusHoldId);
           const originZone = hold.ubicacion_actual_zone || hold.salida_origen_zone || null;
           const originBox = hold.ubicacion_actual_box || hold.salida_origen_box || null;
           const isEnOtraZona = Boolean(hold.en_proceso_activo);
-          const isFreed = !isEnOtraZona && Boolean(hold.liberado_circuito);
+          const isEstacionado =
+            !isApproaching &&
+            !isEnOtraZona &&
+            (hold.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(hold.estacionamiento_nombre));
+          const isFreed = !isApproaching && !isEnOtraZona && Boolean(hold.liberado_circuito);
           const locMeta = resolveLocationMeta({
             isHold: true,
+            isEstacionado,
+            isApproaching,
             isFinalizado: false,
-            isReservado: false,
+            isReservado: isApproaching,
             isTrabajando: false,
             enProcesoActivo: isEnOtraZona,
             originZone,
@@ -252,7 +106,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
           });
           const tzMeta = resolveCardTimestampMeta({
             isHold: true,
-            isReservado: false,
+            isReservado: isApproaching,
             isTrabajando: false,
             isFinalizado: false,
             isInterrumpido: Boolean(hold.ubicacion_interrumpida),
@@ -264,10 +118,12 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             createdAt: hold.created_at,
           });
           const hasPriorOrOtherBoxInfo =
-            isEnOtraZona || Boolean(originZone || hold.salida_previa_at);
-          const interventionAccent = isEnOtraZona
+            isApproaching || isEnOtraZona || isEstacionado || Boolean(originZone || hold.salida_previa_at);
+          const interventionAccent = isApproaching
+            ? 'sky'
+            : isEnOtraZona
             ? 'amber'
-            : isEnCamino
+            : isEstacionado || isEnCamino
             ? 'sky'
             : hold.ubicacion_interrumpida
             ? 'danger'
@@ -282,7 +138,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
               className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
                 isFocused
                   ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'
-                  : isEnCamino
+                  : isApproaching || isEnCamino
                   ? 'border-sky-400 dark:border-sky-600'
                   : 'border-amber-300/80 dark:border-amber-700/60'
               }`}
@@ -307,7 +163,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   )}
                 </div>
 
-                {/* Badge con accent color si está en otra zona o conserva última intervención */}
+                {/* Badge con accent color si se acerca, está en otra zona, estacionado o conserva última intervención */}
                 {hasPriorOrOtherBoxInfo ? (
                   <CardInterventionBadge
                     theme="auto"
@@ -315,10 +171,20 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     density="comfortable"
                     locationLabel={locMeta.shortLabel}
                     locationKind={
-                      locMeta.mode === 'ACTIVA_OTRA_ZONA' ? 'other_zone' : 'last_intervention'
+                      isApproaching
+                        ? 'approaching'
+                        : locMeta.mode === 'ACTIVA_OTRA_ZONA'
+                        ? 'other_zone'
+                        : locMeta.mode === 'ESTACIONADO'
+                        ? 'parked'
+                        : 'last_intervention'
                     }
-                    zoneName={originZone || hold.zone_name || 'Sin Zona'}
-                    boxName={originBox}
+                    zoneName={
+                      isApproaching
+                        ? hold.acercandose_zone_name || originZone || hold.zone_name || 'Sin Zona'
+                        : originZone || hold.zone_name || 'Sin Zona'
+                    }
+                    boxName={isApproaching || isEstacionado ? '' : originBox}
                     timestampMeta={tzMeta}
                     userName={hold.ubicacion_responsable}
                   />
@@ -335,7 +201,11 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {isEnCamino ? (
+                  {isApproaching ? (
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-800 dark:text-sky-300">
+                      Acercándose
+                    </span>
+                  ) : isEnCamino ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
                       <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                       <span>
@@ -353,7 +223,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       <CardEncargadoBadge
                         name={hold.encargado_nombre}
                         confirmed={isCardEncargadoConfirmed({
-                          isHold: true,
+                          isHold: !isApproaching,
                           encargadoConfirmadoAt: hold.encargado_confirmado_at,
                         })}
                         theme="auto"
@@ -367,7 +237,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     asignaciones={hold.asignaciones_zona}
                     currentUserId={currentUserId}
                     interactive={Boolean(onCompleteAsignacion)}
-                    isZoneActive={false}
+                    isZoneActive={isApproaching}
                     busyProcesoId={busyAsignacionProcesoId}
                     theme="auto"
                     compact
@@ -412,6 +282,8 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     >
                       {isOtherEncargado
                         ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
+                        : isApproaching
+                        ? 'Asignar Box'
                         : 'Confirmar'}
                     </button>
                   );

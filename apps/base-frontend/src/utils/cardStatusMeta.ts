@@ -2,7 +2,9 @@ import type { EstadoBox, UbicacionActualEstado } from '../types/planeacion';
 
 export type LocationMode =
   | 'ACTUAL_LOCAL'
+  | 'ACERCANDOSE_ZONA'
   | 'ACTIVA_OTRA_ZONA'
+  | 'ESTACIONADO'
   | 'ULTIMA_UBICACION'
   | 'SIN_UBICACION';
 
@@ -31,6 +33,7 @@ export type CardGeneralStatus =
   | 'TRABAJANDO_AFUERA'
   | 'FINALIZADO'
   | 'INTERRUMPIDO'
+  | 'ESTACIONADO'
   | 'SIN_ASIGNACION';
 
 export interface CardGeneralStatusMeta {
@@ -41,6 +44,8 @@ export interface CardGeneralStatusMeta {
 
 export function resolveLocationMeta(params: {
   isSinAsignacion?: boolean;
+  isEstacionado?: boolean;
+  isApproaching?: boolean;
   isHold: boolean;
   isFinalizado: boolean;
   isReservado: boolean;
@@ -50,6 +55,22 @@ export function resolveLocationMeta(params: {
   currentZone?: string | null;
 }): LocationMeta {
   const hasOriginZone = Boolean(params.originZone?.trim());
+
+  if ((params.isApproaching || params.isReservado) && !params.isTrabajando && !params.isFinalizado) {
+    return {
+      mode: 'ACERCANDOSE_ZONA',
+      label: 'ACERCÁNDOSE A:',
+      shortLabel: 'ACERCÁNDOSE A:',
+    };
+  }
+
+  if (params.isEstacionado && !params.isTrabajando && !params.isReservado && !params.enProcesoActivo) {
+    return {
+      mode: 'ESTACIONADO',
+      label: 'ESTACIONADO',
+      shortLabel: 'ESTACIONADO',
+    };
+  }
 
   if (params.isSinAsignacion) {
     if (hasOriginZone) {
@@ -170,26 +191,43 @@ export function resolveCardTimestampMeta(params: {
 
   if (params.isReservado) {
     return {
-      iso: params.llegadaAt || null,
-      label: 'EN ZONA',
-      tooltip: 'En zona desde (esperando ingreso a box)',
+      iso: params.llegadaAt || params.ubicacionActualAt || null,
+      label: 'DESDE',
+      tooltip: 'Acercándose a zona desde',
       tone: 'primary',
       icon: 'clock',
     };
   }
 
   if (params.isHold) {
+    if (params.ubicacionActualEstado === 'RESERVADO') {
+      return {
+        iso: params.ubicacionActualAt || params.llegadaAt || params.createdAt || null,
+        label: 'DESDE',
+        tooltip: 'Acercándose a zona desde',
+        tone: 'primary',
+        icon: 'clock',
+      };
+    }
+
     if (params.enProcesoActivo) {
       const activeIso =
         params.ubicacionActualAt || params.salidaPreviaAt || params.createdAt || null;
-      const isOtherZoneWaiting = params.ubicacionActualEstado === 'RESERVADO';
       return {
         iso: activeIso,
-        label: isOtherZoneWaiting ? 'EN ZONA' : 'DESDE',
-        tooltip: isOtherZoneWaiting
-          ? 'En espera en otra zona desde'
-          : 'Trabajando en otra zona desde',
+        label: 'DESDE',
+        tooltip: 'Trabajando en otra zona desde',
         tone: 'warning',
+        icon: 'clock',
+      };
+    }
+
+    if (params.ubicacionActualEstado === 'ESTACIONADO' && params.ubicacionActualAt) {
+      return {
+        iso: params.ubicacionActualAt,
+        label: 'DESDE',
+        tooltip: 'Estacionado desde',
+        tone: 'primary',
         icon: 'clock',
       };
     }
@@ -219,6 +257,15 @@ export function resolveCardTimestampMeta(params: {
   }
 
   if (params.isSinAsignacion) {
+    if (params.ubicacionActualEstado === 'ESTACIONADO' && params.ubicacionActualAt) {
+      return {
+        iso: params.ubicacionActualAt,
+        label: 'DESDE',
+        tooltip: 'Estacionado desde',
+        tone: 'primary',
+        icon: 'clock',
+      };
+    }
     const prevIso = params.ubicacionActualAt || params.salidaPreviaAt || null;
     if (prevIso) {
       return {
@@ -294,6 +341,7 @@ export function getCardMetaTitleColorClass(
 
 export function resolveCardGeneralStatus(params: {
   isSinAsignacion?: boolean;
+  isEstacionado?: boolean;
   isInterrumpido?: boolean;
   isHold: boolean;
   isReservado: boolean;
@@ -309,6 +357,13 @@ export function resolveCardGeneralStatus(params: {
   originZone?: string | null;
 }): CardGeneralStatusMeta {
   if (params.isSinAsignacion) {
+    if (params.isEstacionado) {
+      return {
+        status: 'ESTACIONADO',
+        compactLabel: 'ESTACIONADO',
+        expandedLabel: 'ESTACIONADO',
+      };
+    }
     if (params.isInterrumpido) {
       return {
         status: 'INTERRUMPIDO',
@@ -364,8 +419,8 @@ export function resolveCardGeneralStatus(params: {
   if (params.isReservado) {
     return {
       status: 'RESERVADO_EN_ZONA',
-      compactLabel: 'EN ZONA',
-      expandedLabel: 'EN ZONA · SIN BOX',
+      compactLabel: 'ACERCÁNDOSE',
+      expandedLabel: 'ACERCÁNDOSE',
     };
   }
 

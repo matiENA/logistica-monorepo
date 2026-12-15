@@ -8,6 +8,7 @@ import type {
   ProcesoNota,
 } from '../../types/planeacion';
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
+import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
 import { CardTimestamp } from '../common/CardTimestamp';
@@ -119,8 +120,18 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     ? 'freed'
     : 'standard';
 
+  const isEstacionado =
+    !isReservado &&
+    !isUnfinalizedPreasignado &&
+    (item.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(item.estacionamiento_nombre));
+
+  const isApproaching =
+    isReservado || item.ubicacion_actual_estado === 'RESERVADO';
+
   const locationMeta = resolveLocationMeta({
     isSinAsignacion: item.tier === 'SIN_ASIGNACION',
+    isEstacionado,
+    isApproaching,
     isHold: item.tier === 'PREASIGNADO',
     isFinalizado: item.tier === 'TERMINADO',
     isReservado,
@@ -132,6 +143,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
   const generalStatus = resolveCardGeneralStatus({
     isSinAsignacion: item.tier === 'SIN_ASIGNACION',
+    isEstacionado,
     isInterrumpido: Boolean(item.ultimo_proceso_interrumpido),
     isHold: item.tier === 'PREASIGNADO',
     isReservado,
@@ -173,16 +185,21 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
   const isFinalizadoTier = item.tier === 'TERMINADO';
   const hasPriorOrOtherIntervention =
+    isEstacionado ||
     (item.tier === 'PREASIGNADO' &&
       (Boolean(item.en_proceso_activo) ||
         Boolean(item.ubicacion_actual_zone || item.salida_origen_zone || item.salida_previa_at))) ||
     (item.tier === 'SIN_ASIGNACION' && Boolean(item.ubicacion_actual_zone));
-  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizadoTier;
+  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizadoTier || isApproaching;
 
   const interventionAccent: InterventionBadgeAccent = isFinalizadoTier
     ? resolveFinalizadoBadgeAccent({})
+    : isApproaching
+    ? 'sky'
     : isUnfinalizedPreasignado
     ? 'amber'
+    : isEstacionado
+    ? 'sky'
     : item.ultimo_proceso_interrumpido
     ? 'danger'
     : isFreedPreasignado
@@ -199,6 +216,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const statusDotClass =
     generalStatus.status === 'INTERRUMPIDO'
       ? 'bg-[#DC2626]'
+      : generalStatus.status === 'ESTACIONADO'
+      ? 'bg-sky-700'
       : generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-700'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
@@ -210,6 +229,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const statusTextClass =
     generalStatus.status === 'INTERRUMPIDO'
       ? 'text-[#B91C1C]'
+      : generalStatus.status === 'ESTACIONADO'
+      ? 'text-[#075985]'
       : generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-blue-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
@@ -451,7 +472,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           }
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Error registrando nota');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos guardar la nota. Intentá de nuevo.'));
       } finally {
         setIsSubmitting(false);
       }
@@ -626,7 +647,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       tabIndex={0}
       aria-expanded={isPinned}
       aria-pressed={isPinned}
-      aria-label={`Idle ${tierMeta.label}: ${item.tractor_plate || ''} ${item.semi_plate || ''}${isFreedPreasignado ? ' · Unidad libre' : ''}. Arrastrar a una zona o clic para ${isPinned ? 'desfijar' : 'fijar y ver notas'}.`}
+      aria-label={`Unidad ${tierMeta.label}: ${item.tractor_plate || ''} ${item.semi_plate || ''}${isFreedPreasignado ? ' · Unidad libre' : ''}. Arrastrar a una zona o clic para ${isPinned ? 'soltar' : 'fijar y ver notas'}.`}
       draggable={!isHiddenForFlight}
       onClick={togglePin}
       onKeyDown={handleKeyDown}
@@ -749,7 +770,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
 
                 {slots.showPinnedHeaderMeta && (
                   <span
-                    title="Card fijada · Clic para desfijar"
+                    title="Fijada · Hacé clic para soltar"
                     className="inline-flex items-center justify-center w-4 h-4 text-zinc-700 shrink-0"
                   >
                     <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
@@ -763,13 +784,29 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                 theme="light"
                 accent={interventionAccent}
                 locationLabel={locationMeta.shortLabel}
-                locationKind={isUnfinalizedPreasignado ? 'other_zone' : 'last_intervention'}
-                zoneName={displayZone}
-                boxName={displayBox}
+                locationKind={
+                  isApproaching
+                    ? 'approaching'
+                    : isUnfinalizedPreasignado
+                    ? 'other_zone'
+                    : isEstacionado
+                    ? 'parked'
+                    : 'last_intervention'
+                }
+                zoneName={isApproaching ? item.acercandose_zone_name || displayZone : displayZone}
+                boxName={isApproaching || isEstacionado ? '' : displayBox}
                 timestampMeta={timestampMeta}
                 userName={interventionUserName}
                 title={
-                  interventionUserName
+                  isApproaching
+                    ? interventionUserName
+                      ? `Acercándose a ${item.acercandose_zone_name || displayZone} · ${interventionUserName}`
+                      : `Acercándose a ${item.acercandose_zone_name || displayZone}`
+                    : isEstacionado
+                    ? interventionUserName
+                      ? `Estacionado en ${displayZone} · Resp.: ${interventionUserName}`
+                      : `Estacionado en ${displayZone}`
+                    : interventionUserName
                     ? `${displayZone} · ${displayBox} · Resp.: ${interventionUserName}`
                     : `${displayZone} · ${displayBox}`
                 }

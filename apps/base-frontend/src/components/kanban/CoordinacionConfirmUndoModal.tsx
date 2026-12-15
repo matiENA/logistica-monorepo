@@ -48,7 +48,7 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
           id="coord-undo-confirm-title"
           className="text-base font-semibold text-[#0F172A] leading-snug"
         >
-          ¿Confirmás eliminar esta card?
+          ¿Querés quitar esta unidad de la zona?
         </h2>
 
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
@@ -65,7 +65,7 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
             onClick={onConfirm}
             className="h-11 sm:h-10 px-4 rounded-lg border border-transparent bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] text-white text-base sm:text-sm font-semibold inline-flex items-center justify-center shadow-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626] focus-visible:ring-offset-2"
           >
-            Aceptar
+            Quitar
           </button>
         </div>
       </AnimatedModalShell>

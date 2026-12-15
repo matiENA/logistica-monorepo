@@ -18,6 +18,7 @@ import {
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { UnitLicensePlate } from '../components/common/UnitLicensePlate';
 import { splitHourAndDate } from '../components/common/CardTimestamp';
+import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import {
   fetchSeguimientoOverview,
   fetchSeguimientoUsuarioHistorial,
@@ -88,6 +89,20 @@ function formatRolLabel(rol: string | null | undefined): string {
   return '—';
 }
 
+function formatAlcanceLabel(alcance: string | null | undefined): string {
+  if (!alcance) return '—';
+  switch (alcance) {
+    case 'EQUIPO_ACOPLADO':
+      return 'Tractor + Semi';
+    case 'SOLO_TRACTOR':
+      return 'Solo tractor';
+    case 'SOLO_SEMI':
+      return 'Solo semi';
+    default:
+      return alcance.replace(/_/g, ' ').toLowerCase();
+  }
+}
+
 const PERIODOS: Array<{ id: SeguimientoPeriodo; label: string }> = [
   { id: 'dia', label: 'Hoy' },
   { id: 'semana', label: '7 Días' },
@@ -154,7 +169,7 @@ export const SeguimientoRankingPage: React.FC = () => {
         });
         setData(res);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error cargando seguimiento.');
+        setError(toFriendlyErrorMessage(err, 'No pudimos cargar los datos de seguimiento.'));
       } finally {
         if (!silent) setLoading(false);
       }
@@ -190,7 +205,7 @@ export const SeguimientoRankingPage: React.FC = () => {
       })
       .catch((err) => {
         if (active) {
-          setHistorialError(err instanceof Error ? err.message : 'Error cargando historial.');
+          setHistorialError(toFriendlyErrorMessage(err, 'No pudimos cargar el historial de tareas.'));
         }
       })
       .finally(() => {
@@ -367,7 +382,7 @@ export const SeguimientoRankingPage: React.FC = () => {
                     <th className="py-2.5 pl-4 pr-2">Circuito Activo</th>
                     <th className="py-2.5 px-2">Zona / Box</th>
                     <th className="py-2.5 px-2">Tiempo</th>
-                    <th className="py-2.5 pl-2 pr-4">Último User</th>
+                    <th className="py-2.5 pl-2 pr-4">Último usuario</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 text-xs">
@@ -480,10 +495,10 @@ export const SeguimientoRankingPage: React.FC = () => {
                               <div className="space-y-2">
                                 <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-zinc-400">
                                   <span>
-                                    Ingreso circuito: {formatShortTimestamp(item.ingreso_circuito_at)}{' '}
+                                    Ingreso a planta: {formatShortTimestamp(item.ingreso_circuito_at)}{' '}
                                     ({formatElapsed(item.ingreso_circuito_at, nowMs)})
                                   </span>
-                                  <span>Alcance: {item.alcance}</span>
+                                  <span>Equipo: {formatAlcanceLabel(item.alcance)}</span>
                                 </div>
                                 {item.notes.length === 0 ? (
                                   <p className="text-xs italic text-zinc-500">
@@ -591,7 +606,7 @@ export const SeguimientoRankingPage: React.FC = () => {
                 <tr className="border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                   <th className="py-2.5 pl-4 pr-2">#</th>
                   <th className="py-2.5 px-2">Usuario</th>
-                  <th className="py-2.5 px-2 text-right">Cumpl.</th>
+                  <th className="py-2.5 px-2 text-right">Cumplidas</th>
                   <th className="py-2.5 px-2 text-right">Activas</th>
                   <th className="py-2.5 pl-2 pr-4 text-right">T. Medio</th>
                 </tr>
@@ -671,7 +686,7 @@ export const SeguimientoRankingPage: React.FC = () => {
                         }${
                           historialData.usuario.box_name ? ` · ${historialData.usuario.box_name}` : ''
                         }`
-                      : selectedUserId}
+                      : 'Cargando datos...'}
                   </p>
                 </div>
               </div>
@@ -689,7 +704,7 @@ export const SeguimientoRankingPage: React.FC = () => {
               {historialLoading ? (
                 <div className="p-8 flex items-center justify-center gap-2 text-xs text-zinc-400">
                   <Loader2 className="w-4 h-4 animate-spin text-emerald-400" strokeWidth={2} />
-                  <span>Cargando historial de procesos...</span>
+                  <span>Cargando historial de tareas...</span>
                 </div>
               ) : historialError ? (
                 <div className="rounded-xl border border-red-500/40 bg-red-950/30 p-3 text-xs text-red-200">
@@ -697,7 +712,7 @@ export const SeguimientoRankingPage: React.FC = () => {
                 </div>
               ) : !historialData || historialData.items.length === 0 ? (
                 <div className="p-8 text-center text-xs text-zinc-400">
-                  Sin asignaciones ni procesos registrados en este período.
+                  No tiene tareas registradas en este período.
                 </div>
               ) : (
                 historialData.items.map((row) => (

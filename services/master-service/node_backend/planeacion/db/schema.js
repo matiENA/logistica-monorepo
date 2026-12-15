@@ -1,12 +1,20 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pushTokensRelations = exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.zonesRelations = exports.pushTokens = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.zones = exports.baseSchema = void 0;
+exports.pushTokensRelations = exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.estacionamientosRelations = exports.zonesRelations = exports.pushTokens = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.estacionamientos = exports.zones = exports.baseSchema = void 0;
 const pg_core_1 = require("drizzle-orm/pg-core");
 const drizzle_orm_1 = require("drizzle-orm");
 exports.baseSchema = (0, pg_core_1.pgSchema)('base');
 exports.zones = exports.baseSchema.table('zones', {
     id: (0, pg_core_1.uuid)('id').primaryKey().defaultRandom(),
     zoneName: (0, pg_core_1.text)('zone_name').notNull().unique(),
+    createdAt: (0, pg_core_1.timestamp)('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+exports.estacionamientos = exports.baseSchema.table('estacionamientos', {
+    id: (0, pg_core_1.uuid)('id').primaryKey().defaultRandom(),
+    nombre: (0, pg_core_1.text)('nombre').notNull().unique(),
+    orden: (0, pg_core_1.smallint)('orden').notNull().default(100),
+    activo: (0, pg_core_1.boolean)('activo').notNull().default(true),
     createdAt: (0, pg_core_1.timestamp)('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -96,8 +104,9 @@ exports.ubicacion = exports.baseSchema.table('ubicacion', {
         .references(() => exports.circuitos.id, { onDelete: 'restrict' }),
     alcance: (0, pg_core_1.text)('alcance').$type().notNull().default('CONJUNTO'),
     zoneId: (0, pg_core_1.uuid)('zone_id')
-        .notNull()
         .references(() => exports.zones.id, { onDelete: 'restrict' }),
+    estacionamientoId: (0, pg_core_1.uuid)('estacionamiento_id')
+        .references(() => exports.estacionamientos.id, { onDelete: 'restrict' }),
     llegadaZonaAt: (0, pg_core_1.timestamp)('llegada_zona_at', { withTimezone: true }).notNull().defaultNow(),
     llegadaPorId: (0, pg_core_1.uuid)('llegada_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     boxId: (0, pg_core_1.uuid)('box_id').references(() => exports.boxes.id, { onDelete: 'restrict' }),
@@ -173,6 +182,9 @@ exports.zonesRelations = (0, drizzle_orm_1.relations)(exports.zones, ({ many }) 
     ubicaciones: many(exports.ubicacion),
     intervenciones: many(exports.circuitosIntervenciones),
 }));
+exports.estacionamientosRelations = (0, drizzle_orm_1.relations)(exports.estacionamientos, ({ many }) => ({
+    ubicaciones: many(exports.ubicacion),
+}));
 exports.boxesRelations = (0, drizzle_orm_1.relations)(exports.boxes, ({ one, many }) => ({
     zone: one(exports.zones, {
         fields: [exports.boxes.zoneId],
@@ -240,6 +252,10 @@ exports.ubicacionRelations = (0, drizzle_orm_1.relations)(exports.ubicacion, ({ 
     zone: one(exports.zones, {
         fields: [exports.ubicacion.zoneId],
         references: [exports.zones.id],
+    }),
+    estacionamiento: one(exports.estacionamientos, {
+        fields: [exports.ubicacion.estacionamientoId],
+        references: [exports.estacionamientos.id],
     }),
     box: one(exports.boxes, {
         fields: [exports.ubicacion.boxId],

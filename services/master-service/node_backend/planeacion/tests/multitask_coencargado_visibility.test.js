@@ -93,3 +93,91 @@ test("collectPendingCoEncargadosTx excluye al actor que movio la unidad y conser
 
     assert.deepEqual(result, [encB, encC]);
 });
+
+test("buildLiteTallerBoardPayload proyecta unidades acercandose (!inicio_at && !salida_at) al inicio de holds[] sin duplicarlas en activos[]", () => {
+    const zoneId = "22222222-2222-4222-8222-222222222222";
+    const mockSnapshot = {
+        activos: [
+            {
+                proceso_id: "aaaa1111-1111-4111-8111-111111111111",
+                circuito_id: "cccc1111-1111-4111-8111-111111111111",
+                alcance: "CONJUNTO",
+                zone_id: zoneId,
+                zone_name: "TALLER",
+                acercandose_zone_name: "LUBRICENTRO",
+                llegada_at: "2026-12-15T10:05:00.000Z",
+                inicio_at: null,
+                salida_at: null,
+                ubicacion_responsable: "Juan Perez",
+                vista_pendiente_taller: false,
+                tractor_plate: "AG 088 KS",
+                notes: [],
+            },
+            {
+                proceso_id: "aaaa2222-2222-4222-8222-222222222222",
+                circuito_id: "cccc2222-2222-4222-8222-222222222222",
+                alcance: "CONJUNTO",
+                zone_id: zoneId,
+                zone_name: "TALLER",
+                acercandose_zone_name: "TALLER",
+                llegada_at: "2026-12-15T10:01:00.000Z",
+                inicio_at: null,
+                salida_at: null,
+                ubicacion_responsable: "Maria Gomez",
+                vista_pendiente_taller: true,
+                tractor_plate: "AF 901 BC",
+                notes: [],
+            },
+            {
+                proceso_id: "aaaa3333-3333-4333-8333-333333333333",
+                circuito_id: "cccc3333-3333-4333-8333-333333333333",
+                alcance: "CONJUNTO",
+                zone_id: zoneId,
+                zone_name: "TALLER",
+                box_id: "bbbb1111-1111-4111-8111-111111111111",
+                box_name: "Box 1",
+                llegada_at: "2026-12-15T09:50:00.000Z",
+                inicio_at: "2026-12-15T09:55:00.000Z",
+                salida_at: null,
+                tractor_plate: "AD 123 XY",
+                notes: [],
+            },
+        ],
+        holds: [
+            {
+                hold_id: "hhhh1111-1111-4111-8111-111111111111",
+                circuito_id: "cccc4444-4444-4444-8444-444444444444",
+                alcance: "CONJUNTO",
+                zone_id: zoneId,
+                zone_name: "TALLER",
+                created_at: "2026-12-15T09:00:00.000Z",
+                tractor_plate: "AC 555 ZZ",
+                notes: [],
+            },
+        ],
+        tallerZoneMaps: new Map(),
+        circuitos_timelines: {},
+        catalog: { zones: [{ id: zoneId, zone_name: "TALLER" }] },
+        liteCache: new Map(),
+    };
+
+    const payload = hotRamBaseService.buildLiteTallerBoardPayload(mockSnapshot, zoneId, false);
+
+    assert.equal(payload.activos.length, 1, "Solo el proceso con inicio_at permanece en activos[]");
+    assert.equal(payload.activos[0].proceso_id, "aaaa3333-3333-4333-8333-333333333333");
+
+    assert.equal(payload.holds.length, 3, "Las 2 unidades acercandose se unifican primero en holds[] junto al hold preasignado");
+    assert.equal(payload.holds[0].hold_id, "aaaa2222-2222-4222-8222-222222222222", "Ordenado por llegada_at ascendente");
+    assert.equal(payload.holds[0].ubicacion_actual_estado, "RESERVADO");
+    assert.equal(payload.holds[0].acercandose_zone_name, "TALLER");
+    assert.equal(payload.holds[0].ubicacion_actual_box, null);
+    assert.equal(payload.holds[0].ubicacion_responsable, "Maria Gomez");
+
+    assert.equal(payload.holds[1].hold_id, "aaaa1111-1111-4111-8111-111111111111");
+    assert.equal(payload.holds[1].acercandose_zone_name, "LUBRICENTRO");
+    assert.equal(payload.holds[1].ubicacion_actual_zone, "LUBRICENTRO");
+    assert.equal(payload.holds[1].ubicacion_actual_box, null);
+    assert.equal(payload.holds[1].ubicacion_responsable, "Juan Perez");
+
+    assert.equal(payload.holds[2].hold_id, "hhhh1111-1111-4111-8111-111111111111", "Preasignados normales quedan detras");
+});

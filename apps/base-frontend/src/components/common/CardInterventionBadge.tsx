@@ -1,5 +1,5 @@
 import React from 'react';
-import { History, Navigation, User } from 'lucide-react';
+import { History, MapPin, Navigation, User } from 'lucide-react';
 import { CardTimestamp } from './CardTimestamp';
 import type { CardTimestampMeta } from '../../utils/cardStatusMeta';
 
@@ -9,7 +9,7 @@ export interface CardInterventionBadgeProps {
   theme: 'light' | 'dark' | 'auto';
   accent: InterventionBadgeAccent;
   locationLabel: string;
-  locationKind: 'other_zone' | 'last_intervention';
+  locationKind: 'other_zone' | 'last_intervention' | 'parked' | 'approaching';
   zoneName: string;
   boxName?: string | null;
   timestampMeta: CardTimestampMeta;
@@ -193,8 +193,16 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
       } ${spec.container} ${className}`}
     >
       <div className="flex items-center gap-1 min-w-0 leading-none">
-        {locationKind === 'other_zone' ? (
+        {locationKind === 'other_zone' || locationKind === 'approaching' ? (
           <Navigation
+            size={isComfortable ? 11 : 10}
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+            className={`shrink-0 ${spec.headerText}`}
+          />
+        ) : locationKind === 'parked' ? (
+          <MapPin
             size={isComfortable ? 11 : 10}
             strokeWidth={2}
             aria-hidden="true"
@@ -224,23 +232,31 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           isComfortable ? 'text-[11.5px]' : 'text-[11px]'
         }`}
       >
-        <span className="inline-flex items-baseline gap-1 min-w-0">
-          <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
-            ZONA
-          </span>
+        {locationKind === 'approaching' ? (
           <span className={`font-extrabold truncate ${spec.zoneText}`} title={cleanZone}>
             {cleanZone}
           </span>
-        </span>
-        {cleanBox && (
-          <span className="inline-flex items-baseline gap-1 shrink-0">
-            <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
-              BOX
+        ) : (
+          <>
+            <span className="inline-flex items-baseline gap-1 min-w-0">
+              <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
+                {locationKind === 'parked' ? 'UBICACIÓN' : 'ZONA'}
+              </span>
+              <span className={`font-extrabold truncate ${spec.zoneText}`} title={cleanZone}>
+                {cleanZone}
+              </span>
             </span>
-            <span className={`font-extrabold font-mono truncate ${spec.boxText}`} title={cleanBox}>
-              {cleanBox}
-            </span>
-          </span>
+            {locationKind !== 'parked' && cleanBox && (
+              <span className="inline-flex items-baseline gap-1 shrink-0">
+                <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
+                  BOX
+                </span>
+                <span className={`font-extrabold font-mono truncate ${spec.boxText}`} title={cleanBox}>
+                  {cleanBox}
+                </span>
+              </span>
+            )}
+          </>
         )}
       </div>
 

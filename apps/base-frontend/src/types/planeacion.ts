@@ -6,7 +6,18 @@ export type ProcesoAlcance = 'CONJUNTO' | 'TRACTOR' | 'SEMI';
 
 export type CircuitoCierreMotivo = 'EGRESO' | 'NUEVO_ENGANCHE';
 
-export type UbicacionActualEstado = 'TRABAJANDO' | 'RESERVADO' | 'FINALIZADO' | 'INTERRUMPIDO';
+export type UbicacionActualEstado =
+  | 'TRABAJANDO'
+  | 'RESERVADO'
+  | 'FINALIZADO'
+  | 'INTERRUMPIDO'
+  | 'ESTACIONADO';
+
+export interface EstacionamientoOption {
+  id: string;
+  nombre: string;
+  orden?: number;
+}
 
 export type IdleHierarchyTier =
   | 'SIN_ASIGNACION'
@@ -118,9 +129,13 @@ export interface PlaneacionHold {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  acercandose_zone_name?: string | null;
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
   ubicacion_responsable?: string | null;
+  estacionamiento_id?: string | null;
+  estacionamiento_nombre?: string | null;
+  estacionado_at?: string | null;
   ubicacion_interrumpida?: boolean;
   cerrado_por_coordinacion?: boolean;
   entrega_en_camino?: boolean;
@@ -182,9 +197,13 @@ export interface PlaneacionCard {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  acercandose_zone_name?: string | null;
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
   ubicacion_responsable?: string | null;
+  estacionamiento_id?: string | null;
+  estacionamiento_nombre?: string | null;
+  estacionado_at?: string | null;
   ubicacion_interrumpida?: boolean;
   entregado_at?: string | null;
   entregado_por_nombre?: string | null;
@@ -222,6 +241,7 @@ export interface PlaneacionUnidadDetalle {
 
 export interface PlaneacionCatalog {
   zones: Array<{ id: string; zone_name: string }>;
+  estacionamientos?: EstacionamientoOption[];
   boxes: Array<{
     id: string;
     box_name: string;
@@ -309,6 +329,11 @@ export interface CircuitoAbierto {
   alta_coord_id: string | null;
   pasos_count: number;
   paso_activo_id: string | null;
+  estacionamiento_id?: string | null;
+  estacionamiento_nombre?: string | null;
+  estacionado_at?: string | null;
+  estacionado_por_nombre?: string | null;
+  ubicacion_actual_estado?: UbicacionActualEstado | null;
   ultima_ubicacion_zone_id?: string | null;
   ultima_ubicacion_zone?: string | null;
   ultima_ubicacion_box?: string | null;
@@ -369,9 +394,13 @@ export interface IdleDockItem {
   liberado_circuito?: boolean;
   ubicacion_actual_box?: string | null;
   ubicacion_actual_zone?: string | null;
+  acercandose_zone_name?: string | null;
   ubicacion_actual_at?: string | null;
   ubicacion_actual_estado?: UbicacionActualEstado | null;
   ubicacion_responsable?: string | null;
+  estacionamiento_id?: string | null;
+  estacionamiento_nombre?: string | null;
+  estacionado_at?: string | null;
   encargado_nombre?: string | null;
   encargado_confirmado_at?: string | null;
   usuarios_nombres?: string[];

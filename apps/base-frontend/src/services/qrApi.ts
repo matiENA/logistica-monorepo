@@ -10,8 +10,10 @@ import {
   getAndroidFcmToken,
   resetRegisteredPushTokenCache,
 } from './androidPushBridge';
+import { sanitizeBackendMessage } from '../utils/friendlyErrorCopy';
 import type {
   EstadoBox,
+  EstacionamientoOption,
   PlaneacionCard,
   PlaneacionHold,
   ProcesoNota,
@@ -75,6 +77,12 @@ export interface QrResolveTractorResult {
   mi_zona: QrResolveZoneState | null;
   entrega_entrante?: QrEntregaEntrante | null;
   zonas_disponibles?: Array<{ id: string; zone_name: string }>;
+  estacionamientos_disponibles?: EstacionamientoOption[];
+  estacionamiento_actual?: {
+    estacionamiento_id: string;
+    estacionamiento_nombre: string;
+    llegada_at: string;
+  } | null;
 }
 
 export interface QrAltaCircuitoResult {
@@ -88,6 +96,12 @@ export interface QrAltaCircuitoResult {
     proceso_id: string;
     zone_id: string;
     zone_name: string;
+  } | null;
+  estacionamiento?: {
+    proceso_id: string;
+    estacionamiento_id: string;
+    estacionamiento_nombre: string;
+    llegada_at: string;
   } | null;
 }
 
@@ -164,9 +178,9 @@ async function fetchWithTimeout(input: string, init?: RequestInit): Promise<Resp
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new QrApiError('Tiempo de espera agotado conectando con el servidor.', 408);
+      throw new QrApiError('El servidor tardó demasiado en responder. Revisá tu señal e intentá de nuevo.', 408);
     }
-    throw new QrApiError('Error de red. Verificá tu conexión.', 0);
+    throw new QrApiError('No pudimos conectar con el servidor. Revisá tu conexión e intentá de nuevo.', 0);
   } finally {
     window.clearTimeout(timer);
   }
@@ -196,7 +210,10 @@ export async function verifyEncargadoZonaSession(): Promise<{
     clearTallerUser();
     return {
       authorized: false,
-      error: typeof body.error === 'string' ? body.error : undefined,
+      error:
+        typeof body.error === 'string'
+          ? sanitizeBackendMessage(body.error, 'Tu sesión venció. Volvé a iniciar sesión.')
+          : undefined,
     };
   }
 
@@ -204,7 +221,7 @@ export async function verifyEncargadoZonaSession(): Promise<{
     return {
       authorized: false,
       transientError: true,
-      error: typeof body.error === 'string' ? body.error : `Error temporal verificando sesión (${res.status})`,
+      error: 'No pudimos validar tu sesión en este momento.',
     };
   }
 
@@ -237,7 +254,9 @@ export async function loginEncargadoZona(
 
   if (!res.ok || !body.authenticated || !body.user) {
     throw new QrApiError(
-      typeof body.error === 'string' ? body.error : 'Credenciales inválidas.',
+      typeof body.error === 'string'
+        ? sanitizeBackendMessage(body.error, 'Usuario o contraseña incorrectos.')
+        : 'Usuario o contraseña incorrectos.',
       res.status
     );
   }
@@ -252,7 +271,7 @@ export async function loginEncargadoZona(
     }
     clearTallerUser();
     throw new QrApiError(
-      'Acceso restringido: solo Encargados de Zona pueden usar el ingreso QR.',
+      'Esta pantalla es exclusiva para Encargados de Zona.',
       403
     );
   }
@@ -290,7 +309,7 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
 
   if (!res.ok || !body.success) {
     throw new QrApiError(
-      typeof body.error === 'string' ? body.error : 'No se pudo consultar el dominio.',
+      extractQrApiError(body, 'No pudimos consultar la patente. Intentá de nuevo.'),
       res.status
     );
   }
@@ -383,12 +402,29 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
     zonas_disponibles: Array.isArray(body.zonas_disponibles)
       ? (body.zonas_disponibles as Array<{ id: string; zone_name: string }>)
       : [],
+    estacionamientos_disponibles: Array.isArray(body.estacionamientos_disponibles)
+      ? (body.estacionamientos_disponibles as EstacionamientoOption[])
+      : [],
+    estacionamiento_actual:
+      body.estacionamiento_actual && typeof body.estacionamiento_actual === 'object'
+        ? {
+            estacionamiento_id: String(
+              (body.estacionamiento_actual as Record<string, unknown>).estacionamiento_id || ''
+            ),
+            estacionamiento_nombre: String(
+              (body.estacionamiento_actual as Record<string, unknown>).estacionamiento_nombre || ''
+            ),
+            llegada_at: String(
+              (body.estacionamiento_actual as Record<string, unknown>).llegada_at || ''
+            ),
+          }
+        : null,
   };
 }
 
 function extractQrApiError(body: Record<string, unknown>, fallback: string): string {
   const raw = body.error;
-  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (typeof raw === 'string' && raw.trim()) return sanitizeBackendMessage(raw, fallback);
   if (raw && typeof raw === 'object') {
     const flat = raw as { formErrors?: unknown; fieldErrors?: Record<string, unknown> };
     const parts: string[] = [];
@@ -396,11 +432,11 @@ function extractQrApiError(body: Record<string, unknown>, fallback: string): str
       parts.push(...flat.formErrors.filter((m): m is string => typeof m === 'string' && m.trim().length > 0));
     }
     if (flat.fieldErrors && typeof flat.fieldErrors === 'object') {
-      for (const [k, v] of Object.entries(flat.fieldErrors)) {
-        if (Array.isArray(v) && v.length > 0) parts.push(`${k}: ${v.map(String).join(', ')}`);
+      for (const v of Object.values(flat.fieldErrors)) {
+        if (Array.isArray(v) && v.length > 0) parts.push(v.map(String).join(', '));
       }
     }
-    if (parts.length > 0) return parts.join(' | ');
+    if (parts.length > 0) return sanitizeBackendMessage(parts.join(' · '), fallback);
   }
   return fallback;
 }
@@ -411,6 +447,7 @@ export async function confirmarAltaCircuitoQr(
     tractorN?: string | null;
     semiN?: string | null;
     registrarLlegadaZona?: boolean;
+    estacionamientoId?: string | null;
   }
 ): Promise<QrAltaCircuitoResult> {
   const res = await fetchWithTimeout(`${API_BASE}/api/planeacion/qr/alta-circuito`, {
@@ -421,13 +458,14 @@ export async function confirmarAltaCircuitoQr(
       ...(options?.tractorN !== undefined ? { tractorN: options.tractorN } : {}),
       ...(options?.semiN !== undefined ? { semiN: options.semiN } : {}),
       ...(options?.registrarLlegadaZona ? { registrarLlegadaZona: true } : {}),
+      ...(options?.estacionamientoId ? { estacionamientoId: options.estacionamientoId } : {}),
     }),
   });
   const body = await parseJsonSafe(res);
 
   if (!res.ok || !body.success || !body.circuito) {
     throw new QrApiError(
-      extractQrApiError(body, 'No se pudo registrar el ingreso al circuito.'),
+      extractQrApiError(body, 'No pudimos registrar el ingreso a Base.'),
       res.status
     );
   }
@@ -438,10 +476,15 @@ export async function confirmarAltaCircuitoQr(
     body.llegada_zona && typeof body.llegada_zona === 'object'
       ? (body.llegada_zona as QrAltaCircuitoResult['llegada_zona'])
       : circuito.llegada_zona ?? null;
+  const estacionamiento =
+    body.estacionamiento && typeof body.estacionamiento === 'object'
+      ? (body.estacionamiento as QrAltaCircuitoResult['estacionamiento'])
+      : circuito.estacionamiento ?? null;
 
   return {
     ...circuito,
     llegada_zona: llegadaZona,
+    estacionamiento,
   };
 }
 
@@ -611,7 +654,7 @@ export async function fetchQrZoneBoard(zoneId: string): Promise<QrZoneBoardData>
   const body = await parseJsonSafe(res);
   if (!res.ok || !body.success) {
     throw new QrApiError(
-      extractQrApiError(body, `Error HTTP ${res.status} cargando tablero de zona.`),
+      extractQrApiError(body, `No pudimos cargar los datos de tu zona. Revisá tu conexión.`),
       res.status
     );
   }
@@ -706,7 +749,7 @@ export async function completarAsignacionProcesoQr(procesoId: string): Promise<{
   const body = await parseJsonSafe(res);
   if (!res.ok || !body.success) {
     throw new QrApiError(
-      extractQrApiError(body, 'No se pudo completar tu asignación en la zona.'),
+      extractQrApiError(body, 'No pudimos marcar tu tarea como hecha.'),
       res.status
     );
   }

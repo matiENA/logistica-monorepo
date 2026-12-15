@@ -73,7 +73,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       const dominio = extractDominioTractorFromQr(rawPayload);
       if (!dominio) {
         stopCamera();
-        const msg = 'QR inválido: no contiene un dominio de tractor válido.';
+        const msg = 'Este código QR no tiene una patente de tractor válida. Probá escribirla en "Manual".';
         setScanError(msg);
         toast.error(msg);
         return;
@@ -233,7 +233,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
     e.preventDefault();
     const norm = normalizeDominio(manualInput);
     if (norm.length < 3) {
-      setScanError('Ingresá un dominio válido (ej: AG088KS).');
+      setScanError('Escribí una patente válida (por ejemplo: AG088KS).');
       return;
     }
     setManualInput('');
@@ -377,7 +377,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               htmlFor="manual-dominio"
               className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-2"
             >
-              Dominio del tractor
+              Patente del tractor
             </label>
             <input
               id="manual-dominio"
@@ -396,7 +396,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
             type="submit"
             className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
           >
-            Buscar tractor
+            Buscar patente
           </button>
         </form>
       )}

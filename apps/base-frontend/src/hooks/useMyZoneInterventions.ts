@@ -38,10 +38,11 @@ function hasOpenOwnTask(
 function formatLocationLabel(
   stage: MyTaskStage,
   boxName: string,
-  estado: EstadoBox | null
+  estado: EstadoBox | null,
+  isApproaching = false
 ): string {
+  if (stage === 'LLEGADA' || isApproaching) return 'ACERCÁNDOSE';
   if (stage === 'HOLD') return 'PENDIENTE';
-  if (stage === 'LLEGADA') return 'EN ZONA';
   if (stage === 'SALIDA') {
     const cleanBox = (boxName || '').trim();
     return cleanBox ? `TERMINADO · ${cleanBox.toUpperCase()}` : 'TERMINADO';
@@ -92,10 +93,11 @@ export function useMyZoneInterventions(params: {
       const ownIvId = hasOpenOwnTask(h.asignaciones_zona, h.encargado_id, currentUserId);
       if (!ownIvId) continue;
       seenIds.add(h.hold_id);
+      const isApproaching = h.ubicacion_actual_estado === 'RESERVADO';
       out.push({
         id: h.hold_id,
         intervencionId: ownIvId,
-        stage: 'HOLD',
+        stage: isApproaching ? 'LLEGADA' : 'HOLD',
         tractorPlate: h.tractor_plate || '',
         semiPlate: h.semi_plate || '',
         tractorN: h.tractor_n ?? null,
@@ -104,7 +106,7 @@ export function useMyZoneInterventions(params: {
         boxId: null,
         boxName: '',
         estado: null,
-        locationLabel: formatLocationLabel('HOLD', '', null),
+        locationLabel: formatLocationLabel('HOLD', '', null, isApproaching),
       });
     }
 

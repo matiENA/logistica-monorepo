@@ -140,7 +140,7 @@ export const UnitQrCode: React.FC<UnitQrCodeProps> = ({
             <div className="w-full flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
-                  QR Traspaso de Unidad
+                  Código QR de la unidad
                 </p>
                 <p className="text-base font-extrabold font-mono text-slate-950 truncate">
                   {normalizedDominio}

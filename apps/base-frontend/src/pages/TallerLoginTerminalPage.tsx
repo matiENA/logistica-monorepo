@@ -39,6 +39,7 @@ import {
   measureElementFlightRect,
   type FlightRect,
 } from '../utils/flightGeometry';
+import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import {
   PlaneacionApiError,
   TALLER_AUTH_STORAGE_KEY,
@@ -129,10 +130,8 @@ const HOLD_CONFIG = {
 const SMOOTH_EASE = 'duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none';
 
 const GRID_TEMPLATE_MAP: Record<string, string> = {
-  '1-7-1': 'lg:grid-cols-[minmax(0,1fr)_minmax(0,7fr)_minmax(0,1fr)]',
-  '2-6-1': 'lg:grid-cols-[minmax(0,2fr)_minmax(0,6fr)_minmax(0,1fr)]',
-  '1-6-2': 'lg:grid-cols-[minmax(0,1fr)_minmax(0,6fr)_minmax(0,2fr)]',
-  '2-5-2': 'lg:grid-cols-[minmax(0,2fr)_minmax(0,5fr)_minmax(0,2fr)]',
+  '8-1': 'lg:grid-cols-[minmax(0,8fr)_minmax(0,1fr)]',
+  '7-2': 'lg:grid-cols-[minmax(0,7fr)_minmax(0,2fr)]',
 };
 
 const OPERATIONAL_COLUMNS: Array<{
@@ -143,14 +142,6 @@ const OPERATIONAL_COLUMNS: Array<{
   countClass: string;
   dropHint: string;
 }> = [
-  {
-    id: 'LLEGADA',
-    title: 'EN ZONA',
-    borderIdle: 'border-blue-500/30 bg-[#0A0E15]/80',
-    borderOver: 'border-blue-400 bg-blue-500/10',
-    countClass: 'text-blue-300',
-    dropHint: 'Soltar para pasar a En Zona',
-  },
   {
     id: 'INICIO',
     title: 'TRABAJANDO',
@@ -193,6 +184,7 @@ function playNotificationTone() {
 }
 
 function canDropTarget(source: DragPayload, target: DropTarget, isEncargado = false): boolean {
+  if (target.col === 'LLEGADA') return false;
   if (!isEncargado) {
     if (source.sourceCol === 'HOLD' && target.col === 'SALIDA') return false;
     if (source.sourceCol === 'SALIDA' && target.col === 'HOLD') return false;
@@ -224,12 +216,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
   const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
   const [busyOperarioIds, setBusyOperarioIds] = useState<Record<string, boolean>>({});
   const [isHoldHovered, setIsHoldHovered] = useState(false);
-  const [hoveredCol, setHoveredCol] = useState<'LLEGADA' | 'SALIDA' | null>(null);
+  const [hoveredCol, setHoveredCol] = useState<'SALIDA' | null>(null);
   const [deployedCardIds, setDeployedCardIds] = useState<{
     HOLD: Record<string, boolean>;
-    LLEGADA: Record<string, boolean>;
     SALIDA: Record<string, boolean>;
-  }>({ HOLD: {}, LLEGADA: {}, SALIDA: {} });
+  }>({ HOLD: {}, SALIDA: {} });
   const [pendingMove, setPendingMove] = useState<PendingMoveConfirm | null>(null);
   const lastPendingMoveRef = useRef<PendingMoveConfirm | null>(null);
   if (pendingMove) {
@@ -309,9 +300,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       setHighlightedCardId(target.id);
 
-      if (target.stage === 'LLEGADA' || target.stage === 'SALIDA') {
-        setHoveredCol(target.stage);
-      } else if (target.stage === 'HOLD') {
+      if (target.stage === 'SALIDA') {
+        setHoveredCol('SALIDA');
+      } else if (target.stage === 'HOLD' || target.stage === 'LLEGADA') {
         setIsHoldHovered(true);
       }
 
@@ -344,7 +335,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   );
   handleLocateTaskRef.current = handleLocateMyTask;
 
-  const handleSideMouseEnter = useCallback((sideCol: 'LLEGADA' | 'SALIDA') => {
+  const handleSideMouseEnter = useCallback((sideCol: 'SALIDA') => {
     if (colLeaveTimerRef.current) {
       clearTimeout(colLeaveTimerRef.current);
       colLeaveTimerRef.current = null;
@@ -352,7 +343,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
     setHoveredCol(sideCol);
   }, []);
 
-  const handleSideMouseLeave = useCallback((sideCol: 'LLEGADA' | 'SALIDA') => {
+  const handleSideMouseLeave = useCallback((sideCol: 'SALIDA') => {
     if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
     colLeaveTimerRef.current = setTimeout(() => {
       setHoveredCol((prev) => (prev === sideCol ? null : prev));
@@ -375,7 +366,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   }, []);
 
   const handleCardDeployChange = useCallback(
-    (col: 'HOLD' | 'LLEGADA' | 'SALIDA', id: string, isDeployed: boolean) => {
+    (col: 'HOLD' | 'SALIDA', id: string, isDeployed: boolean) => {
       setDeployedCardIds((prev) => {
         const current = Boolean(prev[col][id]);
         if (current === isDeployed) return prev;
@@ -594,11 +585,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
       if (
         currentUserRol === 'encargado_zona' &&
         Array.isArray(event?.coEncargadoMovedIds) &&
-        event.coEncargadoMovedIds.includes(currentUserId)
+        event.coEncargadoMovedIds.includes(currentUserId) &&
+        event.movedNotification?.stage === 'INICIO'
       ) {
         const moved = event.movedNotification;
         playNotificationTone();
-        toast.info(moved?.title || 'Unidad ubicada en zona', {
+        toast.info(moved?.title || 'Unidad ubicada en box', {
           description: moved?.body || 'Tenés una tarea pendiente en esta zona.',
           duration: 9000,
           ...(moved?.procesoId
@@ -608,7 +600,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   onClick: () => {
                     handleLocateTaskRef.current({
                       id: moved.procesoId!,
-                      stage: moved.stage === 'INICIO' ? 'INICIO' : 'LLEGADA',
+                      stage: 'INICIO',
                       boxId: moved.boxId || null,
                     });
                   },
@@ -751,9 +743,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
         salida_origen_zone: h.salida_origen_zone,
         ubicacion_actual_box: h.ubicacion_actual_box,
         ubicacion_actual_zone: h.ubicacion_actual_zone,
+        acercandose_zone_name: h.acercandose_zone_name ?? null,
         ubicacion_actual_at: h.ubicacion_actual_at ?? null,
         ubicacion_actual_estado: h.ubicacion_actual_estado ?? null,
         ubicacion_responsable: h.ubicacion_responsable ?? null,
+        estacionamiento_id: h.estacionamiento_id ?? null,
+        estacionamiento_nombre: h.estacionamiento_nombre ?? null,
+        estacionado_at: h.estacionado_at ?? null,
         ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         ultima_tarea: h.ultima_tarea,
         ultima_tarea_usuario: h.ultima_tarea_usuario,
@@ -916,7 +912,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         }
         await refreshBoard();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'No se pudo completar tu asignación');
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha.'));
       } finally {
         setBusyAsignacionProcesoId(null);
       }
@@ -948,7 +944,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const nowIso = new Date().toISOString();
     if (item.col === 'HOLD' && item.en_proceso_activo && (targetCol === 'LLEGADA' || targetCol === 'INICIO')) {
       toast.error(
-        `Bloqueado: la unidad continúa activa en ${item.ubicacion_actual_zone || 'otra zona'} y debe pasar a TERMINADO antes de tomarla.`
+        `Todavía está trabajando en ${item.ubicacion_actual_zone || 'otra zona'}. Vas a poder recibirla apenas terminen allá.`
       );
       return;
     }
@@ -985,11 +981,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
     if (targetCol === 'INICIO' && targetBoxObj && targetEstado) {
       if (targetEstado === 'adentro' && targetBoxObj.permite_adentro === false) {
-        toast.error(`El box ${targetBoxName} no admite posicionamiento ADENTRO.`);
+        toast.error(`El box ${targetBoxName} solo permite trabajar afuera.`);
         return;
       }
       if (targetEstado === 'afuera' && targetBoxObj.permite_afuera === false) {
-        toast.error(`El box ${targetBoxName} no admite posicionamiento AFUERA.`);
+        toast.error(`El box ${targetBoxName} solo permite trabajar adentro.`);
         return;
       }
     }
@@ -1102,7 +1098,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           }
         } catch (err) {
           console.error('Error activando hold:', err);
-          toast.error(err instanceof Error ? err.message : 'Error activando unidad');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos ingresar la unidad.'));
           setBoard(prevBoard);
         }
         return;
@@ -1161,7 +1157,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           });
         } catch (err) {
           console.error('Error iniciando tarea:', err);
-          toast.error(err instanceof Error ? err.message : 'Error iniciando tarea');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos iniciar el trabajo.'));
           setBoard(prevBoard);
         }
         return;
@@ -1280,7 +1276,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         } catch (err) {
           console.error('Error actualizando posición en box:', err);
           toast.error(
-            err instanceof Error ? err.message : 'No se pudo actualizar la posición en el box'
+            toFriendlyErrorMessage(err, 'No pudimos actualizar la ubicación en el box.')
           );
           setBoard(prevBoard);
         }
@@ -1337,7 +1333,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           }
         } catch (err) {
           console.error('Error volviendo a reservado:', err);
-          toast.error(err instanceof Error ? err.message : 'No se pudo volver a En Zona');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos devolver la unidad a En Zona.'));
           setBoard(prevBoard);
         }
         return;
@@ -1398,7 +1394,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           await refreshBoard();
         } catch (err) {
           console.error('Error moviendo a Pendiente:', err);
-          toast.error(err instanceof Error ? err.message : 'No se pudo mover a Pendiente');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos mover la unidad a Pendiente.'));
           setBoard(prevBoard);
         }
         return;
@@ -1456,7 +1452,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           await refreshBoard();
         } catch (err) {
           console.error('Error finalizando salida:', err);
-          toast.error(err instanceof Error ? err.message : 'Error finalizando proceso');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos pasar la unidad a Terminado.'));
           setBoard(prevBoard);
         }
         return;
@@ -1521,7 +1517,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           await refreshBoard();
         } catch (err) {
           console.error('Error reabriendo proceso:', err);
-          toast.error(err instanceof Error ? err.message : 'Error reabriendo proceso');
+          toast.error(toFriendlyErrorMessage(err, 'No pudimos reabrir la unidad.'));
           setBoard(prevBoard);
         }
       }
@@ -1649,7 +1645,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         estadoAplicar: 'TERMINADO',
         rowEffectNote: ownOpen
           ? null
-          : 'Registra el cierre (TERMINADO) de la etapa actual.',
+          : 'Finaliza el trabajo de la unidad en esta zona.',
         ownOpenTask: ownOpen
           ? {
               intervencionId: ownOpen.intervencion_id || ownOpen.proceso_id,
@@ -1663,7 +1659,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
     if (item.col === 'HOLD' && item.en_proceso_activo && (target.col === 'LLEGADA' || target.col === 'INICIO')) {
       toast.error(
-        `Bloqueado: la unidad continúa activa en ${item.ubicacion_actual_zone || 'otra zona'} y debe pasar a TERMINADO antes de tomarla.`
+        `Todavía está trabajando en ${item.ubicacion_actual_zone || 'otra zona'}. Vas a poder recibirla apenas terminen allá.`
       );
       return null;
     }
@@ -1710,7 +1706,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         targetEncargado: sourceEncargado,
         estadoAplicar: 'EN ZONA · MISMA ZONA',
         rowEffectNote:
-          'Aviso DB: se cierra el proceso actual y se abre un nuevo proceso en RESERVADO para la misma zona (sin box ni usuarios asignados).',
+          'La unidad sale del box y queda esperando nuevo box en tu zona.',
       };
     }
 
@@ -1752,8 +1748,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
             : sourceUsers;
           targetEncargado = user.nombre_usuario;
           rowEffectNote = boxChanged
-            ? 'Edita la fila actual en procesos, actualiza su horario (tz) y reasigna los usuarios al box destino.'
-            : 'Edita la fila actual en procesos y actualiza su horario (tz).';
+            ? 'Pasa la unidad al nuevo box, actualiza la hora de inicio y suma a los operarios de ese box.'
+            : 'Actualiza la ubicación en el box y la hora de inicio.';
         } else if (boxChanged) {
           const nextOperarioTransferUsers =
             resolvedBoxId === user.box_id &&
@@ -1763,7 +1759,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           targetUsers = nextOperarioTransferUsers.map((o) => o.nombre_usuario);
           targetEncargado = null;
           rowEffectNote =
-            'Cierra la fila actual y asigna una nueva fila con los usuarios del box destino.';
+            'Mueve la unidad al nuevo box con los operarios asignados ahí.';
         } else {
           rowEffectNote = 'Actualiza la posición dentro del mismo box.';
         }
@@ -1800,12 +1796,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
         targetEncargado = user.nombre_usuario;
         rowEffectNote =
           item.col === 'SALIDA'
-            ? 'Reabre el proceso en el box seleccionado y actualiza los usuarios asignados.'
+            ? 'Vuelve a ingresar la unidad al box elegido con sus operarios.'
             : targetBoxOperarios.length > 0
-            ? 'Ingresa la unidad al box seleccionado y asigna los usuarios del box.'
+            ? 'Ingresa la unidad al box seleccionado y suma a los operarios del box.'
             : 'Ingresa la unidad al box seleccionado.';
       } else if (item.col === 'SALIDA') {
-        rowEffectNote = 'Reabre el proceso en el box seleccionado.';
+        rowEffectNote = 'Vuelve a ingresar la unidad al box elegido.';
       } else {
         targetUsers = Array.from(new Set([...sourceUsers, user.nombre_usuario]));
         rowEffectNote = 'Ingresa la unidad al box seleccionado.';
@@ -1930,7 +1926,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
       await actualizarProceso(item.id, { action: 'DESHACER' });
     } catch (err) {
       console.error('Error deshaciendo card:', err);
-      toast.error(err instanceof Error ? err.message : 'No se pudo deshacer la card');
+      toast.error(toFriendlyErrorMessage(err, 'No pudimos deshacer el movimiento.'));
       setBoard(prevBoard);
       if (err instanceof PlaneacionApiError && err.status === 401) {
         clearTallerUser();
@@ -2068,7 +2064,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         console.error('Error reasignando operario de box:', err);
         setBoard(prevBoard);
         toast.error(
-          err instanceof Error ? err.message : 'No se pudo cambiar el box del operario'
+          toFriendlyErrorMessage(err, 'No pudimos cambiar el box del operario.')
         );
         if (err instanceof PlaneacionApiError && err.status === 401) {
           clearTallerUser();
@@ -2123,13 +2119,13 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
       try {
         await quitarOperarioDeProceso(procesoId, operarioId);
-        toast.success(`${operarioNombre} quitado del proceso`);
+        toast.success(`Quitaste a ${operarioNombre} de esta unidad`);
         void refreshBoard();
       } catch (err) {
         console.error('Error quitando operario del proceso:', err);
         setBoard(prevBoard);
         toast.error(
-          err instanceof Error ? err.message : 'No se pudo quitar el operario del proceso'
+          toFriendlyErrorMessage(err, 'No pudimos quitar al operario de esta unidad.')
         );
         if (err instanceof PlaneacionApiError && err.status === 401) {
           clearTallerUser();
@@ -2309,30 +2305,24 @@ export const TallerLoginTerminalPage: React.FC = () => {
         </div>
       </nav>
 
-      {/* Body: Grid x9 con tracks interpolables (1fr 7fr 1fr <-> 2fr 6fr 1fr) + Dock Horizontal HOLD Abajo */}
+      {/* Body: Grid x9 de 2 columnas (8fr 1fr <-> 7fr 2fr: Boxes + Terminado) + Dock Horizontal PENDIENTE Abajo */}
       <main className="flex-1 min-h-0 p-3 flex flex-col gap-3 overflow-hidden">
         {(() => {
-          const isSideExpanded = (sideCol: 'LLEGADA' | 'SALIDA') =>
-            hoveredCol === sideCol ||
-            (dragOverTarget?.col === sideCol &&
+          const isTerminadoExpanded =
+            hoveredCol === 'SALIDA' ||
+            (dragOverTarget?.col === 'SALIDA' &&
               dragging !== null &&
-              canDropTarget(dragging, { col: sideCol }, isEncargado)) ||
-            dragging?.sourceCol === sideCol ||
-            Object.keys(deployedCardIds[sideCol]).length > 0;
-
-          const isReservadoExpanded = isSideExpanded('LLEGADA');
-          const isTerminadoExpanded = isSideExpanded('SALIDA');
-          const leftSpan = isReservadoExpanded ? 2 : 1;
-          const rightSpan = isTerminadoExpanded ? 2 : 1;
-          const centerSpan = 9 - leftSpan - rightSpan;
-          const gridTemplateClass =
-            GRID_TEMPLATE_MAP[`${leftSpan}-${centerSpan}-${rightSpan}`] ||
-            GRID_TEMPLATE_MAP['1-7-1'];
+              canDropTarget(dragging, { col: 'SALIDA' }, isEncargado)) ||
+            dragging?.sourceCol === 'SALIDA' ||
+            Object.keys(deployedCardIds.SALIDA).length > 0;
+          const gridTemplateClass = isTerminadoExpanded
+            ? GRID_TEMPLATE_MAP['7-2']
+            : GRID_TEMPLATE_MAP['8-1'];
 
           return (
             <div
               ref={setGridScrollRef}
-              className={`flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 ${gridTemplateClass} gap-3 overflow-y-auto md:overflow-hidden no-scrollbar transition-[grid-template-columns] ${SMOOTH_EASE}`}
+              className={`flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] ${gridTemplateClass} gap-3 overflow-y-auto md:overflow-hidden no-scrollbar transition-[grid-template-columns] ${SMOOTH_EASE}`}
             >
               {OPERATIONAL_COLUMNS.map((col) => {
                 const items = columnsData[col.id];
@@ -2399,18 +2389,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   );
                 }
 
-                const sideCol = col.id as 'LLEGADA' | 'SALIDA';
+                const sideCol = 'SALIDA' as const;
                 const colTarget: DropTarget = { col: col.id };
                 const isOver =
                   dragOverTarget?.col === col.id &&
                   dragging !== null &&
                   canDropTarget(dragging, colTarget, isEncargado);
-                const isColExpanded = sideCol === 'LLEGADA' ? isReservadoExpanded : isTerminadoExpanded;
-
-                const sideSubtitle =
-                  sideCol === 'LLEGADA'
-                    ? `Acercadas a ${zonaLabelNav}, sin box asignado`
-                    : `Finalizadas en ${zonaLabelNav}`;
+                const isColExpanded = isTerminadoExpanded;
+                const sideSubtitle = `Finalizadas en ${zonaLabelNav}`;
 
                 return (
                   <section
@@ -2501,7 +2487,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                             }`}
                           >
                             <span className="overflow-hidden min-h-0 text-[11px] text-zinc-400/80">
-                              Arrastrá una card aquí
+                              Arrastrá una unidad acá
                             </span>
                           </div>
                         </div>
@@ -2526,9 +2512,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
                               handleCardDeployChange(sideCol, id, isDeployed)
                             }
                             onNoteAdded={handleNoteSynced}
-                            onUndoCard={
-                              isEncargado && sideCol === 'LLEGADA' ? handleUndoCard : undefined
-                            }
                             onDragStart={handleDragStart}
                             onDragEnd={handleDragEnd}
                           />

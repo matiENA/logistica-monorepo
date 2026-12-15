@@ -64,7 +64,7 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
   const summaryParts: string[] = [];
   if (activeProcesosCount > 0) {
     summaryParts.push(
-      `${activeProcesosCount} proceso${activeProcesosCount === 1 ? '' : 's'} activo${activeProcesosCount === 1 ? '' : 's'}`
+      `${activeProcesosCount} etapa${activeProcesosCount === 1 ? '' : 's'} activa${activeProcesosCount === 1 ? '' : 's'}`
     );
   }
   if (holdsCount > 0) {
@@ -102,7 +102,7 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
                 Finalizar circuito · Terminados
               </h2>
               <p className="text-[11px] text-zinc-600 truncate">
-                Fin del flow del sitio en esta instancia
+                Cierra todas las etapas abiertas de la unidad en planta
               </p>
             </div>
           </div>
@@ -157,7 +157,7 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
             {sourceStageLabel && (
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/90">
                 <span className="text-xs font-mono font-bold uppercase text-zinc-600 shrink-0">
-                  Card arrastrada
+                  Desde
                 </span>
                 <span className="text-xs font-bold text-zinc-900 text-right truncate">
                   {sourceStageLabel}
@@ -198,11 +198,11 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
           <div className="rounded-xl border border-rose-300 bg-rose-50/80 px-3.5 py-2.5 text-xs text-rose-950 leading-relaxed">
             <p className="font-semibold">
               {totalOpenInstances > 1
-                ? `Al confirmar, se finalizará el circuito completo y terminarán las ${totalOpenInstances} instancias relacionadas a esta unidad en el circuito actual.`
-                : 'Al confirmar, se finalizará el circuito completo y terminarán todos los procesos relacionados a esta unidad en esta instancia.'}
+                ? `Vas a registrar el egreso de la unidad y cerrar sus ${totalOpenInstances} etapas abiertas en planta.`
+                : 'Vas a registrar el egreso de la unidad y cerrar su recorrido actual en planta.'}
             </p>
             <p className="mt-1 text-rose-900/90">
-              La unidad pasará a <span className="font-mono font-bold">TERMINADOS</span>. Si vuelve a ingresar más adelante, iniciará un nuevo circuito normal sin preasignaciones ni procesos previos.
+              La unidad pasará a <span className="font-mono font-bold">TERMINADOS</span>. Si vuelve a ingresar más adelante, empezará un recorrido nuevo desde cero.
             </p>
           </div>
         </div>

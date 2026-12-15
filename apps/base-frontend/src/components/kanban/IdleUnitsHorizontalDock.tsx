@@ -55,7 +55,7 @@ interface IdleUnitsHorizontalDockProps {
 }
 
 const EMPTY_IDLES_LABEL =
-  'Sin unidades sin asignar ni finalizadas sin destino · Ingresá patentes desde + Ingresar Unidad';
+  'No hay unidades esperando asignación · Sumá una desde "+ Ingresar Unidad"';
 
 export function buildUnitFlightSignature(unit: {
   unidad_id?: string | null;

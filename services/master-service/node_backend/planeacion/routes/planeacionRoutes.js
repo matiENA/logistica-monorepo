@@ -372,7 +372,8 @@ const patchOperarioBoxSchema = zod_1.z
     boxIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
 })
     .refine((d) => d.boxId !== undefined || d.zoneId !== undefined || d.boxIds !== undefined, 'Debe indicar boxId, zoneId o boxIds.');
-const qrAltaCircuitoSchema = zod_1.z.object({
+const qrAltaCircuitoSchema = zod_1.z
+    .object({
     dominioTractor: zod_1.z
         .string()
         .trim()
@@ -381,7 +382,9 @@ const qrAltaCircuitoSchema = zod_1.z.object({
     tractorN: circuitoNumeroSchema.nullable().optional(),
     semiN: circuitoNumeroSchema.nullable().optional(),
     registrarLlegadaZona: zod_1.z.boolean().optional().default(false),
-});
+    estacionamientoId: zod_1.z.string().uuid('Zona de estacionamiento inválida.').nullable().optional(),
+})
+    .refine((d) => !(d.registrarLlegadaZona && d.estacionamientoId), 'No se puede registrar llegada a zona y estacionamiento en simultáneo.');
 const qrSalidaSchema = zod_1.z.object({
     dominioTractor: zod_1.z
         .string()
@@ -700,13 +703,13 @@ function createPlaneacionRouter(io) {
                 : null;
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v13-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v13"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v15-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v15"`
                 : lite
                     ? includeTimelines
-                        ? `${lite.etag.slice(0, -1)}-taller-v15-${sectorZoneId}"`
-                        : `${lite.etag.slice(0, -1)}-qr-v15-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v14"`;
+                        ? `${lite.etag.slice(0, -1)}-taller-v17-${sectorZoneId}"`
+                        : `${lite.etag.slice(0, -1)}-qr-v17-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v16"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -903,18 +906,26 @@ function createPlaneacionRouter(io) {
                 semiN: parsed.data.semiN ?? null,
                 registrarLlegadaZona: parsed.data.registrarLlegadaZona,
                 actorZoneId: actor.zone_id,
+                estacionamientoId: parsed.data.estacionamientoId ?? null,
             });
             const llegadaZona = 'llegada_zona' in result ? result.llegada_zona ?? null : null;
+            const estacionamiento = 'estacionamiento' in result ? result.estacionamiento ?? null : null;
             io.emit('planeacion_board_updated', {
-                action: parsed.data.registrarLlegadaZona ? 'CIRCUITO_ALTA_Y_LLEGADA' : 'CIRCUITO_ALTA',
+                action: parsed.data.registrarLlegadaZona
+                    ? 'CIRCUITO_ALTA_Y_LLEGADA'
+                    : parsed.data.estacionamientoId
+                        ? 'CIRCUITO_ALTA_Y_ESTACIONAR'
+                        : 'CIRCUITO_ALTA',
                 circuitoId: result.circuito_id,
                 ...(llegadaZona ? { procesoId: llegadaZona.proceso_id } : {}),
+                ...(estacionamiento ? { estacionamientoId: estacionamiento.estacionamiento_id } : {}),
                 updatedAt: Date.now(),
             });
             res.status(201).json({
                 success: true,
                 circuito: result,
                 ...(llegadaZona ? { llegada_zona: llegadaZona } : {}),
+                ...(estacionamiento ? { estacionamiento } : {}),
             });
         }
         catch (err) {
@@ -935,32 +946,13 @@ function createPlaneacionRouter(io) {
         }
         try {
             const result = await hotRamBaseService_js_1.hotRamBaseService.reservarEnZonaPorDominioQr(parsed.data.dominioTractor, actor.zone_id, actor.userId);
-            const coEncargadoMovedIds = Array.isArray(result.coEncargadoMovedIds)
-                ? result.coEncargadoMovedIds
-                : [];
-            const movedNotification = coEncargadoMovedIds.length > 0 && result.movedNotificationContext
-                ? pushNotificationService.buildCoEncargadoMovedMessage(result.movedNotificationContext)
-                : null;
             io.emit('planeacion_board_updated', {
                 action: 'QR_LLEGADA_ZONA',
                 procesoId: result.proceso_id,
                 circuitoId: result.circuito_id,
                 zoneId: result.zone_id,
-                ...(coEncargadoMovedIds.length > 0
-                    ? {
-                        coEncargadoMovedIds,
-                        ...(movedNotification ? { movedNotification } : {}),
-                    }
-                    : {}),
                 updatedAt: Date.now(),
             });
-            if (coEncargadoMovedIds.length > 0 && result.movedNotificationContext) {
-                pushNotificationService
-                    .notifyCoEncargadosUnitMoved(coEncargadoMovedIds, result.movedNotificationContext)
-                    .catch((pushErr) => {
-                    console.warn('⚠️ [Push FCM] Fallo asíncrono en QR_LLEGADA_ZONA:', pushErr?.message || pushErr);
-                });
-            }
             res.status(201).json({
                 success: true,
                 ...result,
