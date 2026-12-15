@@ -330,6 +330,7 @@ test('Sync, webhook, Python proxy, and uptimerobot routes enforce configured tok
         { method: 'POST', path: '/api/webhook/movimientos' },
         { method: 'POST', path: '/api/sync/queue/run' },
         { method: 'POST', path: '/api/sync/diagramas/sync' },
+        { method: 'GET', path: '/api/sync/diagramas/audit' },
         { method: 'POST', path: '/api/movimientos/sync' },
         { method: 'POST', path: '/api/sync/ots/run' },
         { method: 'GET', path: '/sync/all' },
@@ -354,4 +355,49 @@ test('Sync, webhook, Python proxy, and uptimerobot routes enforce configured tok
 
     const uptimeValid = await fetch(`${baseUrl}/uptimerobot?token=test-uptime-secret-888`);
     assert.equal(uptimeValid.status, 200);
+});
+
+test('buildVentanaDiagramasTargets keeps reconciling previous month on throttled cadence after day 7', () => {
+    const { buildVentanaDiagramasTargets } = require('../routes/diagramasSync');
+    const cfg = {
+        mensual: { diasTransicionLecturaDual: 7 },
+        anual: { diagramasReconcileAnteriorMin: 60 },
+    };
+
+    // Día 5 (dentro de ventana caliente <= 7): siempre incluye mes_anterior aunque haya corrido hace 1 min
+    const dec5 = new Date(2026, 11, 5, 10, 0, 0);
+    const nowDec5 = dec5.getTime();
+    const hotTargets = buildVentanaDiagramasTargets(dec5, cfg, {
+        nowMs: nowDec5,
+        lastPrevMonthReconcileAt: nowDec5 - 60 * 1000,
+    });
+    assert.equal(hotTargets.mes_anterior?.tabTarget, 'Nov-26');
+    assert.equal(hotTargets.mes_actual?.tabTarget, 'Dic-26');
+    assert.equal(hotTargets.mes_siguiente?.tabTarget, 'Ene-27');
+
+    // Día 15 (fuera de ventana caliente > 7) y última reconciliación hace >60 min: debe incluir Nov-26
+    const dec15 = new Date(2026, 11, 15, 10, 0, 0);
+    const nowDec15 = dec15.getTime();
+    const dueTargets = buildVentanaDiagramasTargets(dec15, cfg, {
+        nowMs: nowDec15,
+        lastPrevMonthReconcileAt: nowDec15 - 61 * 60 * 1000,
+    });
+    assert.equal(dueTargets.mes_anterior?.tabTarget, 'Nov-26');
+    assert.equal(dueTargets.mes_actual?.tabTarget, 'Dic-26');
+    assert.equal(dueTargets.mes_siguiente?.tabTarget, 'Ene-27');
+
+    // Día 15 con última reconciliación hace 10 min: omite mes_anterior por throttle, salvo forceIncludePrev
+    const throttledTargets = buildVentanaDiagramasTargets(dec15, cfg, {
+        nowMs: nowDec15,
+        lastPrevMonthReconcileAt: nowDec15 - 10 * 60 * 1000,
+    });
+    assert.equal(throttledTargets.mes_anterior, undefined);
+    assert.equal(throttledTargets.mes_actual?.tabTarget, 'Dic-26');
+
+    const forcedTargets = buildVentanaDiagramasTargets(dec15, cfg, {
+        nowMs: nowDec15,
+        lastPrevMonthReconcileAt: nowDec15 - 10 * 60 * 1000,
+        forceIncludePrev: true,
+    });
+    assert.equal(forcedTargets.mes_anterior?.tabTarget, 'Nov-26');
 });
