@@ -86,6 +86,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
             <MisTareasDropdown
               items={myTaskItems}
               theme="auto"
+              triggerVariant="icon"
               onSelectItem={onSelectMyTask}
             />
           )}

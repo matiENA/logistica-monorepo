@@ -2,14 +2,10 @@ import React from 'react';
 import { ArrowRight, CheckCircle2, MessageSquare, QrCode, Send } from 'lucide-react';
 import type { PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
-import { splitHourAndDate } from '../common/CardTimestamp';
-import { CardInterventionBadge } from '../common/CardInterventionBadge';
+import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import {
-  resolveCardResponsable,
   resolveCardTimestampMeta,
-  resolveFinalizadoBadgeAccent,
-  resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 
 interface QrTerminadosTabProps {
@@ -74,27 +70,12 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
               (a) => a.encargado_id === currentUserId && a.estado !== 'TERMINADO' && !a.termino_at
             )
         );
-        const locMeta = resolveLocationMeta({
-          isHold: false,
-          isFinalizado: true,
-          isReservado: false,
-          isTrabajando: false,
-          currentZone: card.zone_name,
-        });
         const tzMeta = resolveCardTimestampMeta({
           isHold: false,
           isReservado: false,
           isTrabajando: false,
           isFinalizado: true,
           salidaAt: card.salida_at,
-        });
-        const responsableLabel = resolveCardResponsable({
-          encargadoNombre: card.encargado_nombre,
-          usuariosNombres: card.usuarios_nombres,
-          ubicacionResponsable: card.ubicacion_responsable,
-        });
-        const badgeAccent = resolveFinalizadoBadgeAccent({
-          isEntregado,
         });
 
         return (
@@ -119,37 +100,41 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
               className="w-full text-left space-y-2.5 cursor-pointer active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 rounded-xl"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                <div className="flex items-center gap-2 flex-wrap min-w-0 text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
                     <span>{card.box_name || 'Terminado'}</span>
                   </span>
 
                   {hasOwnOpenTask && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-950 dark:bg-amber-950/80 dark:text-amber-200">
-                      Tarea pendiente
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                      · Tarea pendiente
                     </span>
                   )}
 
                   {isEntregado && nextDestName ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
-                      <Send className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 font-medium text-sky-700 dark:text-sky-300">
+                      <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                       <span>
                         Entregado → {nextDestName}
                         {card.entregado_at ? ` · ${formatFinishTime(card.entregado_at)}` : ''}
                       </span>
                     </span>
                   ) : nextDestName ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
-                      <ArrowRight className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
+                      <ArrowRight className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                       <span>Siguiente: {nextDestName}</span>
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      Última etapa
-                    </span>
-                  )}
+                  ) : null}
                 </div>
+
+                <CardTimestamp
+                  iso={tzMeta.iso}
+                  theme="auto"
+                  size="sm"
+                  minimalRepose
+                  title={tzMeta.tooltip}
+                />
               </div>
 
               <div className="flex items-center justify-between gap-3">
@@ -182,19 +167,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* Badge unificado de última ubicación: ZONA + BOX + TZ TERMINADO + Usuario responsable */}
-              <CardInterventionBadge
-                theme="auto"
-                accent={badgeAccent}
-                density="comfortable"
-                locationLabel={locMeta.shortLabel}
-                locationKind="last_intervention"
-                zoneName={card.zone_name || 'Sin Zona'}
-                boxName={card.box_name}
-                timestampMeta={tzMeta}
-                userName={responsableLabel}
-              />
 
               {(notesCount > 0 || isEntregado) && (
                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">

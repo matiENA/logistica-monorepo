@@ -24,9 +24,15 @@
   --ui-stroke-dashed-width: 2px;
   --ui-stroke-dashed-subtle-width: 1px;
   --ui-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
-  --ui-dur-fast: 200ms;
+  --ui-ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease-bounce-soft: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --ui-ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ui-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ui-dur-micro: 160ms;
+  --ui-dur-fast: 220ms;
   --ui-dur-card: 320ms;
   --ui-dur-panel: 380ms;
+  --ui-dur-flight: 420ms;
 }
 
 @layer base {
@@ -149,9 +155,244 @@
   animation: tallerCardFreedDarkGreen 2.8s ease-in-out infinite;
 }
 
+/* ============================================================================
+   SISTEMA MOTION FX (/ui-design-system · 100% GPU transform/opacity · WCAG 2.3.3)
+   ============================================================================ */
+@keyframes fxModalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fxModalBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fxModalPanelIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fxModalPanelOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+}
+
+@keyframes fxPopoverIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fxPopoverOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.97);
+  }
+}
+
+@keyframes fxCardLandBounce {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(0, -5px, 0) scale(0.955);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(1.028);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fxCardSettle {
+  0% {
+    transform: scale(0.97);
+  }
+  60% {
+    transform: scale(1.016);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fxCheckPop {
+  0% {
+    transform: scale(0.55);
+  }
+  65% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fxPinPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18) rotate(50deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(45deg);
+  }
+}
+
+@keyframes fxCounterBump {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fxFocusBeacon {
+  0% {
+    transform: scale(0.985);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  35% {
+    transform: scale(1.025);
+    box-shadow: 0 0 26px 4px rgba(16, 185, 129, 0.36);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 18px 2px rgba(16, 185, 129, 0.24);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 22px 0 rgba(16, 185, 129, 0.28);
+  }
+}
+
+@keyframes fxChipLand {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.88);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-modal-backdrop-in {
+  animation: fxModalBackdropIn 180ms var(--ui-ease-smooth) both;
+}
+
+.animate-modal-backdrop-out {
+  animation: fxModalBackdropOut 150ms var(--ui-ease-exit) both;
+}
+
+.animate-modal-panel-in {
+  animation: fxModalPanelIn 240ms var(--ui-ease-bounce-soft) both;
+  will-change: transform, opacity;
+}
+
+.animate-modal-panel-out {
+  animation: fxModalPanelOut 150ms var(--ui-ease-exit) both;
+  will-change: transform, opacity;
+}
+
+.animate-popover-in {
+  animation: fxPopoverIn 210ms var(--ui-ease-bounce-soft) both;
+  will-change: transform, opacity;
+}
+
+.animate-popover-out {
+  animation: fxPopoverOut 140ms var(--ui-ease-exit) both;
+  will-change: transform, opacity;
+}
+
+.animate-card-land-bounce {
+  animation: fxCardLandBounce 360ms var(--ui-ease-bounce-soft) both;
+  will-change: transform, opacity;
+}
+
+.animate-card-settle {
+  animation: fxCardSettle 260ms var(--ui-ease-bounce-soft) both;
+}
+
+.animate-check-pop {
+  animation: fxCheckPop 300ms var(--ui-ease-bounce) both;
+}
+
+.animate-pin-pop {
+  animation: fxPinPop 280ms var(--ui-ease-bounce) both;
+}
+
+.animate-counter-bump {
+  animation: fxCounterBump 260ms var(--ui-ease-bounce) both;
+}
+
+.animate-focus-beacon {
+  animation: fxFocusBeacon 950ms var(--ui-ease-bounce-soft) 2 both;
+}
+
+.animate-chip-land {
+  animation: fxChipLand 280ms var(--ui-ease-bounce) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-idle-tab-next,
-  .animate-idle-tab-prev {
+  .animate-idle-tab-prev,
+  .animate-modal-backdrop-in,
+  .animate-modal-backdrop-out,
+  .animate-modal-panel-in,
+  .animate-modal-panel-out,
+  .animate-popover-in,
+  .animate-popover-out,
+  .animate-card-land-bounce,
+  .animate-card-settle,
+  .animate-check-pop,
+  .animate-pin-pop,
+  .animate-counter-bump,
+  .animate-focus-beacon,
+  .animate-chip-land {
     animation: none;
   }
 

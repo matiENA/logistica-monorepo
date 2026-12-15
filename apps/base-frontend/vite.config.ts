@@ -22,7 +22,10 @@ function devEntryRewritePlugin(): Plugin {
           url === '/' ||
           url === '/coordinacion' ||
           url.startsWith('/coordinacion/') ||
-          url.startsWith('/coordinacion?')
+          url.startsWith('/coordinacion?') ||
+          url === '/seguimiento' ||
+          url.startsWith('/seguimiento/') ||
+          url.startsWith('/seguimiento?')
         ) {
           req.url = '/coordinacion.html';
         }

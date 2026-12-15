@@ -257,7 +257,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
   const boxAllowsEstado = (box: TallerBoxSlot | null | undefined, est: EstadoBox): boolean => {
     if (!box) return true;
-    return est === 'adentro' ? box.permite_adentro !== false : box.permite_afuera !== false;
+    const permitted = est === 'adentro' ? box.permite_adentro !== false : box.permite_afuera !== false;
+    if (!permitted) return false;
+    if (box.box_id === '__SIN_BOX__') return true;
+    const maxPorEstado = box.max_por_estado ?? 2;
+    const list = est === 'adentro' ? box.adentro : box.afuera;
+    const occupiedOther = list.filter((c) => c.proceso_id !== activeProcesoId).length;
+    return occupiedOther < maxPorEstado;
   };
 
   const resolveEstadoForBox = (box: TallerBoxSlot | null | undefined, preferred: EstadoBox): EstadoBox => {
@@ -1267,7 +1273,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             />
                           )}
                         </div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 shrink-0">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
                           Pendiente
                         </span>
                       </button>
@@ -1306,7 +1312,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 {physicalBoxes.map((box) => {
                   const count = box.adentro.length + box.afuera.length;
                   const active = selectedBoxId === box.box_id;
-                  const boxDisabled = box.permite_adentro === false && box.permite_afuera === false;
+                  const hasAdentroSlot = boxAllowsEstado(box, 'adentro');
+                  const hasAfueraSlot = boxAllowsEstado(box, 'afuera');
+                  const boxDisabled = !hasAdentroSlot && !hasAfueraSlot;
+                  const physicallyDisabled = box.permite_adentro === false && box.permite_afuera === false;
                   return (
                     <button
                       key={box.box_id}
@@ -1336,7 +1345,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
-                        {boxDisabled ? 'No disp.' : count > 0 ? `${count} unid.` : 'Libre'}
+                        {physicallyDisabled ? 'No disp.' : boxDisabled ? 'Completo' : count > 0 ? 'Disponible' : 'Libre'}
                       </span>
                     </button>
                   );
@@ -1358,13 +1367,23 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     type="button"
                     disabled={estadoDisabled}
                     onClick={() => setSelectedEstado(est)}
-                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed ${
                       selectedEstado === est && !estadoDisabled
                         ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
                         : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-800 dark:text-slate-200'
                     }`}
                   >
-                    {est}
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full ${
+                        estadoDisabled
+                          ? 'bg-slate-400 dark:bg-slate-600'
+                          : selectedEstado === est
+                          ? 'bg-emerald-400'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                    <span>{est}</span>
                   </button>
                 );
               })}

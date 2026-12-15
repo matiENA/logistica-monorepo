@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import type { CircuitoTimelineStep, ProcesoTimelineStatus } from '../../types/planeacion';
 
@@ -85,6 +85,46 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
 }) => {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const stepElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevStepRectsRef = useRef<Map<string, { left: number; top: number }>>(new Map());
+  const stepOrderSig = (steps || []).map((s) => s.proceso_id).join('|');
+
+  // Micro-FLIP espacial cuando cambian de posición los pasos en modo expanded
+  useLayoutEffect(() => {
+    if (mode !== 'expanded') {
+      prevStepRectsRef.current.clear();
+      return;
+    }
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const nextRects = new Map<string, { left: number; top: number }>();
+    stepElsRef.current.forEach((el, id) => {
+      const r = el.getBoundingClientRect();
+      nextRects.set(id, { left: r.left, top: r.top });
+    });
+
+    if (!prefersReduced && prevStepRectsRef.current.size > 0) {
+      stepElsRef.current.forEach((el, id) => {
+        const prev = prevStepRectsRef.current.get(id);
+        const next = nextRects.get(id);
+        if (!prev || !next) return;
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+        el.style.transition = 'none';
+        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        void el.offsetWidth;
+        el.style.transition = 'transform 260ms cubic-bezier(0.22, 1.28, 0.36, 1)';
+        el.style.transform = 'translate3d(0, 0, 0)';
+      });
+    }
+
+    prevStepRectsRef.current = nextRects;
+  }, [mode, stepOrderSig]);
 
   if (!steps || steps.length === 0) return null;
 
@@ -176,6 +216,10 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                   />
                 )}
                 <div
+                  ref={(el) => {
+                    if (el) stepElsRef.current.set(step.proceso_id, el);
+                    else stepElsRef.current.delete(step.proceso_id);
+                  }}
                   role="listitem"
                   tabIndex={isStepDraggable ? 0 : undefined}
                   draggable={isStepDraggable}

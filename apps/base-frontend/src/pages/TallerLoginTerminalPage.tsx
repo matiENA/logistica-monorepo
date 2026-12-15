@@ -27,11 +27,18 @@ import {
 } from '../components/common/ZoneBoxMatrixContainer';
 import { DragScrollContainer } from '../components/common/DragScrollContainer';
 import { MisTareasDropdown } from '../components/common/MisTareasDropdown';
+import { CardFlightPortal } from '../components/common/CardFlightPortal';
 import { useDragAutoScroll, useIsCardDragging } from '../hooks/useDragAutoScroll';
 import {
   useMyZoneInterventions,
   type MyTaskStage,
 } from '../hooks/useMyZoneInterventions';
+import { partitionPendientesByUserUuid } from '../utils/pendientesPartition';
+import {
+  buildPointOriginRect,
+  measureElementFlightRect,
+  type FlightRect,
+} from '../utils/flightGeometry';
 import {
   PlaneacionApiError,
   TALLER_AUTH_STORAGE_KEY,
@@ -80,6 +87,7 @@ interface DropTarget {
 interface PendingMoveConfirm {
   item: TallerCardItem;
   target: DropTarget;
+  originRect?: FlightRect | null;
   kind: TallerConfirmMoveKind;
   title: string;
   unitLabel: string;
@@ -223,7 +231,27 @@ export const TallerLoginTerminalPage: React.FC = () => {
     SALIDA: Record<string, boolean>;
   }>({ HOLD: {}, LLEGADA: {}, SALIDA: {} });
   const [pendingMove, setPendingMove] = useState<PendingMoveConfirm | null>(null);
+  const lastPendingMoveRef = useRef<PendingMoveConfirm | null>(null);
+  if (pendingMove) {
+    lastPendingMoveRef.current = pendingMove;
+  }
   const [isConfirmingMove, setIsConfirmingMove] = useState(false);
+  const [tallerFlight, setTallerFlight] = useState<{
+    key: string;
+    cardId: string;
+    tractorPlate: string;
+    semiPlate: string;
+    tractorN?: string | null;
+    semiN?: string | null;
+    fallbackLabel: string;
+    originRect: FlightRect;
+    targetCol: TallerColumnId;
+    targetBoxId?: string | null;
+    accent: 'emerald' | 'amber' | 'blue';
+  } | null>(null);
+  const [justLandedCardId, setJustLandedCardId] = useState<string | null>(null);
+  const dragOriginRectRef = useRef<FlightRect | null>(null);
+  const justLandedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const skipVerifyOnLogoutRef = useRef(false);
   const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -386,6 +414,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           zone_name: board.taller_zone_map!.zone_name,
           permite_adentro: b.permite_adentro ?? true,
           permite_afuera: b.permite_afuera ?? true,
+          max_por_estado: b.max_por_estado ?? 2,
           operarios: (b.operarios || []) as TallerBoxOperario[],
         }))
         .sort((a, b) =>
@@ -400,6 +429,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         ...b,
         permite_adentro: b.permite_adentro ?? true,
         permite_afuera: b.permite_afuera ?? true,
+        max_por_estado: 2,
         operarios: catalogUsers
           .filter((u) => u.rol === 'operario' && (u.box_ids?.includes(b.id) || u.box_id === b.id))
           .map((u) => ({ id: u.id, nombre_usuario: u.nombre_usuario }))
@@ -828,6 +858,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
       boxName: string;
       permiteAdentro: boolean;
       permiteAfuera: boolean;
+      maxPorEstado?: number;
       operarios: TallerBoxOperario[];
       adentro: TallerCardItem[];
       afuera: TallerCardItem[];
@@ -838,6 +869,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
         boxName: b.box_name,
         permiteAdentro: b.permite_adentro !== false,
         permiteAfuera: b.permite_afuera !== false,
+        maxPorEstado: b.max_por_estado ?? 2,
         operarios: b.operarios,
         adentro: boxItems.filter((item) => item.estado !== 'afuera'),
         afuera: boxItems.filter((item) => item.estado === 'afuera'),
@@ -1499,6 +1531,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
   };
 
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, item: TallerCardItem) => {
+    dragOriginRectRef.current = measureElementFlightRect(e.currentTarget);
     const payload: DragPayload = {
       id: item.id,
       sourceCol: item.col,
@@ -1514,6 +1547,49 @@ export const TallerLoginTerminalPage: React.FC = () => {
     setDragging(null);
     setDragOverTarget(null);
   };
+
+  const triggerTallerMoveFlight = useCallback(
+    (item: TallerCardItem, target: DropTarget, originRect: FlightRect | null) => {
+      if (!originRect) return;
+      const accent: 'emerald' | 'amber' | 'blue' =
+        target.col === 'LLEGADA'
+          ? 'blue'
+          : target.col === 'HOLD'
+          ? 'amber'
+          : 'emerald';
+      setTallerFlight({
+        key: `tf_${item.id}_${Date.now()}`,
+        cardId: item.id,
+        tractorPlate: item.tractor_plate || '',
+        semiPlate: item.semi_plate || '',
+        tractorN: item.tractor_n ?? null,
+        semiN: item.semi_n ?? null,
+        fallbackLabel: formatUnitLabel(item),
+        originRect,
+        targetCol: target.col,
+        targetBoxId: target.boxId ?? null,
+        accent,
+      });
+    },
+    []
+  );
+
+  const handleTallerFlightComplete = useCallback(() => {
+    setTallerFlight((current) => {
+      if (current) {
+        setJustLandedCardId(current.cardId);
+        if (justLandedTimerRef.current) clearTimeout(justLandedTimerRef.current);
+        justLandedTimerRef.current = setTimeout(() => setJustLandedCardId(null), 560);
+      }
+      return null;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (justLandedTimerRef.current) clearTimeout(justLandedTimerRef.current);
+    };
+  }, []);
 
   const handleTargetDragOver = (e: React.DragEvent<HTMLElement>, target: DropTarget) => {
     if (Array.from(e.dataTransfer.types || []).includes(CARD_OPERARIO_DRAG_MIME)) return;
@@ -1766,13 +1842,19 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
   const handleConfirmPendingMove = async () => {
     if (!pendingMove || isConfirmingMove) return;
+    const moveSnapshot = pendingMove;
     setIsConfirmingMove(true);
     try {
-      await executeTransition(pendingMove.item, pendingMove.target.col, {
-        boxId: pendingMove.target.boxId,
-        estado: pendingMove.target.estado,
-        completarMiTarea: Boolean(pendingMove.ownOpenTask && pendingMove.completeOwnTaskChecked),
+      await executeTransition(moveSnapshot.item, moveSnapshot.target.col, {
+        boxId: moveSnapshot.target.boxId,
+        estado: moveSnapshot.target.estado,
+        completarMiTarea: Boolean(moveSnapshot.ownOpenTask && moveSnapshot.completeOwnTaskChecked),
       });
+      triggerTallerMoveFlight(
+        moveSnapshot.item,
+        moveSnapshot.target,
+        moveSnapshot.originRect ?? null
+      );
     } finally {
       setIsConfirmingMove(false);
       setPendingMove(null);
@@ -1801,15 +1883,20 @@ export const TallerLoginTerminalPage: React.FC = () => {
     const item = sourceList.find((x) => x.id === payload.id);
     if (!item) return;
 
+    const originRect =
+      dragOriginRectRef.current || buildPointOriginRect(e.clientX, e.clientY, 146, 76);
+    dragOriginRectRef.current = null;
+
     // Drops internos en zona son directos (0 pop-up, Optimistic 0 ms); pop-up reservado exclusivamente para TERMINADO
     if (target.col === 'SALIDA') {
       const confirmData = buildPendingMoveConfirm(item, target);
       if (confirmData) {
-        setPendingMove(confirmData);
+        setPendingMove({ ...confirmData, originRect });
       }
       return;
     }
 
+    triggerTallerMoveFlight(item, target, originRect);
     await executeTransition(item, target.col, {
       boxId: target.boxId,
       estado: target.estado,
@@ -2155,7 +2242,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
     );
   }
 
-  const zonaLabelNav = user.zone_name || activeZoneLabel || 'Sin asignar';
+  const zonaLabelNav =
+    board?.taller_zone_map?.zone_name?.trim() ||
+    user.zone_name?.trim() ||
+    activeZoneLabel ||
+    'Sin asignar';
 
   // Auto-ubicación por UUID del usuario (/db-render-arch + /ui-design-system):
   // Para operario con box_id, los ingresos desde fuera del contenedor zona se dirigen
@@ -2269,6 +2360,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       busyIds={busyIds}
                       currentUserId={user?.id}
                       highlightedCardId={highlightedCardId}
+                      justLandedCardId={justLandedCardId}
                       busyAsignacionProcesoId={busyAsignacionProcesoId}
                       onCompleteAsignacion={handleCompleteAsignacion}
                       isDragging={dragging !== null}
@@ -2323,6 +2415,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 return (
                   <section
                     key={col.id}
+                    data-taller-col={col.id}
                     onMouseEnter={() => handleSideMouseEnter(sideCol)}
                     onMouseLeave={() => handleSideMouseLeave(sideCol)}
                     onDragOver={(e) => handleTargetDragOver(e, colTarget)}
@@ -2351,7 +2444,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
                         </h2>
 
                         <span
-                          className={`font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
+                          key={`side-count-${col.id}-${items.length}`}
+                          className={`animate-counter-bump font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
                         >
                           {items.length}
                         </span>
@@ -2370,12 +2464,21 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Drop Hint cuando se arrastra una card sobre otro contenedor */}
-                    {isOver && (
-                      <div className="mb-2.5 px-2.5 py-1.5 rounded-xl ui-stroke-dashed-subtle border-white/30 bg-white/5 text-[11px] font-semibold text-center text-white shrink-0">
-                        {col.dropHint}
+                    {/* Drop Hint suave (acordeón sin salto brusco de cards) */}
+                    <div
+                      aria-hidden={!isOver}
+                      className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none shrink-0 ${
+                        isOver
+                          ? 'grid-rows-[1fr] opacity-100 mb-2.5'
+                          : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+                      }`}
+                    >
+                      <div className="overflow-hidden min-h-0">
+                        <div className="px-2.5 py-1.5 rounded-xl ui-stroke-dashed-subtle border-white/30 bg-white/5 text-[11px] font-semibold text-center text-white">
+                          {col.dropHint}
+                        </div>
                       </div>
-                    )}
+                    </div>
 
                     {/* Lista de Cards */}
                     <DragScrollContainer
@@ -2415,6 +2518,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                             isBusy={Boolean(busyIds[item.id])}
                             currentUserId={user?.id}
                             isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
+                            isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
                             busyAsignacionProcesoId={busyAsignacionProcesoId}
                             onCompleteAsignacion={handleCompleteAsignacion}
                             isContainerHovered={isColExpanded}
@@ -2455,6 +2559,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
           return (
             <section
+              data-taller-col="HOLD"
               onMouseEnter={handleHoldMouseEnter}
               onMouseLeave={handleHoldMouseLeave}
               onDragOver={(e) => handleTargetDragOver(e, holdTarget)}
@@ -2483,18 +2588,28 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 </div>
 
                 <span
-                  className={`font-numeric tabular-nums text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 ${HOLD_CONFIG.countClass}`}
+                  key={`hold-count-${holdItems.length}`}
+                  className={`animate-counter-bump font-numeric tabular-nums text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 ${HOLD_CONFIG.countClass}`}
                 >
                   {holdItems.length}
                 </span>
               </div>
 
-              {/* Drop hint al arrastrar sobre HOLD */}
-              {isOverHold && (
-                <div className="mx-3 mt-2 px-3 py-1.5 rounded-lg ui-stroke-dashed-subtle border-amber-400/40 bg-amber-500/10 text-[11px] font-semibold text-center text-amber-200 shrink-0">
-                  {HOLD_CONFIG.dropHint}
+              {/* Drop hint suave al arrastrar sobre HOLD */}
+              <div
+                aria-hidden={!isOverHold}
+                className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none shrink-0 ${
+                  isOverHold
+                    ? 'grid-rows-[1fr] opacity-100 mx-3 mt-2'
+                    : 'grid-rows-[0fr] opacity-0 mx-3 mt-0 pointer-events-none'
+                }`}
+              >
+                <div className="overflow-hidden min-h-0">
+                  <div className="px-3 py-1.5 rounded-lg ui-stroke-dashed-subtle border-amber-400/40 bg-amber-500/10 text-[11px] font-semibold text-center text-amber-200">
+                    {HOLD_CONFIG.dropHint}
+                  </div>
                 </div>
-              )}
+              </div>
 
               {/* Lista Horizontal de Cards Independientes */}
               <div
@@ -2510,18 +2625,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   </div>
                 ) : isEncargado ? (
                   (() => {
-                    const myHoldItems = holdItems.filter((item) => {
-                      if (!user?.id) return false;
-                      if (item.asignaciones_zona && item.asignaciones_zona.length > 0) {
-                        return item.asignaciones_zona.some(
-                          (a) => a.encargado_id === user.id && a.estado === 'PENDIENTE'
-                        );
-                      }
-                      return Boolean(item.encargado_id && item.encargado_id === user.id);
-                    });
-                    const renderTallerHoldCard = (item: TallerCardItem, prefix: string) => (
+                    const { mine: myHoldItems, zone: zoneHoldItems } =
+                      partitionPendientesByUserUuid(holdItems, user?.id);
+                    const zoneHoldSectionLabel =
+                      board?.taller_zone_map?.zone_name?.trim() ||
+                      user.zone_name?.trim() ||
+                      holdItems.find((h) => h.zone_name?.trim())?.zone_name?.trim() ||
+                      activeZoneLabel ||
+                      'Zona';
+                    const renderTallerHoldCard = (item: TallerCardItem) => (
                       <TallerUnitCard
-                        key={`${prefix}-${item.id}`}
+                        key={item.id}
                         item={item}
                         timelineSteps={
                           item.circuito_id
@@ -2533,6 +2647,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                         isBusy={Boolean(busyIds[item.id])}
                         currentUserId={user?.id}
                         isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
+                        isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={handleCompleteAsignacion}
                         onDeployChange={(id, isDeployed) =>
@@ -2552,11 +2667,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
                           </span>
                           <div className="flex flex-row gap-2.5 items-start">
                             {myHoldItems.length === 0 ? (
-                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-emerald-500/25 bg-emerald-500/5 flex items-center text-[11px] text-zinc-400 whitespace-nowrap">
+                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-emerald-500/30 bg-emerald-500/5 flex items-center text-[11px] text-zinc-300 whitespace-nowrap">
                                 Sin asignaciones propias
                               </div>
                             ) : (
-                              myHoldItems.map((item) => renderTallerHoldCard(item, 'mine'))
+                              myHoldItems.map(renderTallerHoldCard)
                             )}
                           </div>
                         </div>
@@ -2568,10 +2683,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
                         <div className="flex flex-col gap-1.5 shrink-0">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 px-1">
-                            Todas ({holdItems.length})
+                            {zoneHoldSectionLabel} ({zoneHoldItems.length})
                           </span>
                           <div className="flex flex-row gap-2.5 items-start">
-                            {holdItems.map((item) => renderTallerHoldCard(item, 'all'))}
+                            {zoneHoldItems.length === 0 ? (
+                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 flex items-center text-[11px] text-zinc-300 whitespace-nowrap">
+                                Sin otras unidades en {zoneHoldSectionLabel}
+                              </div>
+                            ) : (
+                              zoneHoldItems.map(renderTallerHoldCard)
+                            )}
                           </div>
                         </div>
                       </>
@@ -2591,6 +2712,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       isContainerHovered={isHoldExpanded}
                       isBusy={Boolean(busyIds[item.id])}
                       currentUserId={user?.id}
+                      isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
                       busyAsignacionProcesoId={busyAsignacionProcesoId}
                       onCompleteAsignacion={handleCompleteAsignacion}
                       onDeployChange={(id, isDeployed) =>
@@ -2609,33 +2731,69 @@ export const TallerLoginTerminalPage: React.FC = () => {
         })()}
       </main>
 
-      <TallerConfirmMoveModal
-        open={pendingMove !== null}
-        kind={pendingMove?.kind ?? 'MOVIMIENTO_BOX'}
-        title={pendingMove?.title ?? ''}
-        unitLabel={pendingMove?.unitLabel ?? ''}
-        tractorPlate={pendingMove?.tractorPlate}
-        semiPlate={pendingMove?.semiPlate}
-        tractorN={pendingMove?.tractorN}
-        semiN={pendingMove?.semiN}
-        sourceBoxName={pendingMove?.sourceBoxName}
-        targetBoxName={pendingMove?.targetBoxName}
-        sourceUsers={pendingMove?.sourceUsers}
-        targetUsers={pendingMove?.targetUsers}
-        sourceEncargado={pendingMove?.sourceEncargado}
-        targetEncargado={pendingMove?.targetEncargado}
-        estadoAplicar={pendingMove?.estadoAplicar ?? ''}
-        rowEffectNote={pendingMove?.rowEffectNote}
-        ownOpenTask={pendingMove?.ownOpenTask}
-        completeOwnTaskChecked={pendingMove?.completeOwnTaskChecked}
-        onToggleCompleteOwnTask={(next) =>
-          setPendingMove((prev) => (prev ? { ...prev, completeOwnTaskChecked: next } : prev))
-        }
-        otherPendingEncargados={pendingMove?.otherPendingEncargados}
-        isSubmitting={isConfirmingMove}
-        onCancel={handleCancelPendingMove}
-        onConfirm={handleConfirmPendingMove}
-      />
+      {(() => {
+        const displayMove = pendingMove || lastPendingMoveRef.current;
+        return (
+          <TallerConfirmMoveModal
+            open={pendingMove !== null}
+            kind={displayMove?.kind ?? 'MOVIMIENTO_BOX'}
+            title={displayMove?.title ?? ''}
+            unitLabel={displayMove?.unitLabel ?? ''}
+            tractorPlate={displayMove?.tractorPlate}
+            semiPlate={displayMove?.semiPlate}
+            tractorN={displayMove?.tractorN}
+            semiN={displayMove?.semiN}
+            sourceBoxName={displayMove?.sourceBoxName}
+            targetBoxName={displayMove?.targetBoxName}
+            sourceUsers={displayMove?.sourceUsers}
+            targetUsers={displayMove?.targetUsers}
+            sourceEncargado={displayMove?.sourceEncargado}
+            targetEncargado={displayMove?.targetEncargado}
+            estadoAplicar={displayMove?.estadoAplicar ?? ''}
+            rowEffectNote={displayMove?.rowEffectNote}
+            ownOpenTask={displayMove?.ownOpenTask}
+            completeOwnTaskChecked={displayMove?.completeOwnTaskChecked}
+            onToggleCompleteOwnTask={(next) =>
+              setPendingMove((prev) => (prev ? { ...prev, completeOwnTaskChecked: next } : prev))
+            }
+            otherPendingEncargados={displayMove?.otherPendingEncargados}
+            isSubmitting={isConfirmingMove}
+            onCancel={handleCancelPendingMove}
+            onConfirm={handleConfirmPendingMove}
+          />
+        );
+      })()}
+
+      {tallerFlight && (
+        <CardFlightPortal
+          key={tallerFlight.key}
+          tractorPlate={tallerFlight.tractorPlate}
+          semiPlate={tallerFlight.semiPlate}
+          tractorN={tallerFlight.tractorN}
+          semiN={tallerFlight.semiN}
+          fallbackLabel={tallerFlight.fallbackLabel}
+          originRect={tallerFlight.originRect}
+          theme="dark"
+          mode="direct-fly"
+          cardWidth={146}
+          cardHeight={76}
+          accent={tallerFlight.accent}
+          getTargetRect={() => {
+            const cardEl = document.querySelector(`[data-card-id="${tallerFlight.cardId}"]`);
+            const cardRect = measureElementFlightRect(cardEl);
+            if (cardRect) return cardRect;
+            if (tallerFlight.targetCol === 'INICIO' && tallerFlight.targetBoxId) {
+              const boxEl = document.querySelector(`[data-box-id="${tallerFlight.targetBoxId}"]`);
+              const boxRect = measureElementFlightRect(boxEl);
+              if (boxRect) return boxRect;
+            }
+            return measureElementFlightRect(
+              document.querySelector(`[data-taller-col="${tallerFlight.targetCol}"]`)
+            );
+          }}
+          onComplete={handleTallerFlightComplete}
+        />
+      )}
     </div>
   );
 };

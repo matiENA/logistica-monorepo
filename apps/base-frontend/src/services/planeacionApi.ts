@@ -32,6 +32,9 @@ import type {
   ProcesoNota,
   QuitarOperarioProcesoResponse,
   ReasignarOperarioBoxResponse,
+  SeguimientoOverviewResponse,
+  SeguimientoPeriodo,
+  SeguimientoUsuarioHistorialResponse,
   TrayectoriaResponse,
   UsuarioCoordinacionSession,
   UsuarioTallerSession,
@@ -1003,6 +1006,55 @@ export async function quitarOperarioDeProceso(
     );
   }
   clearBoardCache();
+  return res.json();
+}
+
+export async function fetchSeguimientoOverview(params?: {
+  periodo?: SeguimientoPeriodo;
+  zoneId?: string | null;
+}): Promise<SeguimientoOverviewResponse> {
+  const qs = new URLSearchParams();
+  if (params?.periodo) qs.set('periodo', params.periodo);
+  if (params?.zoneId) qs.set('zoneId', params.zoneId);
+  const query = qs.toString();
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/seguimiento/overview${query ? `?${query}` : ''}`,
+    {
+      headers: buildAuthHeaders(undefined, false),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error consultando seguimiento y ranking'),
+      res.status
+    );
+  }
+  return res.json();
+}
+
+export async function fetchSeguimientoUsuarioHistorial(
+  userId: string,
+  params?: { periodo?: SeguimientoPeriodo; limit?: number; offset?: number }
+): Promise<SeguimientoUsuarioHistorialResponse> {
+  const qs = new URLSearchParams();
+  if (params?.periodo) qs.set('periodo', params.periodo);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.offset) qs.set('offset', String(params.offset));
+  const query = qs.toString();
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/seguimiento/usuarios/${userId}/historial${query ? `?${query}` : ''}`,
+    {
+      headers: buildAuthHeaders(undefined, false),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'Error consultando historial del usuario'),
+      res.status
+    );
+  }
   return res.json();
 }
 

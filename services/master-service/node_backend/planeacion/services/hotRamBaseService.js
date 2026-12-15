@@ -10,6 +10,7 @@ const pg_1 = require("pg");
 const drizzle_orm_1 = require("drizzle-orm");
 const index_js_1 = require("../db/index.js");
 const schema_js_1 = require("../db/schema.js");
+const boxCapacityConfig_js_1 = require("../config/boxCapacityConfig.js");
 const planeacionAuthService_js_1 = require("./planeacionAuthService.js");
 function isCircuitoAbierto(c) {
     return Boolean(c && !c.egresoAt && !c.egreso_at);
@@ -335,6 +336,11 @@ class HotRamBaseService {
                     box_name: b.box_name,
                     permite_adentro: b.permite_adentro,
                     permite_afuera: b.permite_afuera,
+                    max_por_estado: boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO,
+                    adentro_ocupados: 0,
+                    afuera_ocupados: 0,
+                    adentro_disponible: b.permite_adentro !== false,
+                    afuera_disponible: b.permite_afuera !== false,
                     operarios: operariosByBox.get(b.id) || [],
                     adentro: [],
                     afuera: [],
@@ -369,6 +375,14 @@ class HotRamBaseService {
             const slot = card.box_id ? boxSlotLookup.get(card.box_id) : undefined;
             if (slot) {
                 slot[bucket].push(card);
+                slot.adentro_ocupados = slot.adentro.length;
+                slot.afuera_ocupados = slot.afuera.length;
+                slot.adentro_disponible =
+                    slot.permite_adentro !== false &&
+                        slot.adentro.length < boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO;
+                slot.afuera_disponible =
+                    slot.permite_afuera !== false &&
+                        slot.afuera.length < boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO;
             }
             else {
                 zoneMap.sin_box[bucket].push(card);
@@ -617,6 +631,30 @@ class HotRamBaseService {
         }
         if (estado === 'afuera' && !boxInfo.permite_afuera) {
             throw new ConflictError(`El Box ${boxInfo.box_name} no admite posicionamiento AFUERA.`);
+        }
+    }
+    async assertBoxSlotCapacityTx(tx, index, boxId, estado, excludeUbicacionId = null) {
+        if (!boxId || !estado)
+            return;
+        this.assertBoxAllowsEstado(index, boxId, estado);
+        const boxInfo = index.boxesMap.get(boxId);
+        const countRes = excludeUbicacionId
+            ? await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
+                FROM base.ubicacion
+                WHERE box_id = ${boxId}::uuid
+                  AND estado = ${estado}::text
+                  AND salida_at IS NULL
+                  AND anulado_at IS NULL
+                  AND id <> ${excludeUbicacionId}::uuid`)
+            : await tx.execute((0, drizzle_orm_1.sql) `SELECT COUNT(*)::int AS cnt
+                FROM base.ubicacion
+                WHERE box_id = ${boxId}::uuid
+                  AND estado = ${estado}::text
+                  AND salida_at IS NULL
+                  AND anulado_at IS NULL`);
+        const activeCount = Number(countRes.rows[0]?.cnt || 0);
+        if (activeCount >= boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO) {
+            throw new ConflictError(`Cupo completo en Box ${boxInfo?.box_name || boxId} (${estado.toUpperCase()} · máx. ${boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO} por estado).`);
         }
     }
     buildRuntimeIndex(catalog, tractoresRows, semisRows, coordUsersRows, tallerUsersMetaRows) {
@@ -1039,11 +1077,14 @@ class HotRamBaseService {
                         alcance: schema_js_1.ubicacion.alcance,
                         zoneId: schema_js_1.ubicacion.zoneId,
                         llegadaZonaAt: schema_js_1.ubicacion.llegadaZonaAt,
+                        llegadaPorId: schema_js_1.ubicacion.llegadaPorId,
                         boxId: schema_js_1.ubicacion.boxId,
                         estado: schema_js_1.ubicacion.estado,
                         ingresoBoxAt: schema_js_1.ubicacion.ingresoBoxAt,
+                        ingresoBoxPorId: schema_js_1.ubicacion.ingresoBoxPorId,
                         usuariosIds: schema_js_1.ubicacion.usuariosIds,
                         salidaAt: schema_js_1.ubicacion.salidaAt,
+                        salidaPorId: schema_js_1.ubicacion.salidaPorId,
                         vistaPendienteTaller: schema_js_1.ubicacion.vistaPendienteTaller,
                         entregadoAt: schema_js_1.ubicacion.entregadoAt,
                         entregadoPorId: schema_js_1.ubicacion.entregadoPorId,
@@ -1051,6 +1092,9 @@ class HotRamBaseService {
                         anuladoAt: schema_js_1.ubicacion.anuladoAt,
                         anuladoOrigen: schema_js_1.ubicacion.anuladoOrigen,
                         anuladoPorId: schema_js_1.ubicacion.anuladoPorId,
+                        ultimoUsuarioId: schema_js_1.ubicacion.ultimoUsuarioId,
+                        ultimoUsuarioOrigen: schema_js_1.ubicacion.ultimoUsuarioOrigen,
+                        ultimaInteraccionAt: schema_js_1.ubicacion.ultimaInteraccionAt,
                         updatedAt: schema_js_1.ubicacion.updatedAt,
                     })
                         .from(schema_js_1.ubicacion)
@@ -1525,6 +1569,21 @@ class HotRamBaseService {
                         ultima_tarea: lastNote?.texto || null,
                         ultima_tarea_usuario: lastNote?.usuario || null,
                         ultima_tarea_at: lastNote?.timestamp || null,
+                        ultimo_usuario_id: r.ultimoUsuarioId || r.salidaPorId || r.ingresoBoxPorId || r.llegadaPorId || r.entregadoPorId || usuariosIds[0] || null,
+                        ultimo_usuario_nombre: (() => {
+                            const uid = r.ultimoUsuarioId || r.salidaPorId || r.ingresoBoxPorId || r.llegadaPorId || r.entregadoPorId || usuariosIds[0] || null;
+                            if (!uid)
+                                return r.ultimoUsuarioOrigen === 'coordinacion' ? 'Coordinación' : null;
+                            return index.usersMap.get(uid) || (r.ultimoUsuarioOrigen === 'coordinacion' ? 'Coordinación' : null);
+                        })(),
+                        ultimo_usuario_rol: (() => {
+                            const uid = r.ultimoUsuarioId || r.salidaPorId || r.ingresoBoxPorId || r.llegadaPorId || r.entregadoPorId || usuariosIds[0] || null;
+                            if (r.ultimoUsuarioOrigen === 'coordinacion' || (uid && index.coordUserIds.has(uid)))
+                                return 'coordinacion';
+                            const meta = uid ? index.tallerUsersMetaMap.get(uid) : null;
+                            return meta?.rol || null;
+                        })(),
+                        ultima_interaccion_at: (r.ultimaInteraccionAt || r.updatedAt || r.llegadaZonaAt).toISOString(),
                         ...(zoneIntervenciones.length > 0 ? { asignaciones_zona: zoneIntervenciones } : {}),
                     });
                 }
@@ -1900,6 +1959,10 @@ class HotRamBaseService {
             delete lite.ultima_tarea;
             delete lite.ultima_tarea_usuario;
             delete lite.ultima_tarea_at;
+            delete lite.ultimo_usuario_id;
+            delete lite.ultimo_usuario_nombre;
+            delete lite.ultimo_usuario_rol;
+            delete lite.ultima_interaccion_at;
             activos.push(lite);
         }
         const rawZoneMap = snapshot.tallerZoneMaps.get(zoneId) ?? null;
@@ -1913,6 +1976,11 @@ class HotRamBaseService {
                     box_name: b.box_name,
                     permite_adentro: b.permite_adentro,
                     permite_afuera: b.permite_afuera,
+                    max_por_estado: b.max_por_estado ?? boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO,
+                    adentro_ocupados: b.adentro_ocupados ?? b.adentro.length,
+                    afuera_ocupados: b.afuera_ocupados ?? b.afuera.length,
+                    adentro_disponible: b.adentro_disponible ?? (b.permite_adentro !== false && b.adentro.length < boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO),
+                    afuera_disponible: b.afuera_disponible ?? (b.permite_afuera !== false && b.afuera.length < boxCapacityConfig_js_1.MAX_ACTIVE_PER_BOX_ESTADO),
                     operarios: b.operarios,
                     adentro: [],
                     afuera: [],
@@ -3316,9 +3384,13 @@ class HotRamBaseService {
                 boxId: null,
                 estado: null,
                 llegadaZonaAt: now,
+                llegadaPorId: encargadoUserId || null,
                 ingresoBoxAt: null,
                 vistaPendienteTaller: false,
                 usuariosIds: [],
+                ultimoUsuarioId: encargadoUserId || null,
+                ultimoUsuarioOrigen: encargadoUserId ? 'taller' : null,
+                ultimaInteraccionAt: now,
                 updatedAt: now,
             })
                 .returning({ id: schema_js_1.ubicacion.id });
@@ -3510,6 +3582,9 @@ class HotRamBaseService {
                 entregadoAt: (0, drizzle_orm_1.sql) `GREATEST(now(), ${schema_js_1.ubicacion.salidaAt})`,
                 entregadoPorId,
                 entregadoDestinoZoneId: resolvedDestinoZoneId,
+                ultimoUsuarioId: entregadoPorId || options.actorUsuarioId || null,
+                ultimoUsuarioOrigen: options.origen === 'coordinacion' ? 'coordinacion' : 'taller',
+                ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
             })
                 .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, proc.id))
@@ -4460,12 +4535,16 @@ class HotRamBaseService {
                     const nextEstado = (patch.estado !== undefined
                         ? patch.estado
                         : this.normalizeBoxEstado(current.estado)) ?? 'adentro';
-                    this.assertBoxAllowsEstado(index, patch.boxId, nextEstado);
+                    await this.assertBoxSlotCapacityTx(tx, index, patch.boxId, nextEstado, current.id);
                     // 1. Cerrar Box A (registra salida_at exacto y libera uq_ubicacion_activa)
                     const [closedRow] = await tx
                         .update(schema_js_1.ubicacion)
                         .set({
                         salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                        salidaPorId: actorMeta?.id || null,
+                        ultimoUsuarioId: actorMeta?.id || patch.actorUsuarioId || null,
+                        ultimoUsuarioOrigen: 'taller',
+                        ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                         vistaPendienteTaller: false,
                         updatedAt: (0, drizzle_orm_1.sql) `now()`,
                     })
@@ -4489,10 +4568,15 @@ class HotRamBaseService {
                         boxId: patch.boxId,
                         estado: nextEstado,
                         llegadaZonaAt: originalArrival,
+                        llegadaPorId: actorMeta?.id || null,
                         ingresoBoxAt: newRowTs,
+                        ingresoBoxPorId: actorMeta?.id || null,
                         salidaAt: null,
                         vistaPendienteTaller: false,
                         usuariosIds: nextUsuarios,
+                        ultimoUsuarioId: actorMeta?.id || patch.actorUsuarioId || null,
+                        ultimoUsuarioOrigen: 'taller',
+                        ultimaInteraccionAt: newRowTs,
                         updatedAt: newRowTs,
                     })
                         .returning();
@@ -4583,11 +4667,14 @@ class HotRamBaseService {
                 const nextEstado = (patch.estado !== undefined
                     ? patch.estado
                     : this.normalizeBoxEstado(current.estado)) ?? 'adentro';
-                this.assertBoxAllowsEstado(index, patch.boxId, nextEstado);
+                await this.assertBoxSlotCapacityTx(tx, index, patch.boxId, nextEstado, current.id);
                 const [closedRow] = await tx
                     .update(schema_js_1.ubicacion)
                     .set({
                     salidaAt: (0, drizzle_orm_1.sql) `GREATEST(now(), COALESCE(${schema_js_1.ubicacion.ingresoBoxAt}, ${schema_js_1.ubicacion.llegadaZonaAt}))`,
+                    ultimoUsuarioId: patch.actorUsuarioId || null,
+                    ultimoUsuarioOrigen: 'coordinacion',
+                    ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                     vistaPendienteTaller: false,
                     updatedAt: (0, drizzle_orm_1.sql) `now()`,
                 })
@@ -4608,6 +4695,9 @@ class HotRamBaseService {
                     salidaAt: null,
                     vistaPendienteTaller: false,
                     usuariosIds: patch.usuariosIds ?? [],
+                    ultimoUsuarioId: patch.actorUsuarioId || null,
+                    ultimoUsuarioOrigen: 'coordinacion',
+                    ultimaInteraccionAt: newRowTs,
                     updatedAt: newRowTs,
                 })
                     .returning();
@@ -4859,7 +4949,20 @@ class HotRamBaseService {
                 ? Boolean(updates.salidaAt)
                 : Boolean(current.salida_at);
             if (!skipStandardUpdateRow && effectiveBoxId && effectiveEstado && !effectiveClosed && !current.anulado_at) {
-                this.assertBoxAllowsEstado(index, effectiveBoxId, effectiveEstado);
+                await this.assertBoxSlotCapacityTx(tx, index, effectiveBoxId, effectiveEstado, procesoId);
+            }
+            if (!skipStandardUpdateRow) {
+                const resolvedActorOrigen = patch.origen === 'coordinacion' ? 'coordinacion' : 'taller';
+                const resolvedTallerActorId = resolvedActorOrigen === 'taller' ? (actorMetaForTaller?.id || null) : null;
+                updates.ultimoUsuarioId = resolvedTallerActorId || patch.actorUsuarioId || null;
+                updates.ultimoUsuarioOrigen = resolvedActorOrigen;
+                updates.ultimaInteraccionAt = (0, drizzle_orm_1.sql) `now()`;
+                if (patch.action === 'INICIAR' && resolvedTallerActorId) {
+                    updates.ingresoBoxPorId = resolvedTallerActorId;
+                }
+                if (patch.action === 'FINALIZAR' && resolvedTallerActorId) {
+                    updates.salidaPorId = resolvedTallerActorId;
+                }
             }
             const row = skipStandardUpdateRow || (await tx
                 .update(schema_js_1.ubicacion)
@@ -5293,7 +5396,7 @@ class HotRamBaseService {
         let completedOwnIntervencionId = null;
         if (completarMiTarea && actorMeta?.rol === 'encargado_zona' && actorMeta.id) {
             const ownRes = await tx.execute((0, drizzle_orm_1.sql) `UPDATE base.circuitos_intervenciones
-                SET termino_at = now(), updated_at = now()
+                SET termino_at = now(), completado_por_id = ${actorMeta.id}::uuid, updated_at = now()
                 WHERE circuito_id = ${circuitoId}::uuid
                   AND alcance = ${alcance}::text
                   AND zone_id = ${zoneId}::uuid
@@ -5625,6 +5728,7 @@ class HotRamBaseService {
                 .update(schema_js_1.circuitosIntervenciones)
                 .set({
                 terminoAt: (0, drizzle_orm_1.sql) `now()`,
+                completadoPorId: actorMeta.id,
                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
             })
                 .where((0, drizzle_orm_1.eq)(schema_js_1.circuitosIntervenciones.id, target.id))
@@ -5840,6 +5944,7 @@ class HotRamBaseService {
                         }
                         else {
                             const placement = resolveBoxPlacement(iv.zone_id, openUbi.box_id);
+                            await this.assertBoxSlotCapacityTx(tx, index, placement.targetBoxId, placement.resolvedEstado, openUbi.id);
                             const [started] = await tx
                                 .update(schema_js_1.ubicacion)
                                 .set({
@@ -5848,6 +5953,10 @@ class HotRamBaseService {
                                 usuariosIds: placement.usuariosIds,
                                 vistaPendienteTaller: false,
                                 ingresoBoxAt: (0, drizzle_orm_1.sql) `GREATEST(clock_timestamp(), ${schema_js_1.ubicacion.llegadaZonaAt})`,
+                                ingresoBoxPorId: actorMeta?.id || null,
+                                ultimoUsuarioId: actorMeta?.id || actorUsuarioId || null,
+                                ultimoUsuarioOrigen: actorMeta ? 'taller' : 'coordinacion',
+                                ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                                 updatedAt: (0, drizzle_orm_1.sql) `now()`,
                             })
                                 .where((0, drizzle_orm_1.eq)(schema_js_1.ubicacion.id, openUbi.id))
@@ -5871,13 +5980,18 @@ class HotRamBaseService {
                         usuariosIds: [],
                         vistaPendienteTaller: false,
                         llegadaZonaAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                        llegadaPorId: actorMeta?.id || null,
                         ingresoBoxAt: null,
+                        ultimoUsuarioId: actorMeta?.id || actorUsuarioId || null,
+                        ultimoUsuarioOrigen: actorMeta ? 'taller' : 'coordinacion',
+                        ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                     })
                         .returning();
                     activated = inserted;
                 }
                 else {
                     const placement = resolveBoxPlacement(iv.zone_id, null);
+                    await this.assertBoxSlotCapacityTx(tx, index, placement.targetBoxId, placement.resolvedEstado, null);
                     const [inserted] = await tx
                         .insert(schema_js_1.ubicacion)
                         .values({
@@ -5889,7 +6003,12 @@ class HotRamBaseService {
                         usuariosIds: placement.usuariosIds,
                         vistaPendienteTaller: false,
                         llegadaZonaAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                        llegadaPorId: actorMeta?.id || null,
                         ingresoBoxAt: (0, drizzle_orm_1.sql) `clock_timestamp()`,
+                        ingresoBoxPorId: actorMeta?.id || null,
+                        ultimoUsuarioId: actorMeta?.id || actorUsuarioId || null,
+                        ultimoUsuarioOrigen: actorMeta ? 'taller' : 'coordinacion',
+                        ultimaInteraccionAt: (0, drizzle_orm_1.sql) `now()`,
                     })
                         .returning();
                     activated = inserted;
@@ -6404,6 +6523,465 @@ class HotRamBaseService {
         return {
             circuitoId,
             timeline: snapshot.circuitos_timelines[circuitoId] || [],
+        };
+    }
+    resolveSeguimientoWindowStart(periodo) {
+        const clean = String(periodo || 'semana').trim().toLowerCase();
+        const now = new Date();
+        if (clean === 'dia') {
+            const start = new Date(now);
+            start.setHours(0, 0, 0, 0);
+            return { periodo: 'dia', since: start };
+        }
+        if (clean === 'mes') {
+            return { periodo: 'mes', since: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) };
+        }
+        return { periodo: 'semana', since: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) };
+    }
+    /**
+     * Ruta oculta de Seguimiento & Ranking (100% Read-Only · Supervisión / Coordinación):
+     * - Circuitos activos ("Colgados") desde Hot RAM C1 con circuito, zona, box, tiempo y último usuario.
+     * - Ranking gamificado de asignaciones y cumplimientos por user UUID (C2 On-Demand, sin porcentajes).
+     */
+    async getSeguimientoOverview({ periodo = 'semana', zoneId = null } = {}) {
+        const snapshot = await this.getBoardSnapshot();
+        const { index } = await this.ensureRuntimeIndex();
+        const { periodo: normPeriodo, since } = this.resolveSeguimientoWindowStart(periodo);
+        const cleanZoneId = zoneId && typeof zoneId === 'string' && zoneId.trim() ? zoneId.trim() : null;
+        const sinceIso = since.toISOString();
+
+        // 1. Circuitos activos desde Hot RAM C1 ("Colgados": circuito activo + zona + box + tiempo + último user)
+        const circuitosById = new Map();
+        for (const c of snapshot.circuitos_abiertos || []) {
+            circuitosById.set(c.circuito_id, c);
+        }
+        const activosByCircuito = new Set();
+        const circuitosActivos = [];
+
+        for (const a of snapshot.activos || []) {
+            if (cleanZoneId && a.zone_id !== cleanZoneId)
+                continue;
+            activosByCircuito.add(a.circuito_id);
+            const circ = circuitosById.get(a.circuito_id);
+            let estadoUbicacion = 'EN_ZONA';
+            if (a.estado_proceso === 'EN_PROCESO') {
+                estadoUbicacion = a.estado === 'afuera' ? 'AFUERA' : 'ADENTRO';
+            }
+            else if (a.estado_proceso === 'FINALIZADO') {
+                estadoUbicacion = a.entregado_at ? 'ENTREGADO' : 'TERMINADO_SIN_ENTREGA';
+            }
+            const desdeAt = a.estado_proceso === 'FINALIZADO'
+                ? (a.salida_at || a.inicio_at || a.llegada_at)
+                : a.estado_proceso === 'EN_PROCESO'
+                    ? (a.inicio_at || a.llegada_at)
+                    : a.llegada_at;
+            const ultimaInteraccionAt = a.ultima_interaccion_at || desdeAt || circ?.ingreso_at || new Date().toISOString();
+            const fallbackUserId = a.ultimo_usuario_id || a.usuarios_ids?.[0] || circ?.alta_encargado_id || circ?.alta_coord_id || null;
+            const ultimoUsuarioNombre = a.ultimo_usuario_nombre ||
+                (fallbackUserId ? index.usersMap.get(fallbackUserId) || null : null) ||
+                a.ubicacion_responsable ||
+                circ?.alta_actor_nombre ||
+                'Sin registro';
+            const ultimoUsuarioRol = a.ultimo_usuario_rol ||
+                (fallbackUserId && index.coordUserIds.has(fallbackUserId)
+                    ? 'coordinacion'
+                    : fallbackUserId
+                        ? index.tallerUsersMetaMap.get(fallbackUserId)?.rol || null
+                        : null);
+            circuitosActivos.push({
+                circuito_id: a.circuito_id,
+                proceso_id: a.proceso_id,
+                alcance: a.alcance || 'CONJUNTO',
+                tractor_plate: a.tractor_plate || '',
+                semi_plate: a.semi_plate || '',
+                tractor_n: a.tractor_n ?? null,
+                semi_n: a.semi_n ?? null,
+                zone_id: a.zone_id,
+                zone_name: a.zone_name || 'Sin Zona',
+                box_id: a.box_id || null,
+                box_name: a.box_name || null,
+                estado_ubicacion: estadoUbicacion,
+                desde_at: desdeAt || ultimaInteraccionAt,
+                ingreso_circuito_at: circ?.ingreso_at || desdeAt || ultimaInteraccionAt,
+                ultima_interaccion_at: ultimaInteraccionAt,
+                ultimo_usuario_id: fallbackUserId,
+                ultimo_usuario_nombre: ultimoUsuarioNombre,
+                ultimo_usuario_rol: ultimoUsuarioRol,
+                notes: Array.isArray(a.notes) ? a.notes : [],
+                notes_count: a.notes_count ?? (Array.isArray(a.notes) ? a.notes.length : 0),
+            });
+        }
+
+        // Incluir circuitos abiertos sin estadía física actual (en planta / solo preasignados) si no se filtra por zona física
+        if (!cleanZoneId) {
+            for (const circ of snapshot.circuitos_abiertos || []) {
+                if (activosByCircuito.has(circ.circuito_id))
+                    continue;
+                const actorId = circ.alta_encargado_id || circ.alta_coord_id || null;
+                const actorRol = circ.alta_coord_id
+                    ? 'coordinacion'
+                    : circ.alta_encargado_id
+                        ? index.tallerUsersMetaMap.get(circ.alta_encargado_id)?.rol || 'encargado_zona'
+                        : null;
+                const pendingHolds = (snapshot.holds || []).filter((h) => h.circuito_id === circ.circuito_id);
+                const firstHold = pendingHolds[0] || null;
+                circuitosActivos.push({
+                    circuito_id: circ.circuito_id,
+                    proceso_id: firstHold?.hold_id || circ.circuito_id,
+                    alcance: 'CONJUNTO',
+                    tractor_plate: circ.tractor_plate || '',
+                    semi_plate: circ.semi_plate || '',
+                    tractor_n: circ.tractor_n ?? null,
+                    semi_n: circ.semi_n ?? null,
+                    zone_id: firstHold?.zone_id || null,
+                    zone_name: firstHold?.zone_name ? `${firstHold.zone_name} (Preasignado)` : 'En Planta (Sin ubicación)',
+                    box_id: null,
+                    box_name: null,
+                    estado_ubicacion: 'SIN_UBICACION',
+                    desde_at: circ.ingreso_at,
+                    ingreso_circuito_at: circ.ingreso_at,
+                    ultima_interaccion_at: circ.ingreso_at,
+                    ultimo_usuario_id: actorId,
+                    ultimo_usuario_nombre: circ.alta_actor_nombre || (actorId ? index.usersMap.get(actorId) || 'Sin registro' : 'Sin registro'),
+                    ultimo_usuario_rol: actorRol,
+                    notes: Array.isArray(circ.notes) ? circ.notes : [],
+                    notes_count: circ.notes_count ?? (Array.isArray(circ.notes) ? circ.notes.length : 0),
+                });
+            }
+        }
+
+        // Ordenar por mayor tiempo sin movimiento (más antiguo arriba para detectar colgados)
+        circuitosActivos.sort((a, b) => new Date(a.ultima_interaccion_at).getTime() - new Date(b.ultima_interaccion_at).getTime());
+
+        // 2. Ranking de asignaciones y cumplimientos por user UUID (C2 On-Demand indexado, cero porcentajes)
+        const [ubiDoneRes, ivDoneRes, ubiActiveRes, ivActiveRes, entregasRes] = await Promise.all([
+            index_js_1.pool.query(
+                `SELECT
+                   u.id,
+                   u.zone_id,
+                   u.ingreso_box_at,
+                   u.llegada_zona_at,
+                   u.salida_at,
+                   u.salida_por_id,
+                   u.usuarios_ids
+                 FROM base.ubicacion u
+                 WHERE u.salida_at IS NOT NULL
+                   AND u.anulado_at IS NULL
+                   AND u.salida_at >= $1::timestamptz
+                   AND ($2::uuid IS NULL OR u.zone_id = $2::uuid)
+                 ORDER BY u.salida_at DESC`,
+                [sinceIso, cleanZoneId]
+            ),
+            index_js_1.pool.query(
+                `SELECT
+                   ci.id,
+                   ci.zone_id,
+                   ci.encargado_id,
+                   ci.completado_por_id,
+                   ci.asignado_at,
+                   ci.termino_at
+                 FROM base.circuitos_intervenciones ci
+                 WHERE ci.termino_at IS NOT NULL
+                   AND ci.anulado_at IS NULL
+                   AND ci.termino_at >= $1::timestamptz
+                   AND ($2::uuid IS NULL OR ci.zone_id = $2::uuid)
+                 ORDER BY ci.termino_at DESC`,
+                [sinceIso, cleanZoneId]
+            ),
+            index_js_1.pool.query(
+                `SELECT u.usuarios_ids, u.zone_id
+                 FROM base.ubicacion u
+                 JOIN base.circuitos c ON c.id = u.circuito_id
+                 WHERE c.egreso_at IS NULL
+                   AND u.salida_at IS NULL
+                   AND u.anulado_at IS NULL
+                   AND ($1::uuid IS NULL OR u.zone_id = $1::uuid)`,
+                [cleanZoneId]
+            ),
+            index_js_1.pool.query(
+                `SELECT ci.encargado_id, ci.zone_id
+                 FROM base.circuitos_intervenciones ci
+                 JOIN base.circuitos c ON c.id = ci.circuito_id
+                 WHERE c.egreso_at IS NULL
+                   AND ci.termino_at IS NULL
+                   AND ci.anulado_at IS NULL
+                   AND ci.encargado_id IS NOT NULL
+                   AND ($1::uuid IS NULL OR ci.zone_id = $1::uuid)`,
+                [cleanZoneId]
+            ),
+            index_js_1.pool.query(
+                `SELECT u.entregado_por_id AS user_id, COUNT(*)::int AS cnt
+                 FROM base.ubicacion u
+                 WHERE u.entregado_at IS NOT NULL
+                   AND u.anulado_at IS NULL
+                   AND u.entregado_por_id IS NOT NULL
+                   AND u.entregado_at >= $1::timestamptz
+                   AND ($2::uuid IS NULL OR u.zone_id = $2::uuid)
+                 GROUP BY u.entregado_por_id`,
+                [sinceIso, cleanZoneId]
+            ),
+        ]);
+
+        const statsByUser = new Map();
+        const ensureUserStat = (u) => {
+            let entry = statsByUser.get(u.id);
+            if (!entry) {
+                const boxMeta = u.box_id ? index.boxesMap.get(u.box_id) : null;
+                const zId = u.zone_id || boxMeta?.zone_id || null;
+                entry = {
+                    user_id: u.id,
+                    nombre_usuario: u.nombre_usuario,
+                    rol: u.rol === 'encargado_zona' ? 'encargado_zona' : 'operario',
+                    zone_id: zId,
+                    zone_name: zId ? index.zonesMap.get(zId) || '' : '',
+                    box_id: u.box_id || null,
+                    box_name: boxMeta?.box_name || null,
+                    completadas: 0,
+                    asignadas_activas: 0,
+                    entregas_confirmadas: 0,
+                    racha_dias: 0,
+                    tiempo_medio_min: null,
+                    _durations: [],
+                    _activeDays: new Set(),
+                };
+                statsByUser.set(u.id, entry);
+            }
+            return entry;
+        };
+
+        for (const u of snapshot.catalog.usuarios || []) {
+            if (cleanZoneId && u.zone_id !== cleanZoneId)
+                continue;
+            ensureUserStat(u);
+        }
+
+        const recordCompletion = (uid, durMin, finishedAt) => {
+            const st = statsByUser.get(uid);
+            if (!st)
+                return;
+            st.completadas += 1;
+            if (Number.isFinite(durMin) && durMin >= 0) {
+                st._durations.push(durMin);
+            }
+            if (finishedAt) {
+                const dayKey = new Date(finishedAt).toISOString().slice(0, 10);
+                st._activeDays.add(dayKey);
+            }
+        };
+
+        for (const row of ubiDoneRes.rows || []) {
+            const startTs = row.ingreso_box_at || row.llegada_zona_at;
+            const durMin = startTs && row.salida_at
+                ? Math.max(0, Math.round((new Date(row.salida_at).getTime() - new Date(startTs).getTime()) / 60000))
+                : null;
+            const participants = new Set();
+            if (Array.isArray(row.usuarios_ids)) {
+                for (const uid of row.usuarios_ids) {
+                    if (uid)
+                        participants.add(String(uid));
+                }
+            }
+            if (row.salida_por_id) {
+                participants.add(String(row.salida_por_id));
+            }
+            for (const uid of participants) {
+                recordCompletion(uid, durMin, row.salida_at);
+            }
+        }
+
+        for (const row of ivDoneRes.rows || []) {
+            const uid = row.completado_por_id || row.encargado_id;
+            if (!uid)
+                continue;
+            const durMin = row.asignado_at && row.termino_at
+                ? Math.max(0, Math.round((new Date(row.termino_at).getTime() - new Date(row.asignado_at).getTime()) / 60000))
+                : null;
+            recordCompletion(String(uid), durMin, row.termino_at);
+        }
+
+        for (const row of ubiActiveRes.rows || []) {
+            if (!Array.isArray(row.usuarios_ids))
+                continue;
+            for (const uid of row.usuarios_ids) {
+                const st = statsByUser.get(String(uid));
+                if (st)
+                    st.asignadas_activas += 1;
+            }
+        }
+
+        for (const row of ivActiveRes.rows || []) {
+            if (!row.encargado_id)
+                continue;
+            const st = statsByUser.get(String(row.encargado_id));
+            if (st)
+                st.asignadas_activas += 1;
+        }
+
+        for (const row of entregasRes.rows || []) {
+            const st = statsByUser.get(String(row.user_id));
+            if (st)
+                st.entregas_confirmadas = Number(row.cnt || 0);
+        }
+
+        const ranking = Array.from(statsByUser.values())
+            .map((st) => {
+                const avgMin = st._durations.length > 0
+                    ? Math.round(st._durations.reduce((acc, v) => acc + v, 0) / st._durations.length)
+                    : null;
+                return {
+                    user_id: st.user_id,
+                    nombre_usuario: st.nombre_usuario,
+                    rol: st.rol,
+                    zone_id: st.zone_id,
+                    zone_name: st.zone_name,
+                    box_id: st.box_id,
+                    box_name: st.box_name,
+                    completadas: st.completadas,
+                    asignadas_activas: st.asignadas_activas,
+                    entregas_confirmadas: st.entregas_confirmadas,
+                    racha_dias: st._activeDays.size,
+                    tiempo_medio_min: avgMin,
+                };
+            })
+            .sort((a, b) => {
+                if (b.completadas !== a.completadas)
+                    return b.completadas - a.completadas;
+                if (b.entregas_confirmadas !== a.entregas_confirmadas)
+                    return b.entregas_confirmadas - a.entregas_confirmadas;
+                if (b.racha_dias !== a.racha_dias)
+                    return b.racha_dias - a.racha_dias;
+                return a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' });
+            });
+
+        return {
+            periodo: normPeriodo,
+            desde_at: sinceIso,
+            generated_at: new Date().toISOString(),
+            zones: snapshot.catalog.zones,
+            circuitos_activos: circuitosActivos,
+            ranking,
+        };
+    }
+    /**
+     * Historial detallado C2 On-Demand por user UUID (asignaciones activas y procesos cumplidos).
+     */
+    async getSeguimientoHistorialUsuario(userId, { periodo = 'mes', limit = 40, offset = 0 } = {}) {
+        const { index } = await this.ensureRuntimeIndex();
+        const snapshot = await this.getBoardSnapshot();
+        const userCatalog = (snapshot.catalog.usuarios || []).find((u) => u.id === userId) || null;
+        if (!userCatalog) {
+            throw new NotFoundError(`Usuario de taller (${userId}) no encontrado.`);
+        }
+        const { periodo: normPeriodo, since } = this.resolveSeguimientoWindowStart(periodo);
+        const sinceIso = since.toISOString();
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 40));
+        const safeOffset = Math.max(0, Number(offset) || 0);
+
+        const histRes = await index_js_1.pool.query(
+            `WITH items AS (
+               SELECT
+                 u.id AS item_id,
+                 u.circuito_id,
+                 'UBICACION'::text AS tipo,
+                 u.zone_id,
+                 u.box_id,
+                 u.estado AS box_estado,
+                 COALESCE(u.ingreso_box_at, u.llegada_zona_at) AS inicio_at,
+                 u.salida_at AS fin_at,
+                 CASE WHEN u.salida_at IS NOT NULL THEN 'CUMPLIDO' ELSE 'EN_CURSO' END AS estado_cumplimiento,
+                 COALESCE(u.salida_at, u.ingreso_box_at, u.llegada_zona_at) AS sort_at
+               FROM base.ubicacion u
+               WHERE u.anulado_at IS NULL
+                 AND (
+                   $1::uuid = ANY(u.usuarios_ids)
+                   OR u.salida_por_id = $1::uuid
+                   OR u.ingreso_box_por_id = $1::uuid
+                   OR u.llegada_por_id = $1::uuid
+                   OR u.entregado_por_id = $1::uuid
+                 )
+                 AND COALESCE(u.salida_at, u.llegada_zona_at) >= $2::timestamptz
+               UNION ALL
+               SELECT
+                 ci.id AS item_id,
+                 ci.circuito_id,
+                 'INTERVENCION'::text AS tipo,
+                 ci.zone_id,
+                 NULL::uuid AS box_id,
+                 NULL::text AS box_estado,
+                 ci.asignado_at AS inicio_at,
+                 ci.termino_at AS fin_at,
+                 CASE WHEN ci.termino_at IS NOT NULL THEN 'CUMPLIDO' ELSE 'EN_CURSO' END AS estado_cumplimiento,
+                 COALESCE(ci.termino_at, ci.asignado_at) AS sort_at
+               FROM base.circuitos_intervenciones ci
+               WHERE ci.anulado_at IS NULL
+                 AND (ci.encargado_id = $1::uuid OR ci.completado_por_id = $1::uuid)
+                 AND COALESCE(ci.termino_at, ci.asignado_at) >= $2::timestamptz
+             )
+             SELECT
+               i.item_id,
+               i.circuito_id,
+               i.tipo,
+               i.zone_id,
+               i.box_id,
+               i.box_estado,
+               i.inicio_at,
+               i.fin_at,
+               i.estado_cumplimiento,
+               c.tractor_n,
+               c.semi_n,
+               t.dominio AS tractor_plate,
+               s.dominio AS semi_plate
+             FROM items i
+             JOIN base.circuitos c ON c.id = i.circuito_id
+             LEFT JOIN base.tractores t ON t.id = c.tractor_id
+             LEFT JOIN base.semis s ON s.id = c.semi_id
+             ORDER BY i.sort_at DESC, i.item_id DESC
+             LIMIT $3 OFFSET $4`,
+            [userId, sinceIso, safeLimit, safeOffset]
+        );
+
+        const boxMeta = userCatalog.box_id ? index.boxesMap.get(userCatalog.box_id) : null;
+        const resolvedZoneId = userCatalog.zone_id || boxMeta?.zone_id || null;
+
+        const items = (histRes.rows || []).map((r) => {
+            const inicioIso = r.inicio_at ? new Date(r.inicio_at).toISOString() : null;
+            const finIso = r.fin_at ? new Date(r.fin_at).toISOString() : null;
+            const durMin = inicioIso && finIso
+                ? Math.max(0, Math.round((new Date(finIso).getTime() - new Date(inicioIso).getTime()) / 60000))
+                : null;
+            const bInfo = r.box_id ? index.boxesMap.get(r.box_id) : null;
+            return {
+                item_id: String(r.item_id),
+                circuito_id: String(r.circuito_id),
+                tipo: r.tipo,
+                tractor_plate: r.tractor_plate || '',
+                semi_plate: r.semi_plate || '',
+                tractor_n: r.tractor_n ?? null,
+                semi_n: r.semi_n ?? null,
+                zone_name: r.zone_id ? index.zonesMap.get(r.zone_id) || '' : '',
+                box_name: bInfo?.box_name || null,
+                box_estado: r.box_estado || null,
+                inicio_at: inicioIso,
+                fin_at: finIso,
+                duracion_min: durMin,
+                estado_cumplimiento: r.estado_cumplimiento,
+            };
+        });
+
+        return {
+            periodo: normPeriodo,
+            usuario: {
+                user_id: userCatalog.id,
+                nombre_usuario: userCatalog.nombre_usuario,
+                rol: userCatalog.rol === 'encargado_zona' ? 'encargado_zona' : 'operario',
+                zone_id: resolvedZoneId,
+                zone_name: resolvedZoneId ? index.zonesMap.get(resolvedZoneId) || '' : '',
+                box_id: userCatalog.box_id || null,
+                box_name: boxMeta?.box_name || null,
+            },
+            items,
+            limit: safeLimit,
+            offset: safeOffset,
         };
     }
 }

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   LogOut,
   Plus,
@@ -22,6 +21,13 @@ import {
   type IdleDockHandle,
 } from '../components/kanban/IdleUnitsHorizontalDock';
 import { FlyingCardTransition } from '../components/kanban/FlyingCardTransition';
+import { CardFlightPortal } from '../components/common/CardFlightPortal';
+import { AnimatedModalShell } from '../components/common/AnimatedModalShell';
+import {
+  buildPointOriginRect,
+  measureElementFlightRect,
+  type FlightRect,
+} from '../utils/flightGeometry';
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { CoordinacionConfirmTerminarModal } from '../components/kanban/CoordinacionConfirmTerminarModal';
 import { CoordinacionConfirmUndoModal } from '../components/kanban/CoordinacionConfirmUndoModal';
@@ -62,9 +68,22 @@ interface FlyingCardState {
   originRect: OriginRect;
 }
 
+interface BoardDropFlightState {
+  key: string;
+  tractorPlate: string;
+  semiPlate: string;
+  fallbackLabel: string;
+  originRect: FlightRect;
+  targetKind: 'zone' | 'terminados';
+  targetZoneId?: string;
+  targetCircuitoId?: string | null;
+  accent: 'emerald' | 'amber' | 'rose';
+}
+
 interface PendingTerminarState {
   payload: Record<string, any>;
   resolvedCircuitoId: string | null;
+  originRect: FlightRect | null;
   unitLabel: string;
   tractorPlate: string;
   semiPlate: string;
@@ -131,10 +150,15 @@ export const PlaneacionKanbanPage: React.FC = () => {
     zoneName: string;
     isPreasignadoSection: boolean;
     data: Record<string, any>;
+    originRect: FlightRect;
     encargados: Array<{ id: string; nombre_usuario: string; boxLabels: string[] }>;
     assignedEncargadoIds: Set<string>;
     selectedEncargadoIds: string[];
   } | null>(null);
+  const lastZoneDropRef = useRef<NonNullable<typeof pendingZoneDrop> | null>(null);
+  if (pendingZoneDrop) {
+    lastZoneDropRef.current = pendingZoneDrop;
+  }
 
   // Estandarización por datos (0 reglas hardcodeadas por nombre de zona):
   // toda zona con >1 encargado_zona abre el selector múltiple sobre la única card de esa zona.
@@ -196,11 +220,16 @@ export const PlaneacionKanbanPage: React.FC = () => {
   );
 
   const [flyingCard, setFlyingCard] = useState<FlyingCardState | null>(null);
+  const [boardDropFlight, setBoardDropFlight] = useState<BoardDropFlightState | null>(null);
   const [justLandedUnitKey, setJustLandedUnitKey] = useState<string | null>(null);
+  const [justLandedZoneKey, setJustLandedZoneKey] = useState<string | null>(null);
+  const [justLandedTerminadoId, setJustLandedTerminadoId] = useState<string | null>(null);
 
   const idleDockRef = useRef<IdleDockHandle | null>(null);
   const pendingAltaByTempIdRef = useRef<Map<string, Promise<CircuitoAbierto | null>>>(new Map());
   const landedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const zoneLandedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const terminadoLandedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const colEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastDroppedColRef = useRef<string | null>(null);
@@ -333,6 +362,8 @@ export const PlaneacionKanbanPage: React.FC = () => {
   useEffect(() => {
     return () => {
       if (landedTimerRef.current) clearTimeout(landedTimerRef.current);
+      if (zoneLandedTimerRef.current) clearTimeout(zoneLandedTimerRef.current);
+      if (terminadoLandedTimerRef.current) clearTimeout(terminadoLandedTimerRef.current);
       if (colEnterTimerRef.current) clearTimeout(colEnterTimerRef.current);
       if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
     };
@@ -349,7 +380,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     }
     colEnterTimerRef.current = setTimeout(() => {
       setHoveredColId(colId);
-    }, 45);
+    }, 85);
   }, []);
 
   const handleColMouseLeave = useCallback((colId: string) => {
@@ -532,19 +563,44 @@ export const PlaneacionKanbanPage: React.FC = () => {
     [optimisticUpdateCircuitoNumeros, rollbackBoard, forceAuthLogout]
   );
 
-  const renderUnitCard = (card: PlaneacionCard, isZoneExpanded: boolean) => (
-    <UnitPlaneacionCard
-      key={card.proceso_id}
-      card={card}
-      isZoneExpanded={isZoneExpanded}
-      timelineSteps={card.circuito_id ? circuitosTimelines[card.circuito_id] : undefined}
-      onReorderTimeline={handleReorderCircuitoTimeline}
-      onPinChange={handlePinChange}
-      onNoteAdded={handleNoteSynced}
-      onUndoCard={handleUndoCard}
-      onUpdateCircuitoNumeros={handleUpdateCircuitoNumeros}
-    />
-  );
+  const handleBoardDropFlightComplete = useCallback(() => {
+    setBoardDropFlight((current) => {
+      if (current) {
+        if (current.targetKind === 'zone' && current.targetZoneId) {
+          const landKey = `${current.targetZoneId}:${current.targetCircuitoId || current.tractorPlate || current.semiPlate}`;
+          setJustLandedZoneKey(landKey);
+          if (zoneLandedTimerRef.current) clearTimeout(zoneLandedTimerRef.current);
+          zoneLandedTimerRef.current = setTimeout(() => setJustLandedZoneKey(null), 580);
+        } else if (current.targetKind === 'terminados' && current.targetCircuitoId) {
+          setJustLandedTerminadoId(current.targetCircuitoId);
+          if (terminadoLandedTimerRef.current) clearTimeout(terminadoLandedTimerRef.current);
+          terminadoLandedTimerRef.current = setTimeout(() => setJustLandedTerminadoId(null), 620);
+        }
+      }
+      return null;
+    });
+  }, []);
+
+  const renderUnitCard = (card: PlaneacionCard, isZoneExpanded: boolean) => {
+    const landMatch =
+      justLandedZoneKey !== null &&
+      (justLandedZoneKey === `${card.zone_id}:${card.circuito_id || ''}` ||
+        justLandedZoneKey === `${card.zone_id}:${card.tractor_plate || card.semi_plate || ''}`);
+    return (
+      <UnitPlaneacionCard
+        key={card.proceso_id}
+        card={card}
+        isZoneExpanded={isZoneExpanded}
+        isJustLanded={landMatch}
+        timelineSteps={card.circuito_id ? circuitosTimelines[card.circuito_id] : undefined}
+        onReorderTimeline={handleReorderCircuitoTimeline}
+        onPinChange={handlePinChange}
+        onNoteAdded={handleNoteSynced}
+        onUndoCard={handleUndoCard}
+        onUpdateCircuitoNumeros={handleUpdateCircuitoNumeros}
+      />
+    );
+  };
 
   const extractDragPayload = (e: React.DragEvent) => {
     try {
@@ -564,12 +620,28 @@ export const PlaneacionKanbanPage: React.FC = () => {
     zoneId: string,
     data: Record<string, any>,
     _isPreasignadoSection = false,
-    selectedEncargados?: Array<{ id: string; nombre_usuario: string }> | null
+    selectedEncargados?: Array<{ id: string; nombre_usuario: string }> | null,
+    originRect?: FlightRect | null
   ) => {
     const encargadosIds =
       selectedEncargados && selectedEncargados.length > 0
         ? selectedEncargados.map((e) => e.id)
         : undefined;
+
+    const triggerZoneFlight = (accent: 'emerald' | 'amber' = 'amber') => {
+      if (!originRect) return;
+      setBoardDropFlight({
+        key: `zdrop_${zoneId}_${Date.now()}`,
+        tractorPlate: String(data.tractorPlate || ''),
+        semiPlate: String(data.semiPlate || ''),
+        fallbackLabel: String(data.plate || 'Unidad'),
+        originRect,
+        targetKind: 'zone',
+        targetZoneId: zoneId,
+        targetCircuitoId: data.circuitoId ? String(data.circuitoId) : null,
+        accent,
+      });
+    };
 
     // Desde Idle SIN ASIGNACIÓN -> pasa a PREASIGNADO de la zona destino
     if (data.type === 'CARD_CIRCUITO' && data.circuitoId) {
@@ -579,6 +651,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         zoneId,
         null
       );
+      triggerZoneFlight('emerald');
 
       try {
         let resolvedCircuitoId: string | null = rawCircuitoId.startsWith('temp_circ_')
@@ -620,6 +693,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         data.zoneId === zoneId
           ? undefined
           : optimisticCloneHoldToZone(data.holdId, zoneId, null);
+      triggerZoneFlight('amber');
 
       try {
         await crearHold({
@@ -655,6 +729,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           zoneId,
           null
         );
+        triggerZoneFlight('emerald');
 
         try {
           await actualizarProceso(data.procesoId, {
@@ -679,6 +754,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         data.zoneId === zoneId
           ? undefined
           : optimisticCloneActiveToHold(data.procesoId, zoneId, null);
+      triggerZoneFlight('amber');
 
       try {
         await crearHold({
@@ -735,6 +811,8 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
       if (!isCreatingHoldInZone) return;
 
+      const dropOriginRect = buildPointOriginRect(e.clientX, e.clientY, 136, 76);
+
       if (isCreatingHoldInZone && isMultiEncargadoZone && multiEncargados) {
         const assignedEncargadoIds = new Set<string>();
         const targetCircuitoId = data.circuitoId ? String(data.circuitoId) : null;
@@ -761,6 +839,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           zoneName: targetZoneName,
           isPreasignadoSection,
           data,
+          originRect: dropOriginRect,
           encargados: multiEncargados,
           assignedEncargadoIds,
           selectedEncargadoIds: [],
@@ -768,7 +847,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         return;
       }
 
-      await executeZoneDrop(zoneId, data, isPreasignadoSection, null);
+      await executeZoneDrop(zoneId, data, isPreasignadoSection, null, dropOriginRect);
     } catch (err) {
       console.error('Error al procesar asignación por arrastre:', err);
     }
@@ -892,6 +971,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     setPendingTerminar({
       payload: data,
       resolvedCircuitoId: rawCircuitoId,
+      originRect: buildPointOriginRect(e.clientX, e.clientY, 136, 76),
       unitLabel,
       tractorPlate,
       semiPlate,
@@ -942,6 +1022,18 @@ export const PlaneacionKanbanPage: React.FC = () => {
       }
 
       setPendingTerminar(null);
+      if (pending.originRect) {
+        setBoardDropFlight({
+          key: `term_${finalCircuitoId || Date.now()}_${Date.now()}`,
+          tractorPlate: pending.tractorPlate,
+          semiPlate: pending.semiPlate,
+          fallbackLabel: pending.unitLabel,
+          originRect: pending.originRect,
+          targetKind: 'terminados',
+          targetCircuitoId: finalCircuitoId,
+          accent: 'rose',
+        });
+      }
       toast.success('Circuito finalizado · Unidad en Terminados');
     } catch (err) {
       console.error('Error al finalizar circuito en Terminados:', err);
@@ -1131,6 +1223,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                 return (
                   <section
                     key={col.id}
+                    data-zone-col-id={col.id}
                     data-zone-expanded={isZoneExpanded ? 'true' : 'false'}
                     onMouseEnter={() => handleColMouseEnter(col.id)}
                     onMouseLeave={() => handleColMouseLeave(col.id)}
@@ -1159,7 +1252,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-zinc-950 lowercase font-mono truncate">
                         {col.title}
                       </h2>
-                      <span className="text-xs font-mono font-bold text-zinc-800 bg-white border border-zinc-400/80 rounded-full px-2 py-0.5 shrink-0">
+                      <span
+                        key={`col-count-${col.id}-${col.cards.length}`}
+                        className="animate-counter-bump text-xs font-mono font-bold text-zinc-800 bg-white border border-zinc-400/80 rounded-full px-2 py-0.5 shrink-0"
+                      >
                         {col.cards.length}
                       </span>
                     </div>
@@ -1182,11 +1278,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
-                              {isTrabajandoOpen ? (
-                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              ) : (
-                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              )}
+                              <ChevronRight
+                                size={12}
+                                strokeWidth={2.25}
+                                aria-hidden="true"
+                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                  isTrabajandoOpen ? 'rotate-90' : 'rotate-0'
+                                }`}
+                              />
                               <span className="truncate">TRABAJANDO</span>
                             </span>
                             <span className="tabular-nums font-semibold shrink-0">{inicioCards.length}</span>
@@ -1213,14 +1312,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           }`}
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
-                            {isTrabajandoOpen &&
-                              (inicioCards.length === 0 ? (
-                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                                  sin unidades
-                                </div>
-                              ) : (
-                                inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                              ))}
+                            {inicioCards.length === 0 ? (
+                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                sin unidades
+                              </div>
+                            ) : (
+                              inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1250,11 +1348,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
-                              {isEnEsperaOpen ? (
-                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              ) : (
-                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              )}
+                              <ChevronRight
+                                size={12}
+                                strokeWidth={2.25}
+                                aria-hidden="true"
+                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                  isEnEsperaOpen ? 'rotate-90' : 'rotate-0'
+                                }`}
+                              />
                               <span className="truncate">EN ESPERA</span>
                             </span>
                             <span className="tabular-nums font-semibold shrink-0">
@@ -1283,14 +1384,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           }`}
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
-                            {isEnEsperaOpen &&
-                              (enEsperaCards.length === 0 ? (
-                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                                  sin unidades
-                                </div>
-                              ) : (
-                                enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                              ))}
+                            {enEsperaCards.length === 0 ? (
+                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                sin unidades
+                              </div>
+                            ) : (
+                              enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1309,11 +1409,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
-                              {isFinalizoOpen ? (
-                                <ChevronDown size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              ) : (
-                                <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" className="shrink-0 text-zinc-600" />
-                              )}
+                              <ChevronRight
+                                size={12}
+                                strokeWidth={2.25}
+                                aria-hidden="true"
+                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                  isFinalizoOpen ? 'rotate-90' : 'rotate-0'
+                                }`}
+                              />
                               <span className="truncate">FINALIZÓ</span>
                             </span>
                             <span className="tabular-nums font-semibold shrink-0">{salidaCards.length}</span>
@@ -1340,14 +1443,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           }`}
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
-                            {isFinalizoOpen &&
-                              (salidaCards.length === 0 ? (
-                                <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
-                                  sin unidades
-                                </div>
-                              ) : (
-                                salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
-                              ))}
+                            {salidaCards.length === 0 ? (
+                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                                sin unidades
+                              </div>
+                            ) : (
+                              salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1358,6 +1460,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
               {/* Columna / Drop Zone TERMINADOS: fin de circuito (retención sincronizada con sweep Cold) */}
               <section
+                data-terminados-col="true"
                 aria-label="Zona Terminados: arrastrá cualquier card para finalizar el circuito en planta"
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1383,7 +1486,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
                     <LogOut size={16} strokeWidth={2} aria-hidden="true" className="text-zinc-700 shrink-0" />
                     <span className="truncate">TERMINADOS</span>
                   </div>
-                  <span className="px-1.5 py-0.5 rounded bg-zinc-900/10 text-zinc-800 font-mono text-[11px] font-bold tabular-nums shrink-0">
+                  <span
+                    key={`term-count-${circuitosTerminados.length}`}
+                    className="animate-counter-bump px-1.5 py-0.5 rounded bg-zinc-900/10 text-zinc-800 font-mono text-[11px] font-bold tabular-nums shrink-0"
+                  >
                     {circuitosTerminados.length}
                   </span>
                 </div>
@@ -1431,8 +1537,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         return (
                           <article
                             key={circ.circuito_id}
+                            data-terminados-card={circ.circuito_id}
                             aria-label={`Circuito terminado ${primaryPlate}`}
-                            className="rounded-lg border border-zinc-300/90 bg-white/90 px-2.5 py-2 text-left select-none shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                            className={`rounded-lg border border-zinc-300/90 bg-white/90 px-2.5 py-2 text-left select-none shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${
+                              justLandedTerminadoId === circ.circuito_id
+                                ? 'animate-card-land-bounce ring-2 ring-rose-400/60'
+                                : ''
+                            }`}
                           >
                             <div className="flex items-stretch justify-between gap-2 min-w-0">
                               <div className="flex flex-col justify-center gap-1 shrink-0">
@@ -1546,120 +1657,124 @@ export const PlaneacionKanbanPage: React.FC = () => {
       />
 
       {/* Pop-up multi-encargado estandarizado para cualquier zona con >1 encargado_zona (/ui-design-system) */}
-      {pendingZoneDrop && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/45 backdrop-blur-[1px] p-4"
-          onClick={() => setPendingZoneDrop(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="zone-encargado-modal-title"
-        >
-          <div
-            className="w-full max-w-sm rounded-xl border border-zinc-300 bg-white shadow-xl p-4 flex flex-col gap-3"
-            onClick={(e) => e.stopPropagation()}
+      {(() => {
+        const displayDrop = pendingZoneDrop || lastZoneDropRef.current;
+        return (
+          <AnimatedModalShell
+            open={Boolean(pendingZoneDrop)}
+            onClose={() => setPendingZoneDrop(null)}
+            backdropClassName="z-50 bg-zinc-950/45 backdrop-blur-[2px]"
+            panelClassName="w-full max-w-sm rounded-xl border border-zinc-300 bg-white shadow-xl p-4 flex flex-col gap-3"
+            ariaLabelledBy="zone-encargado-modal-title"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h3
-                  id="zone-encargado-modal-title"
-                  className="text-sm font-extrabold font-mono text-zinc-950 uppercase tracking-tight"
-                >
-                  Confirmar asignación en {pendingZoneDrop.zoneName}
-                </h3>
-                <p className="text-xs text-zinc-600 mt-0.5">
-                  Elegí uno o varios encargados de la zona (1 única card):
-                </p>
-              </div>
-            </div>
+            {displayDrop && (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3
+                      id="zone-encargado-modal-title"
+                      className="text-sm font-extrabold font-mono text-zinc-950 uppercase tracking-tight"
+                    >
+                      Confirmar asignación en {displayDrop.zoneName}
+                    </h3>
+                    <p className="text-xs text-zinc-600 mt-0.5">
+                      Elegí uno o varios encargados de la zona (1 única card):
+                    </p>
+                  </div>
+                </div>
 
-            <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-0.5" role="group" aria-label={`Encargados de ${pendingZoneDrop.zoneName}`}>
-              {pendingZoneDrop.encargados.map((enc) => {
-                const isAlreadyAssigned = pendingZoneDrop.assignedEncargadoIds.has(enc.id);
-                const isSelected = pendingZoneDrop.selectedEncargadoIds.includes(enc.id);
-                return (
+                <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-0.5" role="group" aria-label={`Encargados de ${displayDrop.zoneName}`}>
+                  {displayDrop.encargados.map((enc) => {
+                    const isAlreadyAssigned = displayDrop.assignedEncargadoIds.has(enc.id);
+                    const isSelected = displayDrop.selectedEncargadoIds.includes(enc.id);
+                    return (
+                      <button
+                        key={enc.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isAlreadyAssigned || isSelected}
+                        disabled={isAlreadyAssigned}
+                        onClick={() => {
+                          if (isAlreadyAssigned) return;
+                          setPendingZoneDrop((prev) => {
+                            if (!prev) return prev;
+                            const exists = prev.selectedEncargadoIds.includes(enc.id);
+                            return {
+                              ...prev,
+                              selectedEncargadoIds: exists
+                                ? prev.selectedEncargadoIds.filter((id) => id !== enc.id)
+                                : [...prev.selectedEncargadoIds, enc.id],
+                            };
+                          });
+                        }}
+                        className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+                          isAlreadyAssigned
+                            ? 'border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed'
+                            : isSelected
+                            ? 'border-zinc-950 bg-amber-100 text-zinc-950 ring-1 ring-zinc-950'
+                            : 'border-zinc-300 bg-zinc-50 hover:bg-amber-50 hover:border-amber-500 text-zinc-950'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs font-mono font-bold truncate">
+                          {isSelected && (
+                            <CheckCircle2 size={16} strokeWidth={2} className="animate-check-pop text-zinc-950 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="truncate">{enc.nombre_usuario}</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {isAlreadyAssigned && (
+                            <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-400 rounded px-1.5 py-0.5">
+                              Ya asignado
+                            </span>
+                          )}
+                          {enc.boxLabels.length > 0 && (
+                            <span className="text-[11px] font-mono font-semibold text-zinc-700 bg-white border border-zinc-300 rounded px-1.5 py-0.5">
+                              Box {enc.boxLabels.join(', ')}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-1 border-t border-zinc-200">
                   <button
-                    key={enc.id}
                     type="button"
-                    role="checkbox"
-                    aria-checked={isAlreadyAssigned || isSelected}
-                    disabled={isAlreadyAssigned}
-                    onClick={() => {
-                      if (isAlreadyAssigned) return;
-                      setPendingZoneDrop((prev) => {
-                        if (!prev) return prev;
-                        const exists = prev.selectedEncargadoIds.includes(enc.id);
-                        return {
-                          ...prev,
-                          selectedEncargadoIds: exists
-                            ? prev.selectedEncargadoIds.filter((id) => id !== enc.id)
-                            : [...prev.selectedEncargadoIds, enc.id],
-                        };
-                      });
-                    }}
-                    className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
-                      isAlreadyAssigned
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed'
-                        : isSelected
-                        ? 'border-zinc-950 bg-amber-100 text-zinc-950 ring-1 ring-zinc-950'
-                        : 'border-zinc-300 bg-zinc-50 hover:bg-amber-50 hover:border-amber-500 text-zinc-950'
-                    }`}
+                    onClick={() => setPendingZoneDrop(null)}
+                    className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-400 bg-transparent text-zinc-900 hover:bg-zinc-100 active:scale-[0.98] text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
                   >
-                    <span className="inline-flex items-center gap-2 text-xs font-mono font-bold truncate">
-                      {isSelected && (
-                        <CheckCircle2 size={16} strokeWidth={2} className="text-zinc-950 shrink-0" aria-hidden="true" />
-                      )}
-                      <span className="truncate">{enc.nombre_usuario}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      {isAlreadyAssigned && (
-                        <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-400 rounded px-1.5 py-0.5">
-                          Ya asignado
-                        </span>
-                      )}
-                      {enc.boxLabels.length > 0 && (
-                        <span className="text-[11px] font-mono font-semibold text-zinc-700 bg-white border border-zinc-300 rounded px-1.5 py-0.5">
-                          Box {enc.boxLabels.join(', ')}
-                        </span>
-                      )}
-                    </span>
+                    Cancelar
                   </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-1 border-t border-zinc-200">
-              <button
-                type="button"
-                onClick={() => setPendingZoneDrop(null)}
-                className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-400 bg-transparent text-zinc-900 hover:bg-zinc-100 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={pendingZoneDrop.selectedEncargadoIds.length === 0}
-                onClick={() => {
-                  const drop = pendingZoneDrop;
-                  const chosen = drop.encargados.filter((e) =>
-                    drop.selectedEncargadoIds.includes(e.id)
-                  );
-                  if (chosen.length === 0) return;
-                  setPendingZoneDrop(null);
-                  void executeZoneDrop(
-                    drop.zoneId,
-                    drop.data,
-                    drop.isPreasignadoSection,
-                    chosen
-                  );
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
-              >
-                Confirmar{pendingZoneDrop.selectedEncargadoIds.length > 1 ? ` (${pendingZoneDrop.selectedEncargadoIds.length})` : ''}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                  <button
+                    type="button"
+                    disabled={!pendingZoneDrop || pendingZoneDrop.selectedEncargadoIds.length === 0}
+                    onClick={() => {
+                      const drop = pendingZoneDrop;
+                      if (!drop) return;
+                      const chosen = drop.encargados.filter((e) =>
+                        drop.selectedEncargadoIds.includes(e.id)
+                      );
+                      if (chosen.length === 0) return;
+                      setPendingZoneDrop(null);
+                      void executeZoneDrop(
+                        drop.zoneId,
+                        drop.data,
+                        drop.isPreasignadoSection,
+                        chosen,
+                        drop.originRect
+                      );
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+                  >
+                    Confirmar{displayDrop.selectedEncargadoIds.length > 1 ? ` (${displayDrop.selectedEncargadoIds.length})` : ''}
+                  </button>
+                </div>
+              </>
+            )}
+          </AnimatedModalShell>
+        );
+      })()}
 
       {/* Portal de Confección y Desplazamiento de Card hacia Dock de Idles */}
       {flyingCard && (
@@ -1669,6 +1784,46 @@ export const PlaneacionKanbanPage: React.FC = () => {
           originRect={flyingCard.originRect}
           getTargetRect={() => idleDockRef.current?.getSlotRectForUnit(flyingCard.unit) ?? null}
           onComplete={handleFlightComplete}
+        />
+      )}
+
+      {/* Portal de Vuelo Directo hacia Zona o Terminados */}
+      {boardDropFlight && (
+        <CardFlightPortal
+          key={boardDropFlight.key}
+          tractorPlate={boardDropFlight.tractorPlate}
+          semiPlate={boardDropFlight.semiPlate}
+          fallbackLabel={boardDropFlight.fallbackLabel}
+          originRect={boardDropFlight.originRect}
+          theme="light"
+          mode="direct-fly"
+          accent={boardDropFlight.accent}
+          getTargetRect={() => {
+            if (boardDropFlight.targetKind === 'terminados') {
+              const cardEl = boardDropFlight.targetCircuitoId
+                ? document.querySelector(`[data-terminados-card="${boardDropFlight.targetCircuitoId}"]`)
+                : null;
+              return (
+                measureElementFlightRect(cardEl) ||
+                measureElementFlightRect(document.querySelector('[data-terminados-col="true"]'))
+              );
+            }
+            if (boardDropFlight.targetZoneId) {
+              const cardEl = boardDropFlight.targetCircuitoId
+                ? document.querySelector(
+                    `[data-zone-id="${boardDropFlight.targetZoneId}"][data-circuito-id="${boardDropFlight.targetCircuitoId}"]`
+                  )
+                : null;
+              return (
+                measureElementFlightRect(cardEl) ||
+                measureElementFlightRect(
+                  document.querySelector(`[data-zone-col-id="${boardDropFlight.targetZoneId}"]`)
+                )
+              );
+            }
+            return null;
+          }}
+          onComplete={handleBoardDropFlightComplete}
         />
       )}
     </div>

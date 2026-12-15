@@ -5,10 +5,17 @@ import {
   type CardTimestampTone,
 } from '../../utils/cardStatusMeta';
 
-export function splitHourAndDate(iso: string | null | undefined): { hour: string; date: string } | null {
+export function splitHourAndDate(
+  iso: string | null | undefined
+): { hour: string; date: string; isToday: boolean } | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
   const hour = d.toLocaleTimeString('es-AR', {
     hour: '2-digit',
     minute: '2-digit',
@@ -18,7 +25,7 @@ export function splitHourAndDate(iso: string | null | undefined): { hour: string
     day: '2-digit',
     month: '2-digit',
   });
-  return { hour, date };
+  return { hour, date, isToday };
 }
 
 interface CardTimestampProps {
@@ -29,6 +36,7 @@ interface CardTimestampProps {
   labelTone?: CardTimestampTone;
   labelClassName?: string;
   icon?: 'clock' | 'check' | 'none';
+  minimalRepose?: boolean;
   title?: string;
   className?: string;
 }
@@ -56,11 +64,14 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
   labelTone = 'neutral',
   labelClassName,
   icon = 'none',
+  minimalRepose = false,
   title,
   className = '',
 }) => {
   const parts = splitHourAndDate(iso);
   if (!parts) return null;
+  const showDate = !minimalRepose || !parts.isToday;
+  const showLabel = Boolean(label) && !minimalRepose;
 
   const hourColorClass =
     theme === 'auto'
@@ -93,7 +104,7 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
       title={title}
       className={`inline-flex items-center gap-1.5 leading-none shrink-0 ${className}`}
     >
-      {label && (
+      {showLabel && (
         <span
           className={`inline-flex items-center gap-1 font-mono font-extrabold uppercase tracking-wider shrink-0 ${sizeClasses.label} ${resolvedLabelColor}`}
         >
@@ -120,7 +131,9 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
       )}
       <span className="inline-flex items-baseline gap-1 font-roboto tabular-nums leading-none shrink-0">
         <span className={`font-black ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
-        <span className={`font-normal ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
+        {showDate && (
+          <span className={`font-normal ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
+        )}
       </span>
     </span>
   );

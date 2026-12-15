@@ -1,11 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, ChevronsRight, MapPin, MessageSquare } from 'lucide-react';
+import { CheckCircle2, ChevronsRight, MessageSquare } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
-import { resolveCardTimestampMeta, resolveLocationMeta } from '../../utils/cardStatusMeta';
+import { resolveCardTimestampMeta } from '../../utils/cardStatusMeta';
 
 interface QrSwipeableBoxUnitRowProps {
   card: PlaneacionCard;
@@ -110,13 +110,6 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   const notesCount = card.notes_count ?? card.notes?.length ?? 0;
   const swipingRight = offsetX > 0;
   const thresholdReached = Math.abs(offsetX) >= SWIPE_THRESHOLD_PX;
-  const locationMeta = resolveLocationMeta({
-    isHold: false,
-    isFinalizado: false,
-    isReservado: false,
-    isTrabajando: true,
-    currentZone: card.zone_name,
-  });
   const timestampMeta = resolveCardTimestampMeta({
     isHold: false,
     isReservado: false,
@@ -191,35 +184,9 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           )}
         </div>
 
-        {/* Fila de ubicación actual y estado con títulos WCAG 2.2 AA */}
-        <div className="flex items-center justify-between gap-2 text-[11px] leading-tight">
-          <span className="inline-flex items-center gap-1 min-w-0">
-            <MapPin
-              size={11}
-              strokeWidth={2}
-              aria-hidden="true"
-              focusable="false"
-              className="text-[#166534] dark:text-emerald-300 shrink-0"
-            />
-            <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#166534] dark:text-emerald-300 shrink-0">
-              {locationMeta.shortLabel}
-            </span>
-            <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-              {card.zone_name || 'Sin Zona'}
-              {card.box_name ? ` · ${card.box_name}` : ''}
-            </span>
-          </span>
-        </div>
-
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wide ${
-                estado === 'adentro'
-                  ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-300'
-                  : 'bg-amber-100 text-amber-950 dark:bg-amber-950/80 dark:text-amber-200'
-              }`}
-            >
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {estado}
             </span>
 
@@ -227,9 +194,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               iso={timestampMeta.iso}
               theme="auto"
               size="sm"
-              label={timestampMeta.label}
-              labelTone={timestampMeta.tone}
-              icon={timestampMeta.icon}
+              minimalRepose
               title={timestampMeta.tooltip}
             />
 

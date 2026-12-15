@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { AnimatedModalShell } from '../common/AnimatedModalShell';
 
 export type TallerConfirmMoveKind =
   | 'TERMINADO'
@@ -110,8 +111,6 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, isSubmitting, onCancel]);
-
-  if (!open) return null;
 
   const HeaderIcon =
     kind === 'TERMINADO'
@@ -228,20 +227,15 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={() => {
-        if (!isSubmitting) onCancel();
-      }}
+    <AnimatedModalShell
+      open={open}
+      onClose={onCancel}
+      closeDisabled={isSubmitting}
+      backdropClassName="z-50 bg-black/75 backdrop-blur-[2px]"
+      panelClassName="w-full max-w-[460px] bg-[#0E131E] border border-[#334155] rounded-2xl p-5 shadow-2xl text-[#F3F4F6]"
+      ariaLabelledBy="taller-confirm-title"
+      ariaDescribedBy="taller-confirm-desc"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="taller-confirm-title"
-        aria-describedby="taller-confirm-desc"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[460px] bg-[#0E131E] border border-[#334155] rounded-2xl p-5 shadow-2xl text-[#F3F4F6]"
-      >
         <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#1E2530]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#141A26] border border-[#334155] inline-flex items-center justify-center shrink-0 text-[#10B981]">
@@ -487,7 +481,6 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
             )}
           </button>
         </div>
-      </div>
-    </div>
+      </AnimatedModalShell>
   );
 };

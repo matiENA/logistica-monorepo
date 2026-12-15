@@ -466,7 +466,9 @@ export const QrIngresoPage: React.FC = () => {
     setSheet(null);
   };
 
-  const zoneLabel = sessionUser?.zone_name || 'tu zona';
+  const liveZoneName =
+    qrBoard?.taller_zone_map?.zone_name?.trim() || sessionUser?.zone_name?.trim() || '';
+  const zoneLabel = liveZoneName || 'tu zona';
 
   const handleConfirmIngreso = async (options: {
     tractorN: string | null;
@@ -835,6 +837,7 @@ export const QrIngresoPage: React.FC = () => {
               reservados={reservados}
               pendientes={pendientes}
               currentUserId={sessionUser.id}
+              zoneName={liveZoneName}
               focusHoldId={focusHoldId}
               busyAsignacionProcesoId={busyAsignacionProcesoId}
               loading={boardLoading}

@@ -90,10 +90,12 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const [noteText, setNoteText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isSettling, setIsSettling] = useState(false);
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
   const isDraggingRef = useRef(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPinnedRef = useRef(false);
   const notesListRef = useRef<HTMLDivElement | null>(null);
   const onPinChangeRef = useRef(onPinChange);
@@ -403,11 +405,20 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const handleDragEndInternal = () => {
     (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
     setIsDragging(false);
+    setIsSettling(true);
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(() => setIsSettling(false), 280);
     onDragStateChange?.(false);
     setTimeout(() => {
       isDraggingRef.current = false;
     }, 60);
   };
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    };
+  }, []);
 
   const handleKeyDownNote = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation();
@@ -621,7 +632,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       onKeyDown={handleKeyDown}
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
-      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
+      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
         isReservado
           ? stateSpec.surfaceReservadoClass
           : isUnfinalizedPreasignado
@@ -630,10 +641,12 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           ? stateSpec.surfaceFreedClass
           : stateSpec.surfaceStandardClass
       } ${
-        isJustLanded ? 'ring-2 ring-emerald-600/60 shadow-md' : ''
+        isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${isHiddenForFlight ? 'opacity-0 pointer-events-none' : ''} ${
         isDragging
-          ? 'opacity-40 scale-[0.98]'
+          ? 'opacity-45 scale-[0.97]'
+          : isSettling
+          ? 'animate-card-settle cursor-pointer'
           : 'cursor-pointer'
       }`}
     >
@@ -686,10 +699,10 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           {/* Columna Derecha Unificada (Hover & Pinned): Fila 1 (Ubicación + Badge + Pin) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
           <div
             aria-hidden={!slots.showMetadata}
-            className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding] ${IDLE_SMOOTH_EASE} overflow-hidden ${
+            className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding,transform] ${IDLE_SMOOTH_EASE} overflow-hidden ${
               slots.showMetadata
-                ? 'flex-1 py-0.5 opacity-100 border-l border-zinc-200/80 pl-2.5'
-                : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 border-l-0 pointer-events-none'
+                ? 'flex-1 py-0.5 opacity-100 translate-x-0 border-l border-zinc-200/80 pl-2.5'
+                : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
             }`}
           >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
@@ -739,7 +752,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                     title="Card fijada · Clic para desfijar"
                     className="inline-flex items-center justify-center w-4 h-4 text-zinc-700 shrink-0"
                   >
-                    <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="rotate-45" />
+                    <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
                   </span>
                 )}
               </div>

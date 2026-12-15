@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, MapPin, QrCode, Send } from 'lucide-react';
+import { Clock, QrCode, Send } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard, PlaneacionHold } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
@@ -11,26 +11,18 @@ import {
   resolveCardTimestampMeta,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
+import { partitionPendientesByUserUuid } from '../../utils/pendientesPartition';
 
 function formatHandoverTime(iso: string | null | undefined): string {
   const parts = splitHourAndDate(iso);
   return parts ? parts.hour : '';
 }
 
-function isHoldAssignedToEncargado(hold: PlaneacionHold, currentUserId?: string | null): boolean {
-  if (!currentUserId) return false;
-  if (hold.asignaciones_zona && hold.asignaciones_zona.length > 0) {
-    return hold.asignaciones_zona.some(
-      (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
-    );
-  }
-  return Boolean(hold.encargado_id && hold.encargado_id === currentUserId);
-}
-
 interface QrPendientesReservadosTabProps {
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
   currentUserId?: string | null;
+  zoneName?: string | null;
   focusHoldId?: string | null;
   busyAsignacionProcesoId?: string | null;
   loading: boolean;
@@ -45,6 +37,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   reservados,
   pendientes,
   currentUserId,
+  zoneName = null,
   focusHoldId = null,
   busyAsignacionProcesoId = null,
   loading,
@@ -95,13 +88,6 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             const hasTractor = Boolean(card.tractor_plate);
             const hasSemi = Boolean(card.semi_plate);
             const isFocused = Boolean(focusHoldId && card.proceso_id === focusHoldId);
-            const locMeta = resolveLocationMeta({
-              isHold: false,
-              isFinalizado: false,
-              isReservado: true,
-              isTrabajando: false,
-              currentZone: card.zone_name,
-            });
             const tzMeta = resolveCardTimestampMeta({
               isHold: false,
               isReservado: true,
@@ -121,49 +107,30 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 }`}
               >
                 <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-end gap-2">
-                    {hasTractor && (
-                      <UnitLicensePlate
-                        plate={card.tractor_plate}
-                        label="Tractor"
-                        size="sm"
-                        numberValue={card.tractor_n}
-                      />
-                    )}
-                    {hasSemi && (
-                      <UnitLicensePlate
-                        plate={card.semi_plate}
-                        label="Semi"
-                        size="sm"
-                        numberValue={card.semi_n}
-                      />
-                    )}
-                  </div>
-
-                  {/* Título de zona actual + hora en zona (WCAG 2.2 AA) */}
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <MapPin
-                        size={11}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        focusable="false"
-                        className="text-[#1E40AF] dark:text-blue-300 shrink-0"
-                      />
-                      <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#1E40AF] dark:text-blue-300 shrink-0">
-                        {locMeta.shortLabel}
-                      </span>
-                      <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                        {card.zone_name || 'Sin Zona'}
-                      </span>
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
+                      {hasTractor && (
+                        <UnitLicensePlate
+                          plate={card.tractor_plate}
+                          label="Tractor"
+                          size="sm"
+                          numberValue={card.tractor_n}
+                        />
+                      )}
+                      {hasSemi && (
+                        <UnitLicensePlate
+                          plate={card.semi_plate}
+                          label="Semi"
+                          size="sm"
+                          numberValue={card.semi_n}
+                        />
+                      )}
+                    </div>
                     <CardTimestamp
                       iso={tzMeta.iso}
                       theme="auto"
-                      size="xs"
-                      label={tzMeta.label}
-                      labelTone={tzMeta.tone}
-                      icon={tzMeta.icon}
+                      size="sm"
+                      minimalRepose
                       title={tzMeta.tooltip}
                     />
                   </div>
@@ -255,12 +222,17 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         </section>
       )}
 
-      {/* Grupo 2: Pendientes (Preasignados por Coordinación — Mis asignaciones + Todas) */}
+      {/* Grupo 2: Pendientes (Preasignados por Coordinación — partición disjunta Mis asignaciones + Zona) */}
       {pendientes.length > 0 && (() => {
-        const misAsignaciones = pendientes.filter((h) =>
-          isHoldAssignedToEncargado(h, currentUserId)
+        const { mine: misAsignaciones, zone: zonaPendientes } = partitionPendientesByUserUuid(
+          pendientes,
+          currentUserId
         );
-        const renderHoldCard = (hold: PlaneacionHold, sectionKey: string) => {
+        const resolvedZoneLabel =
+          zoneName?.trim() ||
+          pendientes.find((h) => h.zone_name?.trim())?.zone_name?.trim() ||
+          'Zona';
+        const renderHoldCard = (hold: PlaneacionHold) => {
           const hasTractor = Boolean(hold.tractor_plate);
           const hasSemi = Boolean(hold.semi_plate);
           const isEnCamino = Boolean(hold.entrega_en_camino);
@@ -305,7 +277,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
           return (
             <article
-              key={`${sectionKey}-${hold.hold_id}`}
+              key={hold.hold_id}
               data-qr-card-id={hold.hold_id}
               className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
                 isFocused
@@ -351,17 +323,12 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     userName={hold.ubicacion_responsable}
                   />
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-tight">
-                    <span className="font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#475569] dark:text-slate-300">
-                      {locMeta.shortLabel}
-                    </span>
+                  <div className="flex items-center justify-end text-[11px] leading-tight">
                     <CardTimestamp
                       iso={tzMeta.iso}
                       theme="auto"
-                      size="xs"
-                      label={tzMeta.label}
-                      labelTone={tzMeta.tone}
-                      icon={tzMeta.icon}
+                      size="sm"
+                      minimalRepose
                       title={tzMeta.tooltip}
                     />
                   </div>
@@ -369,7 +336,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {isEnCamino ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-900 dark:bg-sky-950/80 dark:text-sky-200">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
                       <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                       <span>
                         En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
@@ -377,7 +344,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       </span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       Preasignado
                     </span>
                   )}
@@ -463,21 +430,27 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 </h2>
               </div>
               {misAsignaciones.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
                   Sin preasignaciones asignadas a tu usuario.
                 </div>
               ) : (
-                misAsignaciones.map((hold) => renderHoldCard(hold, 'mine'))
+                misAsignaciones.map(renderHoldCard)
               )}
             </section>
 
-            <section aria-label="Todas las unidades pendientes de la zona" className="space-y-2.5">
+            <section aria-label={`Unidades pendientes en ${resolvedZoneLabel}`} className="space-y-2.5">
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  Todas en la zona ({pendientes.length})
+                  {resolvedZoneLabel} ({zonaPendientes.length})
                 </h2>
               </div>
-              {pendientes.map((hold) => renderHoldCard(hold, 'all'))}
+              {zonaPendientes.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                  Sin otras preasignaciones en {resolvedZoneLabel}.
+                </div>
+              ) : (
+                zonaPendientes.map(renderHoldCard)
+              )}
             </section>
           </div>
         );

@@ -19,9 +19,11 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,11 +82,13 @@ class MainActivity : ComponentActivity() {
     private var pendingNavDetail: Pair<String, String>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var fcmRetryAttempt: Int = 0
+    private var permissionPromptInFlight: Boolean = false
     @Volatile
     private var lastFcmError: String = ""
 
     private val permissionsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            permissionPromptInFlight = false
             val cameraGranted = results[Manifest.permission.CAMERA] == true ||
                 ContextCompat.checkSelfPermission(
                     this,
@@ -149,6 +154,12 @@ class MainActivity : ComponentActivity() {
                                 IllegalStateException("WebView load error ($code): $desc")
                             )
                         },
+                        onWebRenderProcessGone = { didCrash ->
+                            recordCrashlyticsNonFatal(
+                                "webview_render_process_gone didCrash=$didCrash",
+                                IllegalStateException("WebView render process gone (didCrash=$didCrash)")
+                            )
+                        },
                         onSetCrashlyticsContext = { userName, role ->
                             setCrashlyticsOperatorContext(userName, role)
                         },
@@ -176,7 +187,10 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 pendingWebPermissionRequest?.deny()
                                 pendingWebPermissionRequest = request
-                                permissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                                if (!permissionPromptInFlight) {
+                                    permissionPromptInFlight = true
+                                    permissionsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                                }
                             }
                         }
                     )
@@ -225,7 +239,8 @@ class MainActivity : ComponentActivity() {
         ) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (needed.isNotEmpty()) {
+        if (needed.isNotEmpty() && !permissionPromptInFlight) {
+            permissionPromptInFlight = true
             permissionsLauncher.launch(needed.toTypedArray())
         }
     }
@@ -406,7 +421,7 @@ class MainActivity : ComponentActivity() {
             if (holdId.isNotBlank()) put("holdId", holdId)
         }.toString()
         wv.evaluateJavascript(
-            "window.dispatchEvent(new CustomEvent('android:navigate', { detail: $detail }));",
+            "(function(){var d=$detail;window.__baseQrPendingNav=d;window.dispatchEvent(new CustomEvent('android:navigate',{detail:d}));})();",
             null
         )
     }
@@ -470,6 +485,7 @@ private fun BaseQrShell(
     getPushDiagnosticsJson: () -> String,
     onRetryFcmToken: () -> Unit,
     onWebMainFrameError: (Int, String) -> Unit,
+    onWebRenderProcessGone: (Boolean) -> Unit,
     onSetCrashlyticsContext: (String, String) -> Unit,
     onReportWebIssue: (String, String) -> Unit,
     onRequestCameraPermission: (PermissionRequest) -> Unit
@@ -481,6 +497,8 @@ private fun BaseQrShell(
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
+    var webViewInstanceKey by remember { mutableStateOf(0) }
+    var currentLoadUrl by remember(startUrl) { mutableStateOf(startUrl) }
     val retryHandler = remember { Handler(Looper.getMainLooper()) }
     var autoRetryCount by remember { mutableStateOf(0) }
 
@@ -507,7 +525,7 @@ private fun BaseQrShell(
                         autoRetryCount = 0
                         loadError = null
                         isLoading = true
-                        wv.loadUrl(startUrl)
+                        wv.loadUrl(currentLoadUrl)
                     }
                 }
             }
@@ -547,153 +565,208 @@ private fun BaseQrShell(
             .background(Color(0xFFF8FAFC))
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    setBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        mediaPlaybackRequiresUserGesture = false
-                        cacheMode = WebSettings.LOAD_DEFAULT
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        builtInZoomControls = false
-                        displayZoomControls = false
-                        setSupportZoom(false)
-                    }
-
-                    val currentWebView = this
-                    CookieManager.getInstance().apply {
-                        setAcceptCookie(true)
-                        setAcceptThirdPartyCookies(currentWebView, true)
-                    }
-
-                    addJavascriptInterface(
-                        AndroidWebBridge(
-                            appContext = appContext,
-                            getWebView = { webViewRef },
-                            getPushDiagnosticsJson = getPushDiagnosticsJson,
-                            onRetryFcmToken = onRetryFcmToken,
-                            onSetCrashlyticsContext = onSetCrashlyticsContext,
-                            onReportWebIssue = onReportWebIssue
-                        ),
-                        "AndroidBridge"
-                    )
-
-                    webChromeClient = object : WebChromeClient() {
-                        override fun getDefaultVideoPoster(): Bitmap {
-                            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        key(webViewInstanceKey) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        setBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            textZoom = 100
+                            mediaPlaybackRequiresUserGesture = false
+                            cacheMode = WebSettings.LOAD_DEFAULT
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            builtInZoomControls = false
+                            displayZoomControls = false
+                            setSupportZoom(false)
                         }
 
-                        override fun onPermissionRequest(request: PermissionRequest) {
-                            val wantsVideo = request.resources.contains(
-                                PermissionRequest.RESOURCE_VIDEO_CAPTURE
-                            )
-                            if (wantsVideo) {
-                                onRequestCameraPermission(request)
-                            } else {
-                                request.deny()
+                        val currentWebView = this
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(currentWebView, true)
+                        }
+
+                        addJavascriptInterface(
+                            AndroidWebBridge(
+                                appContext = appContext,
+                                getWebView = { webViewRef },
+                                getPushDiagnosticsJson = getPushDiagnosticsJson,
+                                onRetryFcmToken = onRetryFcmToken,
+                                onSetCrashlyticsContext = onSetCrashlyticsContext,
+                                onReportWebIssue = onReportWebIssue
+                            ),
+                            "AndroidBridge"
+                        )
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun getDefaultVideoPoster(): Bitmap {
+                                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                            }
+
+                            override fun onPermissionRequest(request: PermissionRequest) {
+                                val wantsVideo = request.resources.contains(
+                                    PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                                )
+                                if (wantsVideo) {
+                                    onRequestCameraPermission(request)
+                                } else {
+                                    request.deny()
+                                }
                             }
                         }
-                    }
 
-                    webViewClient = object : WebViewClient() {
-                        private var currentAttemptFailed = false
-                        private val retryDelaysMs = longArrayOf(1_200L, 2_500L, 4_500L)
+                        webViewClient = object : WebViewClient() {
+                            private var currentAttemptFailed = false
+                            private val retryDelaysMs = longArrayOf(1_200L, 2_500L, 4_500L)
 
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            val targetHost = request?.url?.host.orEmpty()
-                            return targetHost.isNotEmpty() && targetHost != allowedHost
-                        }
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val targetHost = request?.url?.host.orEmpty()
+                                return targetHost.isNotEmpty() && targetHost != allowedHost
+                            }
 
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            currentAttemptFailed = false
-                            loadError = null
-                            isLoading = true
-                        }
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                currentAttemptFailed = false
+                                loadError = null
+                                isLoading = true
+                                if (!url.isNullOrBlank() && Uri.parse(url).host == allowedHost) {
+                                    currentLoadUrl = url
+                                }
+                            }
 
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            if (currentAttemptFailed) return
-                            autoRetryCount = 0
-                            isLoading = false
-                            canGoBack = view?.canGoBack() == true
-                            onPageReady()
-                        }
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                if (currentAttemptFailed) return
+                                autoRetryCount = 0
+                                isLoading = false
+                                canGoBack = view?.canGoBack() == true
+                                onPageReady()
+                            }
 
-                        override fun doUpdateVisitedHistory(
-                            view: WebView?,
-                            url: String?,
-                            isReload: Boolean
-                        ) {
-                            super.doUpdateVisitedHistory(view, url, isReload)
-                            canGoBack = view?.canGoBack() == true
-                        }
+                            override fun doUpdateVisitedHistory(
+                                view: WebView?,
+                                url: String?,
+                                isReload: Boolean
+                            ) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                canGoBack = view?.canGoBack() == true
+                            }
 
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            error: WebResourceError?
-                        ) {
-                            if (request?.isForMainFrame == true) {
-                                currentAttemptFailed = true
-                                if (autoRetryCount < retryDelaysMs.size) {
-                                    val delayMs = retryDelaysMs[autoRetryCount]
-                                    autoRetryCount += 1
-                                    loadError = null
-                                    isLoading = true
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    val rawDesc = error?.description?.toString().orEmpty()
+                                    if (rawDesc.contains("ERR_ABORTED", ignoreCase = true)) {
+                                        return
+                                    }
+                                    currentAttemptFailed = true
                                     val retryUrl = request.url?.toString()
                                         ?.takeIf { it.isNotBlank() && it != "about:blank" }
-                                        ?: startUrl
-                                    retryHandler.removeCallbacksAndMessages(null)
-                                    retryHandler.postDelayed({
-                                        view?.loadUrl(retryUrl)
-                                    }, delayMs)
-                                    return
+                                        ?: currentLoadUrl
+                                    if (autoRetryCount < retryDelaysMs.size) {
+                                        val delayMs = retryDelaysMs[autoRetryCount]
+                                        autoRetryCount += 1
+                                        loadError = null
+                                        isLoading = true
+                                        retryHandler.removeCallbacksAndMessages(null)
+                                        retryHandler.postDelayed({
+                                            view?.loadUrl(retryUrl)
+                                        }, delayMs)
+                                        return
+                                    }
+                                    isLoading = false
+                                    val code = error?.errorCode ?: -1
+                                    val desc = rawDesc.ifBlank { "No se pudo conectar con Base QR." }
+                                    loadError = desc
+                                    onWebMainFrameError(code, desc)
                                 }
-                                isLoading = false
-                                val code = error?.errorCode ?: -1
-                                val desc = error?.description?.toString()
-                                    ?: "No se pudo conectar con Base QR."
-                                loadError = desc
-                                onWebMainFrameError(code, desc)
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?
+                            ) {
+                                val statusCode = errorResponse?.statusCode ?: return
+                                if (request?.isForMainFrame == true && statusCode >= 500) {
+                                    currentAttemptFailed = true
+                                    val retryUrl = request.url?.toString()
+                                        ?.takeIf { it.isNotBlank() && it != "about:blank" }
+                                        ?: currentLoadUrl
+                                    if (autoRetryCount < retryDelaysMs.size) {
+                                        val delayMs = retryDelaysMs[autoRetryCount]
+                                        autoRetryCount += 1
+                                        loadError = null
+                                        isLoading = true
+                                        retryHandler.removeCallbacksAndMessages(null)
+                                        retryHandler.postDelayed({
+                                            view?.loadUrl(retryUrl)
+                                        }, delayMs)
+                                        return
+                                    }
+                                    isLoading = false
+                                    val desc = "El servidor respondió HTTP $statusCode. Reintentá en unos segundos."
+                                    loadError = desc
+                                    onWebMainFrameError(statusCode, desc)
+                                }
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                val didCrash = detail?.didCrash() == true
+                                onWebRenderProcessGone(didCrash)
+                                retryHandler.removeCallbacksAndMessages(null)
+                                autoRetryCount = 0
+                                loadError = null
+                                isLoading = true
+                                canGoBack = false
+                                webViewRef = null
+                                onWebViewDetached()
+                                webViewInstanceKey += 1
+                                return true
                             }
                         }
-                    }
 
-                    // Purgar caché únicamente tras actualizar versión Enterprise (preserva assets Vite hasheados)
-                    val prefs = ctx.getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
-                    val lastVersion = prefs.getInt("last_version_code", -1)
-                    if (lastVersion != BuildConfig.VERSION_CODE) {
-                        clearHistory()
-                        clearCache(true)
-                        prefs.edit().putInt("last_version_code", BuildConfig.VERSION_CODE).apply()
+                        // Purgar caché únicamente tras actualizar versión Enterprise (preserva assets Vite hasheados)
+                        val prefs = ctx.getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
+                        val lastVersion = prefs.getInt("last_version_code", -1)
+                        if (lastVersion != BuildConfig.VERSION_CODE) {
+                            clearHistory()
+                            clearCache(true)
+                            prefs.edit().putInt("last_version_code", BuildConfig.VERSION_CODE).apply()
+                        }
+                        webViewRef = this
+                        onWebViewAttached(this)
+                        loadUrl(currentLoadUrl)
                     }
-                    webViewRef = this
-                    onWebViewAttached(this)
-                    loadUrl(startUrl)
+                },
+                onRelease = { wv ->
+                    wv.removeJavascriptInterface("AndroidBridge")
+                    wv.stopLoading()
+                    wv.destroy()
+                    canGoBack = false
+                    webViewRef = null
+                    onWebViewDetached()
                 }
-            },
-            onRelease = { wv ->
-                wv.removeJavascriptInterface("AndroidBridge")
-                wv.stopLoading()
-                wv.destroy()
-                canGoBack = false
-                webViewRef = null
-                onWebViewDetached()
-            }
-        )
+            )
+        }
 
         if (isLoading && loadError == null) {
             Box(
@@ -747,7 +820,7 @@ private fun BaseQrShell(
                             autoRetryCount = 0
                             loadError = null
                             isLoading = true
-                            webViewRef?.loadUrl(startUrl)
+                            webViewRef?.loadUrl(currentLoadUrl)
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFF0F172A),

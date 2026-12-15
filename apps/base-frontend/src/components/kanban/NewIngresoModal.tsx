@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react';
 import type { CatalogUnitItem } from '../../hooks/usePlaneacionKanban';
 import { normalizePlateKey } from '../../hooks/usePlaneacionKanban';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { AnimatedModalShell } from '../common/AnimatedModalShell';
 
 export interface OriginRect {
   left: number;
@@ -64,20 +65,14 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
     });
   }, [availableUnits, plateSearch]);
 
-  if (!open) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Seleccionar patentes para incorporar al circuito"
-      className="fixed inset-0 z-50 bg-[#EDEDED]/70 backdrop-blur-[3px] flex items-center justify-center p-4"
-      onClick={onClose}
+    <AnimatedModalShell
+      open={open}
+      onClose={onClose}
+      backdropClassName="z-50 bg-[#EDEDED]/70 backdrop-blur-[3px]"
+      panelClassName="w-full max-w-[316px] ui-stroke-dashed border-zinc-500/80 bg-[#EDEDED]/95 backdrop-blur-md rounded-2xl p-3 flex flex-col gap-3 shadow-lg"
+      ariaLabel="Seleccionar patentes para incorporar al circuito"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[316px] ui-stroke-dashed border-zinc-500/80 bg-[#EDEDED]/95 backdrop-blur-md rounded-2xl p-3 flex flex-col gap-3 shadow-lg"
-      >
         {/* Buscador minimalista + Cierre */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
@@ -146,7 +141,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
                       });
                     }}
                     aria-label={`Incorporar patentes ${labelText} al circuito`}
-                    className="group p-1 rounded-lg bg-transparent border border-transparent hover:bg-zinc-200/70 hover:border-zinc-300 flex flex-col items-center gap-[3px] cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED]"
+                    className="group p-1 rounded-lg bg-transparent border border-transparent hover:bg-zinc-200/70 hover:border-zinc-300 hover:scale-[1.03] active:scale-[0.97] flex flex-col items-center gap-[3px] cursor-pointer transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED]"
                   >
                     {u.tractor_plate && (
                       <UnitLicensePlate plate={u.tractor_plate} label="Tractor" size="sm" />
@@ -160,7 +155,6 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </AnimatedModalShell>
   );
 };

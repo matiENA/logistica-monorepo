@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { AnimatedModalShell } from '../common/AnimatedModalShell';
 
 export interface CoordinacionConfirmUndoModalProps {
   open: boolean;
@@ -35,20 +36,14 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
     };
   }, [open, onCancel]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-zinc-950/35 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onCancel}
+    <AnimatedModalShell
+      open={open}
+      onClose={onCancel}
+      backdropClassName="z-[70] bg-zinc-950/35 backdrop-blur-[2px]"
+      panelClassName="w-full max-w-[360px] bg-white border border-[#CBD5E1] rounded-xl p-5 shadow-lg text-[#0F172A]"
+      ariaLabelledBy="coord-undo-confirm-title"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="coord-undo-confirm-title"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[360px] bg-white border border-[#CBD5E1] rounded-xl p-5 shadow-lg text-[#0F172A]"
-      >
         <h2
           id="coord-undo-confirm-title"
           className="text-base font-semibold text-[#0F172A] leading-snug"
@@ -73,7 +68,6 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
             Aceptar
           </button>
         </div>
-      </div>
-    </div>
+      </AnimatedModalShell>
   );
 };

@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Bell } from 'lucide-react';
 import { UnitLicensePlate } from './UnitLicensePlate';
 import type { MyTaskStage, MyZoneInterventionItem } from '../../hooks/useMyZoneInterventions';
 
 interface MisTareasDropdownProps {
   items: MyZoneInterventionItem[];
   theme: 'dark' | 'auto';
+  triggerVariant?: 'text' | 'icon';
   onSelectItem: (item: MyZoneInterventionItem) => void;
 }
 
@@ -37,13 +39,39 @@ function getStageBadgeClass(stage: MyTaskStage, theme: 'dark' | 'auto'): string 
 export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
   items,
   theme,
+  triggerVariant = 'text',
   onSelectItem,
 }) => {
   const [open, setOpen] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [closing, setClosing] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
   const count = items.length;
   const isDark = theme === 'dark';
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      return;
+    }
+    if (!rendered) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setRendered(false);
+      setClosing(false);
+      return;
+    }
+    setClosing(true);
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+      setClosing(false);
+    }, 145);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,7 +93,15 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
     };
   }, [open]);
 
-  const triggerClass = isDark
+  const isIconTrigger = triggerVariant === 'icon';
+
+  const triggerClass = isIconTrigger
+    ? `w-11 h-11 rounded-xl border active:scale-[0.98] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform cursor-pointer shrink-0 ${
+        open
+          ? 'border-slate-400 dark:border-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+      }`
+    : isDark
     ? `h-8 px-3 rounded-md border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0 ${
         open
           ? 'border-[#10B981] bg-[#10B981]/20 text-white'
@@ -100,19 +136,49 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        aria-label={isIconTrigger ? (count > 0 ? `Mis tareas (${count} pendientes)` : 'Mis tareas') : undefined}
+        title={isIconTrigger ? 'Mis tareas' : undefined}
         onClick={() => setOpen((prev) => !prev)}
         className={triggerClass}
       >
-        <span>Mis tareas</span>
-        <span className={countPillClass}>{count}</span>
+        {isIconTrigger ? (
+          <span className="relative inline-flex items-center justify-center">
+            <Bell
+              className="w-5 h-5"
+              strokeWidth={2}
+              fill="none"
+              aria-hidden="true"
+              focusable="false"
+            />
+            {count > 0 && (
+              <span
+                key={`mis-tareas-count-${count}`}
+                className={`animate-counter-bump absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[#047857] text-white font-numeric tabular-nums text-[10px] font-bold leading-none flex items-center justify-center ring-2 ${
+                  open ? 'ring-slate-100 dark:ring-slate-800' : 'ring-white dark:ring-[#11161F]'
+                }`}
+              >
+                {count > 99 ? '99+' : count}
+              </span>
+            )}
+          </span>
+        ) : (
+          <>
+            <span>Mis tareas</span>
+            <span key={`mis-tareas-count-${count}`} className={`animate-counter-bump ${countPillClass}`}>
+              {count}
+            </span>
+          </>
+        )}
       </button>
 
-      {open && (
+      {rendered && (
         <div
           id={menuId}
           role="menu"
           aria-label="Mis tareas pendientes"
-          className={panelClass}
+          className={`${panelClass} origin-top-right ${
+            closing ? 'animate-popover-out pointer-events-none' : 'animate-popover-in'
+          }`}
         >
           <div
             className={`px-3.5 py-2.5 flex items-center justify-between gap-2 ${

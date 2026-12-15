@@ -259,6 +259,11 @@ export interface TallerBoxSlot {
   box_name: string;
   permite_adentro?: boolean;
   permite_afuera?: boolean;
+  max_por_estado?: number;
+  adentro_ocupados?: number;
+  afuera_ocupados?: number;
+  adentro_disponible?: boolean;
+  afuera_disponible?: boolean;
   operarios?: TallerBoxOperario[];
   adentro: PlaneacionCard[];
   afuera: PlaneacionCard[];
@@ -503,4 +508,96 @@ export interface QuitarOperarioProcesoResponse {
   zoneId: string;
   usuarios_ids: string[];
   usuarios_nombres: string[];
+}
+
+export type SeguimientoPeriodo = 'dia' | 'semana' | 'mes';
+
+export type SeguimientoEstadoUbicacion =
+  | 'ADENTRO'
+  | 'AFUERA'
+  | 'EN_ZONA'
+  | 'TERMINADO_SIN_ENTREGA'
+  | 'ENTREGADO'
+  | 'SIN_UBICACION';
+
+export interface SeguimientoCircuitoActivoItem {
+  circuito_id: string;
+  proceso_id: string;
+  alcance: 'CONJUNTO' | 'TRACTOR' | 'SEMI';
+  tractor_plate: string;
+  semi_plate: string;
+  tractor_n: string | null;
+  semi_n: string | null;
+  zone_id: string | null;
+  zone_name: string;
+  box_id: string | null;
+  box_name: string | null;
+  estado_ubicacion: SeguimientoEstadoUbicacion;
+  desde_at: string;
+  ingreso_circuito_at: string;
+  ultima_interaccion_at: string;
+  ultimo_usuario_id: string | null;
+  ultimo_usuario_nombre: string;
+  ultimo_usuario_rol: 'coordinacion' | 'encargado_zona' | 'operario' | null;
+  notes: ProcesoNota[];
+  notes_count: number;
+}
+
+export interface SeguimientoRankingUserItem {
+  user_id: string;
+  nombre_usuario: string;
+  rol: 'encargado_zona' | 'operario';
+  zone_id: string | null;
+  zone_name: string;
+  box_id: string | null;
+  box_name: string | null;
+  completadas: number;
+  asignadas_activas: number;
+  entregas_confirmadas: number;
+  racha_dias: number;
+  tiempo_medio_min: number | null;
+}
+
+export interface SeguimientoOverviewResponse {
+  success: boolean;
+  periodo: SeguimientoPeriodo;
+  desde_at: string;
+  generated_at: string;
+  zones: Array<{ id: string; zone_name: string }>;
+  circuitos_activos: SeguimientoCircuitoActivoItem[];
+  ranking: SeguimientoRankingUserItem[];
+}
+
+export interface SeguimientoHistorialItem {
+  item_id: string;
+  circuito_id: string;
+  tipo: 'UBICACION' | 'INTERVENCION';
+  tractor_plate: string;
+  semi_plate: string;
+  tractor_n: string | null;
+  semi_n: string | null;
+  zone_name: string;
+  box_name: string | null;
+  box_estado: string | null;
+  inicio_at: string | null;
+  fin_at: string | null;
+  duracion_min: number | null;
+  estado_cumplimiento: 'CUMPLIDO' | 'EN_CURSO';
+}
+
+export interface SeguimientoUsuarioHistorialResponse {
+  success: boolean;
+  periodo: SeguimientoPeriodo;
+  usuario: {
+    user_id: string;
+    nombre_usuario: string;
+    rol: 'encargado_zona' | 'operario';
+    zone_id: string | null;
+    zone_name: string;
+    box_id: string | null;
+    box_name: string | null;
+  };
+  items: SeguimientoHistorialItem[];
+  limit: number;
+  offset: number;
 }

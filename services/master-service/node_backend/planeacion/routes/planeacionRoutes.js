@@ -1859,5 +1859,53 @@ function createPlaneacionRouter(io) {
             sendRouteError(res, err, 'Error quitando operario del proceso');
         }
     });
+    // Ruta oculta de auditoría y seguimiento (100% Read-Only · exclusiva Coordinación / Supervisión)
+    router.get('/seguimiento/overview', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'consultar seguimiento y ranking');
+        if (!coordId)
+            return;
+        const rawPeriodo = typeof req.query.periodo === 'string' ? req.query.periodo.trim().toLowerCase() : 'semana';
+        const periodo = rawPeriodo === 'dia' || rawPeriodo === 'mes' ? rawPeriodo : 'semana';
+        const rawZoneId = typeof req.query.zoneId === 'string' ? req.query.zoneId.trim() : '';
+        if (rawZoneId && !UUID_REGEX.test(rawZoneId)) {
+            res.status(400).json({ success: false, error: 'zoneId inválido.' });
+            return;
+        }
+        try {
+            const data = await hotRamBaseService_js_1.hotRamBaseService.getSeguimientoOverview({
+                periodo,
+                zoneId: rawZoneId || null,
+            });
+            res.json({ success: true, ...data });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error consultando seguimiento y ranking');
+        }
+    });
+    router.get('/seguimiento/usuarios/:userId/historial', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'consultar historial de usuario');
+        if (!coordId)
+            return;
+        const userId = String(req.params.userId || '').trim();
+        if (!UUID_REGEX.test(userId)) {
+            res.status(400).json({ success: false, error: 'Identificador de usuario inválido.' });
+            return;
+        }
+        const rawPeriodo = typeof req.query.periodo === 'string' ? req.query.periodo.trim().toLowerCase() : 'mes';
+        const periodo = rawPeriodo === 'dia' || rawPeriodo === 'semana' ? rawPeriodo : 'mes';
+        const limit = Number(req.query.limit || 40);
+        const offset = Number(req.query.offset || 0);
+        try {
+            const data = await hotRamBaseService_js_1.hotRamBaseService.getSeguimientoHistorialUsuario(userId, {
+                periodo,
+                limit,
+                offset,
+            });
+            res.json({ success: true, ...data });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error consultando historial por usuario');
+        }
+    });
     return router;
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, Loader2, X } from 'lucide-react';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
+import { AnimatedModalShell } from '../common/AnimatedModalShell';
 
 export interface CoordinacionConfirmTerminarModalProps {
   open: boolean;
@@ -55,8 +56,6 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
     };
   }, [open, isSubmitting, onCancel]);
 
-  if (!open) return null;
-
   const cleanTractor = tractorPlate?.trim() || '';
   const cleanSemi = semiPlate?.trim() || '';
   const hasPlates = Boolean(cleanTractor || cleanSemi);
@@ -80,20 +79,15 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[65] bg-[#EDEDED]/75 backdrop-blur-[3px] flex items-center justify-center p-4"
-      onClick={() => {
-        if (!isSubmitting) onCancel();
-      }}
+    <AnimatedModalShell
+      open={open}
+      onClose={onCancel}
+      closeDisabled={isSubmitting}
+      backdropClassName="z-[65] bg-[#EDEDED]/75 backdrop-blur-[3px]"
+      panelClassName="w-full max-w-[440px] bg-white border border-zinc-400 rounded-2xl p-5 shadow-xl text-zinc-950"
+      ariaLabelledBy="coord-terminar-title"
+      ariaDescribedBy="coord-terminar-desc"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="coord-terminar-title"
-        aria-describedby="coord-terminar-desc"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] bg-white border border-zinc-400 rounded-2xl p-5 shadow-xl text-zinc-950"
-      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-zinc-200">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -246,7 +240,6 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
             )}
           </button>
         </div>
-      </div>
-    </div>
+      </AnimatedModalShell>
   );
 };

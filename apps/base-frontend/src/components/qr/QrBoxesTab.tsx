@@ -79,8 +79,14 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
         ];
         const isOccupied = items.length > 0;
         const operarios = box.operarios || [];
+        const maxPorEstado = box.max_por_estado ?? 2;
+        const adentroDisponible =
+          isVirtualSinBox || (box.permite_adentro !== false && box.adentro.length < maxPorEstado);
+        const afueraDisponible =
+          isVirtualSinBox || (box.permite_afuera !== false && box.afuera.length < maxPorEstado);
         const isBoxDisabled =
           !isVirtualSinBox && box.permite_adentro === false && box.permite_afuera === false;
+        const hasAnySlotAvailable = !isBoxDisabled && (adentroDisponible || afueraDisponible);
 
         return (
           <article
@@ -94,10 +100,51 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
             {/* Cabecera del Box: número, nombre, acción + Unidad y gestión de Operarios */}
             <div className="px-3.5 py-2.5 bg-slate-50/90 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-2xl leading-none font-numeric font-bold text-slate-900 dark:text-white">
                     {shortCode}
                   </span>
+                  {!isVirtualSinBox && !isBoxDisabled && (
+                    <div
+                      className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider"
+                      aria-label="Disponibilidad de posiciones en box"
+                    >
+                      {box.permite_adentro !== false && (
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            adentroDisponible
+                              ? 'text-slate-700 dark:text-slate-200'
+                              : 'text-slate-400 dark:text-slate-500 line-through'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              adentroDisponible ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                            }`}
+                          />
+                          <span>Ad</span>
+                        </span>
+                      )}
+                      {box.permite_afuera !== false && (
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            afueraDisponible
+                              ? 'text-slate-700 dark:text-slate-200'
+                              : 'text-slate-400 dark:text-slate-500 line-through'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              afueraDisponible ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                            }`}
+                          />
+                          <span>Af</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {!isVirtualSinBox && (
@@ -112,7 +159,7 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
                       <span>Operarios</span>
                     </button>
 
-                    {isOccupied && !isBoxDisabled && (
+                    {isOccupied && hasAnySlotAvailable && (
                       <button
                         type="button"
                         onClick={() => onSelectBoxToAssignUnit(box)}

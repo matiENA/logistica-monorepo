@@ -45,7 +45,10 @@ class BaseQrFirebaseMessagingService : FirebaseMessagingService() {
             }
         }
 
-        val requestCode = (focusHoldId.ifEmpty { title }).hashCode()
+        val dedupeSeed = focusHoldId.ifEmpty {
+            data["circuitoId"]?.takeIf { it.isNotBlank() } ?: "$targetTab:$title:$body"
+        }
+        val requestCode = dedupeSeed.hashCode()
         val pendingIntent = PendingIntent.getActivity(
             this,
             requestCode,

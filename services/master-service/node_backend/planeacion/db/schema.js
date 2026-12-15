@@ -99,11 +99,14 @@ exports.ubicacion = exports.baseSchema.table('ubicacion', {
         .notNull()
         .references(() => exports.zones.id, { onDelete: 'restrict' }),
     llegadaZonaAt: (0, pg_core_1.timestamp)('llegada_zona_at', { withTimezone: true }).notNull().defaultNow(),
+    llegadaPorId: (0, pg_core_1.uuid)('llegada_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     boxId: (0, pg_core_1.uuid)('box_id').references(() => exports.boxes.id, { onDelete: 'restrict' }),
     estado: (0, pg_core_1.text)('estado').$type(),
     ingresoBoxAt: (0, pg_core_1.timestamp)('ingreso_box_at', { withTimezone: true }),
+    ingresoBoxPorId: (0, pg_core_1.uuid)('ingreso_box_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     usuariosIds: (0, pg_core_1.uuid)('usuarios_ids').array().notNull().default([]),
     salidaAt: (0, pg_core_1.timestamp)('salida_at', { withTimezone: true }),
+    salidaPorId: (0, pg_core_1.uuid)('salida_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     vistaPendienteTaller: (0, pg_core_1.boolean)('vista_pendiente_taller').notNull().default(false),
     entregadoAt: (0, pg_core_1.timestamp)('entregado_at', { withTimezone: true }),
     entregadoPorId: (0, pg_core_1.uuid)('entregado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
@@ -111,6 +114,9 @@ exports.ubicacion = exports.baseSchema.table('ubicacion', {
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
     anuladoOrigen: (0, pg_core_1.text)('anulado_origen').$type(),
     anuladoPorId: (0, pg_core_1.uuid)('anulado_por_id'),
+    ultimoUsuarioId: (0, pg_core_1.uuid)('ultimo_usuario_id'),
+    ultimoUsuarioOrigen: (0, pg_core_1.text)('ultimo_usuario_origen').$type(),
+    ultimaInteraccionAt: (0, pg_core_1.timestamp)('ultima_interaccion_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 // Notas Normalizadas por Circuito (base.procesos_notas - Opción C):
@@ -144,6 +150,7 @@ exports.circuitosIntervenciones = exports.baseSchema.table('circuitos_intervenci
     orden: (0, pg_core_1.smallint)('orden'),
     empezoAt: (0, pg_core_1.timestamp)('empezo_at', { withTimezone: true }),
     terminoAt: (0, pg_core_1.timestamp)('termino_at', { withTimezone: true }),
+    completadoPorId: (0, pg_core_1.uuid)('completado_por_id').references(() => exports.usuariosTaller.id, { onDelete: 'set null' }),
     anuladoAt: (0, pg_core_1.timestamp)('anulado_at', { withTimezone: true }),
     asignadoAt: (0, pg_core_1.timestamp)('asignado_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),

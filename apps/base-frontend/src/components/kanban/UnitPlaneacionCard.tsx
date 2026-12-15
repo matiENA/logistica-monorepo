@@ -24,6 +24,7 @@ import {
 export interface UnitPlaneacionCardProps {
   card: PlaneacionCard;
   isZoneExpanded?: boolean;
+  isJustLanded?: boolean;
   timelineSteps?: CircuitoTimelineStep[];
   onReorderTimeline?: (circuitoId: string, orderedPreasignadoIds: string[]) => void;
   onPinChange?: (cardId: string, isPinned: boolean) => void;
@@ -203,6 +204,7 @@ function resolveZoneCardState(deps: {
 export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   card,
   isZoneExpanded = true,
+  isJustLanded = false,
   timelineSteps,
   onReorderTimeline,
   onPinChange,
@@ -216,6 +218,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const [noteText, setNoteText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isSettling, setIsSettling] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isBadgeEditing, setIsBadgeEditing] = useState(false);
@@ -238,6 +241,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const isDraggingRef = useRef(false);
   const isPinnedRef = useRef(false);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notesListRef = useRef<HTMLDivElement | null>(null);
   const onPinChangeRef = useRef(onPinChange);
   onPinChangeRef.current = onPinChange;
@@ -649,10 +653,19 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   const handleDragEndInternal = () => {
     (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
     setIsDragging(false);
+    setIsSettling(true);
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(() => setIsSettling(false), 280);
     setTimeout(() => {
       isDraggingRef.current = false;
     }, 60);
   };
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    };
+  }, []);
 
   const showNoteInput = isHorizontallyExpanded && stateSpec.showNoteInput;
   const showPreviewNote = isHorizontallyExpanded && stateSpec.showPreviewNote && Boolean(previewNote);
@@ -778,6 +791,9 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
   return (
     <div
       data-drag-card="true"
+      data-card-id={card.proceso_id}
+      data-zone-id={card.zone_id}
+      data-circuito-id={card.circuito_id || ''}
       data-card-state={cardState}
       data-card-tone={cardTone}
       draggable={draggable}
@@ -798,9 +814,13 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           togglePin();
         }
       }}
-      className={`group rounded-[6px] overflow-hidden transition-[padding,background-color,border-color,box-shadow] ${SMOOTH_EASE} ${
+      className={`group rounded-[6px] overflow-hidden transition-[padding,background-color,border-color,box-shadow,transform,opacity] ${SMOOTH_EASE} ${
+        isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
+      } ${
         isDragging
-          ? 'opacity-40 scale-[0.98]'
+          ? 'opacity-45 scale-[0.97]'
+          : isSettling
+          ? 'animate-card-settle'
           : ''
       } ${surfaceClass} focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:outline-none ${
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
@@ -872,10 +892,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         {/* Columna Derecha 1:1: Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
         <div
           aria-hidden={!isHorizontallyExpanded}
-          className={`flex flex-col justify-between min-w-0 gap-1 overflow-hidden transition-[max-width,opacity,padding] ${SMOOTH_EASE} ${
+          className={`flex flex-col justify-between min-w-0 gap-1 overflow-hidden transition-[max-width,opacity,padding,transform] ${SMOOTH_EASE} ${
             isHorizontallyExpanded
-              ? 'flex-1 py-0.5 opacity-100 pl-2.5'
-              : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 pl-0 pointer-events-none'
+              ? 'flex-1 py-0.5 opacity-100 translate-x-0 pl-2.5'
+              : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 pointer-events-none'
           }`}
         >
           {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
@@ -919,7 +939,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                     fill="currentColor"
                     aria-hidden="true"
                     focusable="false"
-                    className="rotate-45"
+                    className="animate-pin-pop rotate-45"
                   />
                 </span>
               )}

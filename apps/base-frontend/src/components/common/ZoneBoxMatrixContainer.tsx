@@ -30,6 +30,7 @@ export interface ZoneBoxSlotItem {
   boxName: string;
   permiteAdentro?: boolean;
   permiteAfuera?: boolean;
+  maxPorEstado?: number;
   operarios?: TallerBoxOperario[];
   adentro: TallerCardItem[];
   afuera: TallerCardItem[];
@@ -69,6 +70,7 @@ export interface ZoneBoxMatrixContainerProps {
   canManageOperarios?: boolean;
   currentUserId?: string | null;
   highlightedCardId?: string | null;
+  justLandedCardId?: string | null;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
   busyOperarioIds?: Record<string, boolean>;
@@ -108,6 +110,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
   canManageOperarios = false,
   currentUserId = null,
   highlightedCardId = null,
+  justLandedCardId = null,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
   busyOperarioIds = {},
@@ -121,7 +124,21 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
     null
   );
   const [openOperarioMenu, setOpenOperarioMenu] = useState<OpenOperarioMenuState | null>(null);
+  const [recentlyMovedOpId, setRecentlyMovedOpId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const chipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerChipLand = (opId: string) => {
+    setRecentlyMovedOpId(opId);
+    if (chipTimerRef.current) clearTimeout(chipTimerRef.current);
+    chipTimerRef.current = setTimeout(() => setRecentlyMovedOpId(null), 420);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (chipTimerRef.current) clearTimeout(chipTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isGlobalDragging) {
@@ -244,6 +261,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
     setDraggingOperario(null);
     setDragOverOperarioBoxId(null);
     if (!payload || payload.sourceBoxId === targetBoxId) return;
+    triggerChipLand(payload.id);
     onMoveOperarioToBox?.(payload.id, targetBoxId);
   };
 
@@ -310,12 +328,14 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
           setDragOverOperarioBoxId(null);
         }}
         onClick={(e) => handleOperarioChipClick(e, op, sourceBoxId)}
-        className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wide transition-[background-color,border-color,color,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+        className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wide transition-[background-color,border-color,color,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none ${
+          recentlyMovedOpId === op.id ? 'animate-chip-land ring-1 ring-sky-400/70' : ''
+        } ${
           isMenuOpen
-            ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+            ? 'border-sky-400 bg-sky-500/20 text-sky-100 scale-[1.03]'
             : isBeingDragged
-            ? 'border-sky-400/70 bg-sky-500/15 text-sky-200 opacity-50'
-            : 'border-[#253047] bg-[#111827] hover:border-sky-400/60 hover:bg-[#172033] text-zinc-200'
+            ? 'border-sky-400/70 bg-sky-500/15 text-sky-200 opacity-50 scale-95'
+            : 'border-[#253047] bg-[#111827] hover:border-sky-400/60 hover:bg-[#172033] hover:-translate-y-px active:scale-95 text-zinc-200'
         } ${canManageOperarios && !isBusy ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${
           isBusy ? 'opacity-60 cursor-wait' : ''
         }`}
@@ -480,7 +500,8 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         </div>
 
         <span
-          className={`font-numeric tabular-nums text-xs font-semibold shrink-0 ${countClass}`}
+          key={`zone-total-${totalCount}`}
+          className={`animate-counter-bump font-numeric tabular-nums text-xs font-semibold shrink-0 ${countClass}`}
         >
           {totalCount}
         </span>
@@ -495,13 +516,18 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         {slots.map((slot) => {
           const targetAdentro = resolveTarget(slot.boxId, 'adentro');
           const targetAfuera = resolveTarget(slot.boxId, 'afuera');
+          const maxPorEstado = slot.maxPorEstado ?? 2;
           const allowsAdentro = slot.permiteAdentro !== false;
           const allowsAfuera = slot.permiteAfuera !== false;
+          const adentroFull = slot.boxId !== null && slot.adentro.length >= maxPorEstado;
+          const afueraFull = slot.boxId !== null && slot.afuera.length >= maxPorEstado;
+          const adentroDisponible = allowsAdentro && !adentroFull;
+          const afueraDisponible = allowsAfuera && !afueraFull;
           const isOperarioDragActive = canManageOperarios && draggingOperario !== null;
 
           const isOverAdentro =
             !readOnly &&
-            allowsAdentro &&
+            adentroDisponible &&
             !isOperarioDragActive &&
             isDragging &&
             dragOverTarget?.col === 'INICIO' &&
@@ -511,7 +537,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
 
           const isOverAfuera =
             !readOnly &&
-            allowsAfuera &&
+            afueraDisponible &&
             !isOperarioDragActive &&
             isDragging &&
             dragOverTarget?.col === 'INICIO' &&
@@ -573,11 +599,20 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   </div>
                 )}
 
-                {isOverBoxOperario && (
-                  <div className="w-full px-2 py-0.5 rounded-md ui-stroke-dashed-subtle border-sky-400/60 bg-sky-500/15 text-[10px] font-semibold text-center text-sky-200">
-                    Mover operario a {slot.boxName}
+                <div
+                  aria-hidden={!isOverBoxOperario}
+                  className={`w-full grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                    isOverBoxOperario
+                      ? 'grid-rows-[1fr] opacity-100'
+                      : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden min-h-0">
+                    <div className="w-full px-2 py-0.5 rounded-md ui-stroke-dashed-subtle border-sky-400/60 bg-sky-500/15 text-[10px] font-semibold text-center text-sky-200">
+                      Mover operario a {slot.boxName}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
 
               {/* Mitad Superior: ADENTRO (65%) */}
@@ -595,7 +630,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
-                        if (!allowsAdentro) return;
+                        if (!adentroDisponible) return;
                         onTargetDragOver?.(e, targetAdentro);
                       }
                 }
@@ -630,28 +665,42 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
-                        if (!allowsAdentro) {
+                        if (!adentroDisponible) {
                           e.preventDefault();
                           return;
                         }
                         onTargetDrop?.(e, targetAdentro);
                       }
                 }
+                aria-disabled={!adentroDisponible}
                 className={`flex-[65] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-t-lg ${
                   !allowsAdentro
                     ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    : adentroFull
+                    ? 'bg-zinc-900/35'
                     : isOverAdentro
                     ? 'bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60'
                     : 'bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1.5 shrink-0">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
-                    ADENTRO
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
+                    <span
+                      aria-hidden="true"
+                      title={adentroDisponible ? 'Lugar disponible' : 'Sin lugar disponible'}
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        adentroDisponible ? 'bg-emerald-400' : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span>ADENTRO</span>
                   </span>
                   {!allowsAdentro ? (
                     <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
                       NO DISP.
+                    </span>
+                  ) : adentroFull ? (
+                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                      COMPLETO
                     </span>
                   ) : (
                     <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
@@ -660,11 +709,20 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   )}
                 </div>
 
-                {isOverAdentro && (
-                  <div className="mb-2 px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-emerald-400/50 bg-emerald-500/10 text-[10px] font-semibold text-center text-emerald-200 shrink-0">
-                    Soltar en {slot.boxName} · Adentro
+                <div
+                  aria-hidden={!isOverAdentro}
+                  className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none shrink-0 ${
+                    isOverAdentro
+                      ? 'grid-rows-[1fr] opacity-100 mb-2'
+                      : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden min-h-0">
+                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-emerald-400/50 bg-emerald-500/10 text-[10px] font-semibold text-center text-emerald-200">
+                      Soltar en {slot.boxName} · Adentro
+                    </div>
                   </div>
-                )}
+                </div>
 
                 <DragScrollContainer
                   vertical
@@ -695,6 +753,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         canManageOperarios={canManageOperarios}
                         currentUserId={currentUserId}
                         isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
+                        isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}
@@ -726,7 +785,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
-                        if (!allowsAfuera) return;
+                        if (!afueraDisponible) return;
                         onTargetDragOver?.(e, targetAfuera);
                       }
                 }
@@ -761,28 +820,42 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                           }
                           return;
                         }
-                        if (!allowsAfuera) {
+                        if (!afueraDisponible) {
                           e.preventDefault();
                           return;
                         }
                         onTargetDrop?.(e, targetAfuera);
                       }
                 }
+                aria-disabled={!afueraDisponible}
                 className={`flex-[35] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-b-lg ${
                   !allowsAfuera
                     ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    : afueraFull
+                    ? 'bg-zinc-900/35'
                     : isOverAfuera
                     ? 'bg-amber-500/10 ring-1 ring-inset ring-amber-400/60'
                     : 'bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1.5 shrink-0">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
-                    AFUERA
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
+                    <span
+                      aria-hidden="true"
+                      title={afueraDisponible ? 'Lugar disponible' : 'Sin lugar disponible'}
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        afueraDisponible ? 'bg-emerald-400' : 'bg-zinc-600'
+                      }`}
+                    />
+                    <span>AFUERA</span>
                   </span>
                   {!allowsAfuera ? (
                     <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
                       NO DISP.
+                    </span>
+                  ) : afueraFull ? (
+                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                      COMPLETO
                     </span>
                   ) : (
                     <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
@@ -791,11 +864,20 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   )}
                 </div>
 
-                {isOverAfuera && (
-                  <div className="mb-2 px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-amber-400/50 bg-amber-500/10 text-[10px] font-semibold text-center text-amber-200 shrink-0">
-                    Soltar en {slot.boxName} · Afuera
+                <div
+                  aria-hidden={!isOverAfuera}
+                  className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none shrink-0 ${
+                    isOverAfuera
+                      ? 'grid-rows-[1fr] opacity-100 mb-2'
+                      : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden min-h-0">
+                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-amber-400/50 bg-amber-500/10 text-[10px] font-semibold text-center text-amber-200">
+                      Soltar en {slot.boxName} · Afuera
+                    </div>
                   </div>
-                )}
+                </div>
 
                 <DragScrollContainer
                   vertical
@@ -826,6 +908,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                         canManageOperarios={canManageOperarios}
                         currentUserId={currentUserId}
                         isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
+                        isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
                         busyAsignacionProcesoId={busyAsignacionProcesoId}
                         onCompleteAsignacion={onCompleteAsignacion}
                         onRemoveOperario={onRemoveOperarioFromProceso}
@@ -848,7 +931,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         <div
           ref={menuRef}
           style={{ top: openOperarioMenu.top, left: openOperarioMenu.left }}
-          className="fixed z-50 w-[212px] rounded-xl border border-[#2A354A] bg-[#0F1521] shadow-2xl p-1.5"
+          className="animate-popover-in origin-top fixed z-50 w-[212px] rounded-xl border border-[#2A354A] bg-[#0F1521] shadow-2xl p-1.5"
         >
           <div className="px-2 py-1 border-b border-[#1E2738] mb-1">
             <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
@@ -868,6 +951,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                     const opId = openOperarioMenu.operario.id;
                     setOpenOperarioMenu(null);
                     if (!isCurrent) {
+                      triggerChipLand(opId);
                       onMoveOperarioToBox?.(opId, b.boxId);
                     }
                   }}
@@ -889,6 +973,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 onClick={() => {
                   const opId = openOperarioMenu.operario.id;
                   setOpenOperarioMenu(null);
+                  triggerChipLand(opId);
                   onMoveOperarioToBox?.(opId, null);
                 }}
                 className="w-full flex items-center justify-between px-2.5 py-1.5 mt-1 border-t border-[#1E2738] rounded-b-lg text-xs font-mono text-amber-300 hover:bg-amber-500/10 transition-colors"
