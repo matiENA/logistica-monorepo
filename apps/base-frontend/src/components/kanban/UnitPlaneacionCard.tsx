@@ -669,6 +669,28 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   };
 
   useEffect(() => {
+    if (!isDragging) return;
+    const finish = () => handleDragEndInternal();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') finish();
+    };
+    window.addEventListener('dragend', finish, true);
+    window.addEventListener('drop', finish, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('mousemove', finish, true);
+    window.addEventListener('blur', finish);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('dragend', finish, true);
+      window.removeEventListener('drop', finish, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('mousemove', finish, true);
+      window.removeEventListener('blur', finish);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [isDragging]);
+
+  useEffect(() => {
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     };

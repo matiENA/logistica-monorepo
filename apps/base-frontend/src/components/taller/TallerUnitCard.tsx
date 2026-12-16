@@ -478,6 +478,29 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     }, 60);
   };
 
+  // Garantiza limpieza de isDragging aunque el portal origen del dragstart se desmonte antes de dragend
+  useEffect(() => {
+    if (!isDragging) return;
+    const finish = () => handleDragEndInternal();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') finish();
+    };
+    window.addEventListener('dragend', finish, true);
+    window.addEventListener('drop', finish, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('mousemove', finish, true);
+    window.addEventListener('blur', finish);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('dragend', finish, true);
+      window.removeEventListener('drop', finish, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('mousemove', finish, true);
+      window.removeEventListener('blur', finish);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [isDragging]);
+
   useEffect(() => {
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
@@ -1206,6 +1229,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         }}
         onDragEnd={handleDragEndInternal}
         className={`shrink-0 border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,transform,opacity] duration-150 select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] w-[158px] ${holdToneSpec.zoomOutSurface} ${
+          isHoldOverlayOpen ? 'opacity-0 pointer-events-none' : ''
+        } ${
           isDragging
             ? `opacity-45 scale-[0.97] ${holdToneSpec.dragRing}`
             : isSettling

@@ -568,6 +568,29 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     }, 60);
   };
 
+  // Garantiza limpieza de isDragging aunque el portal origen del dragstart se desmonte antes de dragend
+  useEffect(() => {
+    if (!isDragging) return;
+    const finish = () => handleDragEndInternal();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') finish();
+    };
+    window.addEventListener('dragend', finish, true);
+    window.addEventListener('drop', finish, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('mousemove', finish, true);
+    window.addEventListener('blur', finish);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('dragend', finish, true);
+      window.removeEventListener('drop', finish, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('mousemove', finish, true);
+      window.removeEventListener('blur', finish);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [isDragging]);
+
   useEffect(() => {
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
@@ -837,7 +860,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
       onDragEnd={handleDragEndInternal}
       className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,opacity,transform] duration-150 select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${compactSpec.sizeClass} ${compactSurface} ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
-      } ${isHiddenForFlight ? 'opacity-0 pointer-events-none' : ''} ${
+      } ${isHiddenForFlight || isOverlayOpen ? 'opacity-0 pointer-events-none' : ''} ${
         isDragging
           ? 'opacity-45 scale-[0.97]'
           : isSettling

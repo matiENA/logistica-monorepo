@@ -1171,6 +1171,15 @@ export const PlaneacionKanbanPage: React.FC = () => {
               <span className="text-xs">Cuando se configuren las zonas y boxes vas a ver las columnas acá.</span>
             </div>
           ) : (
+            (() => {
+              const hasAnyExpandedZone = Boolean(
+                hoveredColId ||
+                  focusedColId ||
+                  dragOverZoneId ||
+                  dragOverPreasignadoZoneId ||
+                  Object.keys(pinnedCardIds).length > 0
+              );
+              return (
             <div className="flex flex-row items-stretch flex-1 min-h-0 h-full gap-0 w-max">
               {columns.map((col, colIdx) => {
                 const isDragOver = dragOverZoneId === col.id;
@@ -1272,10 +1281,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleDropOnZone(col.id, e)}
-                    className={`h-full flex flex-col min-h-0 pt-1.5 pb-2 border-r border-slate-300 transition-[background-color,border-color] duration-150 ${
+                    className={`h-full flex flex-col min-h-0 pt-1.5 pb-2 border-r border-slate-300 transition-[opacity,background-color,border-color] duration-150 ${
                       isZoneExpanded
-                        ? `absolute inset-y-0 ${isNearRightEdge ? 'right-0' : 'left-0'} z-30 w-[360px] px-2.5 bg-[#F1F5F9] border-x border-slate-400 shadow-xl animate-overlay-pop`
-                        : 'w-[156px] px-1.5'
+                        ? `absolute inset-y-0 ${isNearRightEdge ? 'right-0' : 'left-0'} z-30 w-[360px] px-2.5 bg-white border border-slate-500 rounded-xl shadow-[14px_0_32px_-6px_rgba(15,23,42,0.28),-14px_0_32px_-6px_rgba(15,23,42,0.18)] animate-overlay-pop`
+                        : `w-[156px] px-1.5 ${hasAnyExpandedZone ? 'opacity-45' : ''}`
                     } ${isDragOver ? 'bg-emerald-50 border-r-emerald-600' : ''}`}
                   >
                     <div className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0">
@@ -1466,7 +1475,9 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   }
                 }}
                 onDrop={handleDropOnEgreso}
-                className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[width,background-color,border-color,transform] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[opacity,background-color,border-color,transform] duration-150 ${
+                  hasAnyExpandedZone && !isDragOverEgreso ? 'opacity-45' : ''
+                } ${
                   isDragOverEgreso
                     ? 'w-[236px] border-rose-600 bg-rose-50/85 text-rose-950 scale-[1.01]'
                     : circuitosTerminados.length > 0
@@ -1605,6 +1616,8 @@ export const PlaneacionKanbanPage: React.FC = () => {
                 )}
               </section>
             </div>
+              );
+            })()
           )}
         </div>
 

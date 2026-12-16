@@ -2341,7 +2341,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       totalCount={items.length}
                       slots={zoneBoxSlots}
                       circuitosTimelines={board?.circuitos_timelines}
-                      colSpanClass="min-w-0"
+                      colSpanClass={`min-w-0 transition-opacity duration-150 ${isTerminadoExpanded ? 'md:opacity-55' : ''}`}
                       borderIdle={col.borderIdle}
                       borderOver={col.borderOver}
                       countClass={col.countClass}
@@ -2419,7 +2419,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     onDrop={(e) => handleTargetDrop(e, colTarget)}
                     className={`h-full min-h-[220px] md:min-h-0 min-w-0 overflow-hidden rounded-2xl p-2.5 flex flex-col transition-[border-color,background-color] duration-150 ${
                       isColExpanded
-                        ? 'md:absolute md:inset-y-0 md:right-0 md:z-30 md:w-[340px] bg-[#0A0E15] shadow-2xl animate-overlay-pop-left'
+                        ? 'md:absolute md:inset-y-0 md:right-0 md:z-30 md:w-[340px] bg-[#0F1623] border-slate-500 shadow-[-16px_0_36px_-6px_rgba(0,0,0,0.72)] animate-overlay-pop-left'
                         : ''
                     } ${
                       isOver ? `ui-stroke-dashed ${col.borderOver}` : `border ${col.borderIdle}`
