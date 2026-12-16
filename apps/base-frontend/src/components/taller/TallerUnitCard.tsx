@@ -479,21 +479,25 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   };
 
   // Garantiza limpieza de isDragging aunque el portal origen del dragstart se desmonte antes de dragend
+  // (diferido en drop/dragend fase bubble para no limpiar el estado antes de handleTargetDrop)
   useEffect(() => {
     if (!isDragging) return;
     const finish = () => handleDragEndInternal();
+    const finishDeferred = () => {
+      window.setTimeout(finish, 0);
+    };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') finish();
     };
-    window.addEventListener('dragend', finish, true);
-    window.addEventListener('drop', finish, true);
+    window.addEventListener('dragend', finishDeferred, false);
+    window.addEventListener('drop', finishDeferred, false);
     window.addEventListener('pointerup', finish, true);
     window.addEventListener('mousemove', finish, true);
     window.addEventListener('blur', finish);
     window.addEventListener('keydown', onKey, true);
     return () => {
-      window.removeEventListener('dragend', finish, true);
-      window.removeEventListener('drop', finish, true);
+      window.removeEventListener('dragend', finishDeferred, false);
+      window.removeEventListener('drop', finishDeferred, false);
       window.removeEventListener('pointerup', finish, true);
       window.removeEventListener('mousemove', finish, true);
       window.removeEventListener('blur', finish);

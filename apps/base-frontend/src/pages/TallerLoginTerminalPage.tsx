@@ -2316,12 +2316,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
       <main className="flex-1 min-h-0 p-3 flex flex-col gap-3 overflow-hidden">
         {(() => {
           const isTerminadoExpanded =
-            hoveredCol === 'SALIDA' ||
-            (dragOverTarget?.col === 'SALIDA' &&
-              dragging !== null &&
-              canDropTarget(dragging, { col: 'SALIDA' }, isEncargado)) ||
-            dragging?.sourceCol === 'SALIDA' ||
-            Object.keys(deployedCardIds.SALIDA).length > 0;
+            dragging === null &&
+            (hoveredCol === 'SALIDA' || Object.keys(deployedCardIds.SALIDA).length > 0);
           return (
             <div
               ref={setGridScrollRef}
