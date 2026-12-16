@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { syncAndroidThemeMode } from '../services/androidPushBridge';
 
 export type QrThemeMode = 'light' | 'dark';
 
@@ -25,6 +26,7 @@ function applyQrThemeToDocument(theme: QrThemeMode): void {
   if (meta) {
     meta.setAttribute('content', theme === 'dark' ? '#11161F' : '#FFFFFF');
   }
+  syncAndroidThemeMode(theme);
 }
 
 /**

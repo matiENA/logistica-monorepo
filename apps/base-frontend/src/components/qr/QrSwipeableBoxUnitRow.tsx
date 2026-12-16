@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronsRight, MessageSquare } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronsRight } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
@@ -107,7 +107,6 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
 
   const hasTractor = Boolean(card.tractor_plate);
   const hasSemi = Boolean(card.semi_plate);
-  const notesCount = card.notes_count ?? card.notes?.length ?? 0;
   const swipingRight = offsetX > 0;
   const thresholdReached = Math.abs(offsetX) >= SWIPE_THRESHOLD_PX;
   const timestampMeta = resolveCardTimestampMeta({
@@ -222,13 +221,6 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
                   className="max-w-[136px]"
                 />
               )}
-
-            {notesCount > 0 && (
-              <span className="inline-flex items-center gap-1 text-xs font-numeric text-slate-600 dark:text-slate-300">
-                <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>{notesCount}</span>
-              </span>
-            )}
           </div>
 
           <span className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 shrink-0">

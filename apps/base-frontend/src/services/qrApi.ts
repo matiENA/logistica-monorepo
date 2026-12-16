@@ -887,10 +887,14 @@ export function subscribeQrZoneSocket(
 ): () => void {
   const baseUrl = (SOCKET_BASE || window.location.origin).replace(/\/+$/, '');
   const token = getSavedTallerToken();
+  const cleanZoneId = zoneId.trim();
+  const authPayload: Record<string, string> = {};
+  if (token) authPayload.token = token;
+  if (cleanZoneId) authPayload.zoneId = cleanZoneId;
   const socket: Socket = io(`${baseUrl}/planeacion`, {
     transports: ['websocket', 'polling'],
     withCredentials: true,
-    auth: token ? { token } : undefined,
+    auth: Object.keys(authPayload).length > 0 ? authPayload : undefined,
   });
   const handleUpdate = (payload?: QrZoneSocketPayload) => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {

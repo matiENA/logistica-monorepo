@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, MessageSquare, QrCode, Send } from 'lucide-react';
+import { ArrowRight, CheckCircle2, QrCode, Send } from 'lucide-react';
 import type { PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
@@ -57,7 +57,6 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
       {terminados.map((card) => {
         const hasTractor = Boolean(card.tractor_plate);
         const hasSemi = Boolean(card.semi_plate);
-        const notesCount = card.notes_count ?? card.notes?.length ?? 0;
         const nextDestName =
           card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
         const isEntregado = Boolean(card.entregado_at);
@@ -169,22 +168,13 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                 )}
               </div>
 
-              {(notesCount > 0 || isEntregado) && (
+              {isEntregado && (
                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {isEntregado && (
-                      <span className="truncate text-sky-800 dark:text-sky-300 font-medium">
-                        Entregó {card.entregado_por_nombre || 'Encargado'} · Esperando recibido
-                      </span>
-                    )}
-                  </div>
-
-                  {notesCount > 0 && (
-                    <span className="inline-flex items-center gap-1 font-numeric shrink-0">
-                      <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                      <span>{notesCount}</span>
+                    <span className="truncate text-sky-800 dark:text-sky-300 font-medium">
+                      Entregó {card.entregado_por_nombre || 'Encargado'} · Esperando recibido
                     </span>
-                  )}
+                  </div>
                 </div>
               )}
             </button>

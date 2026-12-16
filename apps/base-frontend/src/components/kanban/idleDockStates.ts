@@ -89,7 +89,7 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     surfaceReservadoClass:
       'bg-[#EFF6FF] border-[#2563EB]/65 shadow-card hover:bg-[#DBEAFE] hover:border-[#1D4ED8]/80 hover:shadow-md',
     surfacePreasignadoClass:
-      'bg-amber-50 border-amber-600/75 border-l-[3px] border-l-amber-600 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
+      'bg-amber-50 border-amber-600/75 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
     surfaceFreedClass:
       'animate-card-freed border-[#047857]/75 shadow-card hover:border-[#047857] hover:shadow-md',
     slots: {
@@ -117,7 +117,7 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     surfaceReservadoClass:
       'bg-[#DBEAFE] border-[#1D4ED8]/80 shadow-card hover:shadow-md',
     surfacePreasignadoClass:
-      'bg-amber-100/80 border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-card hover:shadow-md',
+      'bg-amber-100/80 border-amber-700/80 shadow-card hover:shadow-md',
     surfaceFreedClass:
       'bg-emerald-50 border-[#047857]/85 shadow-card hover:shadow-md',
     slots: {
@@ -144,7 +144,7 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     surfaceReservadoClass:
       'bg-[#DBEAFE] border-[#1D4ED8]/80 shadow-sm',
     surfacePreasignadoClass:
-      'bg-amber-100/90 border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-sm',
+      'bg-amber-100/90 border-amber-700/80 shadow-sm',
     surfaceFreedClass:
       'bg-emerald-100/90 border-[#047857] shadow-sm',
     slots: {

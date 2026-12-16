@@ -28,6 +28,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var fcmRetryAttempt: Int = 0
     private var permissionPromptInFlight: Boolean = false
+    private val isDarkThemeState = mutableStateOf(false)
     @Volatile
     private var lastFcmError: String = ""
 
@@ -107,7 +109,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val savedDark = getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
+            .getBoolean("qr_dark_theme", false)
+        applySystemBarTheme(savedDark)
 
         BaseQrFirebaseMessagingService.ensureNotificationChannel(this)
         initCrashlytics()
@@ -117,14 +121,20 @@ class MainActivity : ComponentActivity() {
         val initialUrl = buildLaunchUrl(intent)
 
         setContent {
+            val isDarkTheme = isDarkThemeState.value
+            val surfaceBg = if (isDarkTheme) Color(0xFF070A0F) else Color(0xFFF8FAFC)
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF8FAFC)
+                    color = surfaceBg
                 ) {
                     BaseQrShell(
                         startUrl = initialUrl,
                         appContext = applicationContext,
+                        isDarkTheme = isDarkTheme,
+                        onSetThemeMode = { dark ->
+                            runOnUiThread { applySystemBarTheme(dark) }
+                        },
                         onWebViewAttached = { wv ->
                             activeWebView = wv
                             webPageReady = false
@@ -401,6 +411,29 @@ class MainActivity : ComponentActivity() {
         return uriBuilder.build().toString()
     }
 
+    private fun applySystemBarTheme(isDark: Boolean) {
+        isDarkThemeState.value = isDark
+        getSharedPreferences("baseqr_shell_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("qr_dark_theme", isDark)
+            .apply()
+        val statusColor = android.graphics.Color.parseColor(if (isDark) "#11161F" else "#FFFFFF")
+        val navColor = android.graphics.Color.parseColor(if (isDark) "#070A0F" else "#F8FAFC")
+        enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(statusColor)
+            } else {
+                SystemBarStyle.light(statusColor, statusColor)
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(navColor)
+            } else {
+                SystemBarStyle.light(navColor, navColor)
+            }
+        )
+        activeWebView?.setBackgroundColor(navColor)
+    }
+
     private fun dispatchFcmTokenToWeb(token: String) {
         val wv = activeWebView ?: return
         if (!webPageReady || token.isBlank()) return
@@ -433,7 +466,8 @@ private class AndroidWebBridge(
     private val getPushDiagnosticsJson: () -> String,
     private val onRetryFcmToken: () -> Unit,
     private val onSetCrashlyticsContext: (String, String) -> Unit,
-    private val onReportWebIssue: (String, String) -> Unit
+    private val onReportWebIssue: (String, String) -> Unit,
+    private val onSetThemeMode: (Boolean) -> Unit
 ) {
     @JavascriptInterface
     fun getFcmToken(): String = BaseQrFirebaseMessagingService.getSavedFcmToken(appContext)
@@ -472,6 +506,12 @@ private class AndroidWebBridge(
             wv.reload()
         }
     }
+
+    @JavascriptInterface
+    fun setThemeMode(mode: String?) {
+        val isDark = mode?.trim().equals("dark", ignoreCase = true)
+        onSetThemeMode(isDark)
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -479,6 +519,8 @@ private class AndroidWebBridge(
 private fun BaseQrShell(
     startUrl: String,
     appContext: Context,
+    isDarkTheme: Boolean,
+    onSetThemeMode: (Boolean) -> Unit,
     onWebViewAttached: (WebView) -> Unit,
     onWebViewDetached: () -> Unit,
     onPageReady: () -> Unit,
@@ -559,10 +601,15 @@ private fun BaseQrShell(
         }
     }
 
+    val shellBgColor = if (isDarkTheme) Color(0xFF070A0F) else Color(0xFFF8FAFC)
+    val primaryTextColor = if (isDarkTheme) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    val secondaryTextColor = if (isDarkTheme) Color(0xFFCBD5E1) else Color(0xFF475569)
+    val webViewInitialBgInt = android.graphics.Color.parseColor(if (isDarkTheme) "#070A0F" else "#F8FAFC")
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF8FAFC))
+            .background(shellBgColor)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         key(webViewInstanceKey) {
@@ -575,7 +622,7 @@ private fun BaseQrShell(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                        setBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
+                        setBackgroundColor(webViewInitialBgInt)
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -604,7 +651,8 @@ private fun BaseQrShell(
                                 getPushDiagnosticsJson = getPushDiagnosticsJson,
                                 onRetryFcmToken = onRetryFcmToken,
                                 onSetCrashlyticsContext = onSetCrashlyticsContext,
-                                onReportWebIssue = onReportWebIssue
+                                onReportWebIssue = onReportWebIssue,
+                                onSetThemeMode = onSetThemeMode
                             ),
                             "AndroidBridge"
                         )
@@ -772,15 +820,15 @@ private fun BaseQrShell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFFF8FAFC)),
+                    .background(shellBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color(0xFF0F172A))
+                    CircularProgressIndicator(color = primaryTextColor)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "Cargando Base QR…",
-                        color = Color(0xFF334155),
+                        color = secondaryTextColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -792,7 +840,7 @@ private fun BaseQrShell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFFF8FAFC))
+                    .background(shellBgColor)
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -802,14 +850,14 @@ private fun BaseQrShell(
                 ) {
                     Text(
                         text = "Sin conexión con Base QR",
-                        color = Color(0xFF0F172A),
+                        color = primaryTextColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = loadError ?: "Verificá tu conexión Wi-Fi o datos móviles.",
-                        color = Color(0xFF475569),
+                        color = secondaryTextColor,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center
                     )

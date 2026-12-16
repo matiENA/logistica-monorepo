@@ -2,6 +2,10 @@ import { getSavedTallerToken } from './sessionStorage';
 
 declare global {
   interface Window {
+    __baseQrPendingNav?: {
+      tab?: string;
+      holdId?: string;
+    };
     AndroidBridge?: {
       getFcmToken?: () => string;
       getAppVersion?: () => string;
@@ -10,6 +14,7 @@ declare global {
       reportWebIssue?: (tag: string, detail: string) => void;
       retryFcmToken?: () => void;
       clearWebCache?: () => void;
+      setThemeMode?: (mode: 'light' | 'dark') => void;
     };
   }
 }
@@ -32,7 +37,7 @@ const isLocalhost =
 
 const API_BASE = (
   import.meta.env.VITE_API_URL ||
-  (isLocalhost ? 'http://localhost:4000' : 'https://diaria-operativas.onrender.com')
+  (isLocalhost ? '' : 'https://diaria-operativas.onrender.com')
 ).replace(/\/+$/, '');
 
 let lastRegisteredKey: string | null = null;
@@ -57,6 +62,23 @@ export function getAndroidAppVersion(): string {
 
 export function isInsideAndroidBridge(): boolean {
   return typeof window !== 'undefined' && Boolean(window.AndroidBridge);
+}
+
+export function syncAndroidThemeMode(mode: 'light' | 'dark'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.AndroidBridge?.setThemeMode?.(mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function consumePendingAndroidNav(): { tab?: string; holdId?: string } | null {
+  if (typeof window === 'undefined') return null;
+  const pending = window.__baseQrPendingNav;
+  if (!pending || typeof pending !== 'object') return null;
+  delete window.__baseQrPendingNav;
+  return pending;
 }
 
 export function reportAndroidWebIssue(tag: string, detail: string): void {

@@ -19,6 +19,7 @@ import {
 } from '../services/qrApi';
 import { extractDominioTractorFromQr } from '../services/qrDecoder';
 import {
+  consumePendingAndroidNav,
   playAssignmentNotificationTone,
   syncAndroidPushWithRetry,
 } from '../services/androidPushBridge';
@@ -359,18 +360,26 @@ export const QrIngresoPage: React.FC = () => {
     const unsubToken = syncAndroidPushWithRetry(sessionUser, (msg) => {
       toast.warning('Avisos en el teléfono', { description: msg, duration: 10000 });
     });
-    const onAndroidNavigate = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: string; holdId?: string }>).detail;
-      const t = detail?.tab;
+    const applyAndroidNavigation = (detail?: { tab?: string; holdId?: string } | null) => {
+      if (!detail) return;
+      const t = detail.tab;
       if (t === 'pendientes' || t === 'boxes' || t === 'terminados' || t === 'scanner') {
         setActiveTab(t);
       } else {
         setActiveTab('pendientes');
       }
-      if (detail?.holdId) {
+      if (detail.holdId) {
         setFocusHoldId(detail.holdId);
       }
       void refreshBoard(true);
+    };
+    const pendingNav = consumePendingAndroidNav();
+    if (pendingNav) {
+      applyAndroidNavigation(pendingNav);
+    }
+    const onAndroidNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string; holdId?: string }>).detail;
+      applyAndroidNavigation(detail);
     };
     window.addEventListener('android:navigate', onAndroidNavigate);
     return () => {

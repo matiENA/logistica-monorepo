@@ -6,7 +6,6 @@ import {
   History,
   Loader2,
   MapPin,
-  MessageSquare,
   Navigation,
   Pin,
   Plus,
@@ -156,11 +155,11 @@ interface TallerHoldToneSpec {
 const TALLER_HOLD_TONE_SPEC: Record<TallerHoldVisualTone, TallerHoldToneSpec> = {
   standard: {
     zoomOutSurface:
-      'bg-[#111827] border-slate-600 border-l-[3px] border-l-amber-400 hover:border-slate-400 hover:border-l-amber-400',
+      'bg-[#111827] border-amber-400/65 hover:border-amber-400/85',
     hoverSurface:
-      'bg-[#111827] border-slate-500 border-l-[3px] border-l-amber-400 hover:border-slate-400 hover:border-l-amber-400',
+      'bg-[#111827] border-amber-400/75 hover:border-amber-400/90',
     expandedSurface:
-      'bg-[#1E293B] border-amber-400/75 border-l-[3px] border-l-amber-400',
+      'bg-[#1E293B] border-amber-400/85',
     focusRing: 'focus-visible:ring-amber-400',
     dragRing: 'ring-2 ring-amber-400/50 shadow-lg',
     mutedText: 'text-slate-300',
@@ -225,7 +224,7 @@ const ZONE_MATRIX_CARD_STATE_SPEC: Record<ZoneMatrixCardState, ZoneMatrixCardSta
     fetchFullNotesOnDemand: false,
   },
   hover: {
-    showAssignedBadges: false,
+    showAssignedBadges: true,
     showPreviewNote: false,
     showAllNotes: false,
     showNoteInput: false,
@@ -325,6 +324,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const badgeDragCleanupRef = useRef<(() => void) | null>(null);
   const isDraggingRef = useRef(false);
+  const dragFromPortalRef = useRef(false);
   const isExpandedRef = useRef(false);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchedNotesRef = useRef<ProcesoNota[] | null>(null);
@@ -468,6 +468,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   };
 
   const handleDragEndInternal = () => {
+    dragFromPortalRef.current = false;
     setIsDragging(false);
     setIsSettling(true);
     if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
@@ -1194,6 +1195,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
 
     const isHoldOverlayOpen =
       (isHorizontalHovered || isExpanded) && Boolean(holdAnchorRect) && !isDragging;
+    const keepHoldPortalMounted =
+      isHoldOverlayOpen || (isDragging && dragFromPortalRef.current && Boolean(holdAnchorRect));
     const holdOverlayLeft = holdAnchorRect
       ? Math.min(
           Math.max(8, holdAnchorRect.left),
@@ -1251,36 +1254,17 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
       >
         <div className="flex flex-col w-full min-h-0">
-          {(hasCompactStatusBadge || totalNotesCount > 0) && (
+          {hasCompactStatusBadge && (
             <div className="mb-1.5 shrink-0">
               <div className="flex items-center justify-between gap-1.5 w-full leading-none">
-                {hasCompactStatusBadge ? (
-                  <span className="inline-flex items-center gap-1 min-w-0">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                    <span
-                      className={`text-[11px] font-mono font-bold uppercase tracking-wide truncate ${statusCompactDarkTextClass}`}
-                    >
-                      {generalStatus.compactLabel}
-                    </span>
-                  </span>
-                ) : (
-                  <span />
-                )}
-                {totalNotesCount > 0 && (
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
                   <span
-                    title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
-                    className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
+                    className={`text-[11px] font-mono font-bold uppercase tracking-wide truncate ${statusCompactDarkTextClass}`}
                   >
-                    <MessageSquare
-                      size={14}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                      focusable="false"
-                      className="text-slate-300 shrink-0"
-                    />
-                    <span>{totalNotesCount}</span>
+                    {generalStatus.compactLabel}
                   </span>
-                )}
+                </span>
               </div>
             </div>
           )}
@@ -1299,7 +1283,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         </div>
       </article>
 
-      {isHoldOverlayOpen && typeof document !== 'undefined' && createPortal(
+      {keepHoldPortalMounted && typeof document !== 'undefined' && createPortal(
       <article
         data-drag-card="true"
         data-card-id={item.id}
@@ -1311,11 +1295,14 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         onMouseEnter={openHoldOverlay}
         onMouseLeave={handleCardMouseLeave}
         onDragStart={(e) => {
+          dragFromPortalRef.current = true;
           setIsCardHovered(false);
           handleDragStartInternal(e);
         }}
         onDragEnd={handleDragEndInternal}
         className={`border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${
+          isDragging ? 'opacity-0 pointer-events-none' : ''
+        } ${
           isExpanded ? 'w-[336px]' : 'w-[320px]'
         } ${holdSurfaceClass}`}
       >
@@ -1566,7 +1553,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   });
   const zoneStateSpec = ZONE_MATRIX_CARD_STATE_SPEC[zoneCardState];
   const isZoneReposo = isZoneMatrixCard && zoneCardState === 'reposo';
-  const showCompactTopIndicator = isZoomedOut || isZoneReposo;
+  const showCompactTopIndicator = isZoomedOut;
+  const hideRightColumn = isZoomedOut || isZoneReposo;
   const showSideExtraBlock = !compact && !isZoomedOut;
   const showBadgesBlock =
     hasAssignedBadges &&
@@ -1583,40 +1571,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
       ? zoneStateSpec.showUndoButton
       : item.col === 'LLEGADA' && !isZoomedOut);
 
-  const reposeResponsable =
-    item.usuarios_nombres.length > 0
-      ? item.usuarios_nombres.join(', ')
-      : item.encargado_nombre?.trim() ||
-        item.asignaciones_zona?.[0]?.encargado_nombre?.trim() ||
-        null;
-
   const isZoneAfuera = item.estado === 'afuera';
-
-  const zoneTaskSummary = (() => {
-    if (!isZoneMatrixCard || !hasMergedAsignaciones || !item.asignaciones_zona) return null;
-    const total = item.asignaciones_zona.length;
-    const done = item.asignaciones_zona.filter(
-      (a) => a.estado === 'TERMINADO' || Boolean(a.termino_at)
-    ).length;
-    const label = hasOwnOpenTask
-      ? total > 1
-        ? `TAREA PEND. · ${done}/${total}`
-        : 'TAREA PEND.'
-      : `TAREAS · ${done}/${total}`;
-    return {
-      label,
-      dotClass: hasOwnOpenTask
-        ? 'bg-amber-400'
-        : done === total
-        ? 'bg-emerald-400'
-        : 'bg-slate-400',
-      textClass: hasOwnOpenTask
-        ? 'text-amber-200'
-        : done === total
-        ? 'text-emerald-300'
-        : 'text-slate-300',
-    };
-  })();
 
   const verticalCardAriaLabel = [
     item.tractor_plate || item.semi_plate || `UTE ${item.n_ute || 'S/N'}`,
@@ -1670,10 +1625,9 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
           : ''
       } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
     >
-      {/* Micro-indicador compacto en Estado 1 (RESERVADO / TERMINADO / BOX con tareas) */}
-      {(isZoneMatrixCard
-        ? Boolean(zoneTaskSummary)
-        : isFinalizadoCol || Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
+      {/* Micro-indicador compacto en Estado 1 (RESERVADO / TERMINADO; en boxes solo se muestran patentes) */}
+      {!isZoneMatrixCard &&
+        (isFinalizadoCol || Boolean(generalStatus.compactLabel?.trim())) && (
         <div
           aria-hidden={!showCompactTopIndicator}
           className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
@@ -1683,16 +1637,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
           }`}
         >
           <div className="overflow-hidden min-h-0">
-            {isZoneMatrixCard && zoneTaskSummary ? (
-              <div className="flex items-center justify-start gap-1.5 w-full leading-none">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${zoneTaskSummary.dotClass}`} aria-hidden="true" />
-                <span
-                  className={`text-[11px] font-mono font-bold uppercase tracking-wide truncate ${zoneTaskSummary.textClass}`}
-                >
-                  {zoneTaskSummary.label}
-                </span>
-              </div>
-            ) : isFinalizadoCol ? (
+            {isFinalizadoCol ? (
               <div className="flex items-center justify-between gap-1.5 w-full leading-none">
                 <span
                   title={
@@ -1729,23 +1674,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
                       : 'FIN · EGRESO'}
                   </span>
                 </span>
-                <div className="inline-flex items-center gap-1.5 shrink-0">
-                  {totalNotesCount > 0 && (
-                    <span
-                      title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
-                      className="inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
-                    >
-                      <MessageSquare
-                        size={14}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        focusable="false"
-                        className="text-slate-300 shrink-0"
-                      />
-                      <span>{totalNotesCount}</span>
-                    </span>
-                  )}
-                  {item.tractor_plate && (
+                {item.tractor_plate && (
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
                     <QrCode
                       size={14}
                       strokeWidth={2}
@@ -1753,8 +1683,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
                       focusable="false"
                       className="text-slate-300 shrink-0"
                     />
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex items-center justify-between gap-1.5 w-full leading-none">
@@ -1766,31 +1696,16 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
                     {generalStatus.compactLabel}
                   </span>
                 </span>
-                {totalNotesCount > 0 && (
-                  <span
-                    title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
-                  >
-                    <MessageSquare
-                      size={14}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                      focusable="false"
-                      className="text-slate-300 shrink-0"
-                    />
-                    <span>{totalNotesCount}</span>
-                  </span>
-                )}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* Header Unificado Flexbox: Grip + Patentes a la izquierda | Columna derecha visible en Box Matrix y en Estado 2/3 */}
+      {/* Header Unificado Flexbox: Grip + Patentes a la izquierda | Columna derecha visible en Estado 2/3 */}
       <div
         className={`flex min-w-0 ${
-          isZoomedOut
+          hideRightColumn
             ? 'items-center justify-center gap-0'
             : isZoneMatrixCard
             ? 'items-start justify-start gap-2'
@@ -1813,97 +1728,50 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         </div>
 
         <div
-          aria-hidden={isZoomedOut}
+          aria-hidden={hideRightColumn}
           className={`flex flex-col justify-between min-w-0 gap-1.5 transition-[max-width,opacity,padding,transform] ${SMOOTH_EASE} overflow-hidden ${
-            !isZoomedOut
+            !hideRightColumn
               ? 'flex-1 py-0.5 opacity-100 translate-x-0 border-l border-slate-700 pl-2'
               : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
           }`}
         >
           {isZoneMatrixCard ? (
             <>
-              {/* Fila 1 Box Matrix: Badge ADENTRO/AFUERA + (en reposo: notas | en hover/pinned: Pin + Undo X) */}
-              <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-mono font-bold uppercase tracking-wide shrink-0 ${
-                    isZoneAfuera
-                      ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
-                      : 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      isZoneAfuera ? 'bg-amber-400' : 'bg-emerald-400'
-                    }`}
-                    aria-hidden="true"
+              {/* Fila 1 Box Matrix (Estado 2/3): Timestamp DESDE (izq) + Pin/Undo X (der), sin badge ADENTRO/AFUERA */}
+              <div className="flex items-start justify-between gap-1.5 w-full min-w-0">
+                <div className="flex items-center min-w-0 pt-0.5">
+                  <CardTimestamp
+                    iso={timestampMeta.iso}
+                    theme="dark"
+                    size="xs"
+                    label={timestampMeta.label}
+                    labelTone={timestampMeta.tone}
+                    icon={timestampMeta.icon}
+                    title={timestampMeta.tooltip}
+                    className="flex-wrap gap-y-0.5"
                   />
-                  <span>{isZoneAfuera ? 'AFUERA' : 'ADENTRO'}</span>
-                </span>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {isZoneReposo && totalNotesCount > 0 && (
-                    <span
-                      title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
-                    >
-                      <MessageSquare
-                        size={14}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        focusable="false"
-                        className="text-slate-300 shrink-0"
-                      />
-                      <span>{totalNotesCount}</span>
-                    </span>
-                  )}
-                  {isExpanded && (
-                    <span
-                      title="Fijada · Hacé clic para soltar"
-                      className="inline-flex items-center justify-center w-5 h-5 text-slate-200 shrink-0"
-                    >
-                      <Pin
-                        size={14}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        focusable="false"
-                        className="animate-pin-pop rotate-45"
-                      />
-                    </span>
-                  )}
-                  {showVerticalUndo && renderUndoButton()}
                 </div>
-              </div>
 
-              {/* Fila 2 Box Matrix: Timestamp DESDE (siempre legible en reposo, hover y fijada) */}
-              <div className="flex items-center min-w-0">
-                <CardTimestamp
-                  iso={timestampMeta.iso}
-                  theme="dark"
-                  size="xs"
-                  label={timestampMeta.label}
-                  labelTone={timestampMeta.tone}
-                  icon={timestampMeta.icon}
-                  title={timestampMeta.tooltip}
-                  className="flex-wrap gap-y-0.5"
-                />
+                {(isExpanded || showVerticalUndo) && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isExpanded && (
+                      <span
+                        title="Fijada · Hacé clic para soltar"
+                        className="inline-flex items-center justify-center w-5 h-5 text-slate-200 shrink-0"
+                      >
+                        <Pin
+                          size={14}
+                          strokeWidth={2}
+                          aria-hidden="true"
+                          focusable="false"
+                          className="animate-pin-pop rotate-45"
+                        />
+                      </span>
+                    )}
+                    {showVerticalUndo && renderUndoButton()}
+                  </div>
+                )}
               </div>
-
-              {/* Fila 3 Box Matrix (solo reposo): Indicador compacto 1 línea de operario/encargado */}
-              {isZoneReposo && reposeResponsable && (
-                <div
-                  title={reposeResponsable}
-                  className="inline-flex items-center gap-1.5 min-w-0 text-[11.5px] font-medium text-slate-300 leading-tight"
-                >
-                  <User
-                    size={14}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                    focusable="false"
-                    className="text-emerald-400 shrink-0"
-                  />
-                  <span className="truncate">{reposeResponsable}</span>
-                </div>
-              )}
             </>
           ) : isFinalizadoCol ? (
             <>

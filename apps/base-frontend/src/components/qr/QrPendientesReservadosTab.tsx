@@ -146,7 +146,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   ? 'bg-white dark:bg-[#11161F] border-sky-700/70 dark:border-sky-400/70'
                   : isFreed
                   ? 'border-[#047857] dark:border-emerald-400/70 bg-emerald-50/60 dark:bg-[#072E24]'
-                  : 'bg-white dark:bg-[#11161F] border-slate-400 dark:border-slate-600 border-l-[3px] border-l-amber-600 dark:border-l-amber-400'
+                  : 'bg-white dark:bg-[#11161F] border-amber-600/75 dark:border-amber-400/65'
               }`}
             >
               <div className="min-w-0 space-y-2">
@@ -270,40 +270,17 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                   );
                 })()}
 
-                {(() => {
-                  const hasMerged = Boolean(hold.asignaciones_zona && hold.asignaciones_zona.length > 1);
-                  const isUserInMerged =
-                    hasMerged &&
-                    Boolean(
-                      currentUserId &&
-                        hold.asignaciones_zona!.some(
-                          (a) => a.encargado_id === currentUserId && a.estado === 'PENDIENTE'
-                        )
-                    );
-                  const isOtherEncargado = hasMerged
-                    ? Boolean(currentUserId && !isUserInMerged)
-                    : Boolean(
-                        currentUserId && hold.encargado_id && hold.encargado_id !== currentUserId
-                      );
-                  return (
-                    <button
-                      type="button"
-                      disabled={isOtherEncargado}
-                      onClick={() => onOpenPendienteActions(hold)}
-                      className={`w-full h-12 px-4 rounded-xl font-semibold text-base inline-flex items-center justify-center transition-all active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
-                        isFocused && !isOtherEncargado
-                          ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] text-white border border-transparent'
-                          : 'border border-slate-500 dark:border-slate-500 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F172A] dark:text-white'
-                      }`}
-                    >
-                      {isOtherEncargado
-                        ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
-                        : isApproaching
-                        ? 'Asignar Box'
-                        : 'Confirmar'}
-                    </button>
-                  );
-                })()}
+                <button
+                  type="button"
+                  onClick={() => onOpenPendienteActions(hold)}
+                  className={`w-full h-12 px-4 rounded-xl font-semibold text-base inline-flex items-center justify-center transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
+                    isFocused
+                      ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] text-white border border-transparent'
+                      : 'border border-slate-500 dark:border-slate-500 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F172A] dark:text-white'
+                  }`}
+                >
+                  {isApproaching ? 'Asignar Box' : 'Confirmar'}
+                </button>
               </div>
             </article>
           );

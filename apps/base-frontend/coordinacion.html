@@ -16,8 +16,11 @@
   <body class="bg-[#EDEDED] text-zinc-950 antialiased">
     <div id="root"></div>
     <script>
-      if (!window.location.pathname.startsWith('/coordinacion')) {
-        window.history.replaceState(null, '', '/coordinacion');
+      if (
+        !window.location.pathname.startsWith('/coordinacion') &&
+        !window.location.pathname.startsWith('/seguimiento')
+      ) {
+        window.history.replaceState(null, '', '/coordinacion' + window.location.search);
       }
     </script>
     <script type="module" src="/src/main.tsx"></script>

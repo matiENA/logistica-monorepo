@@ -3,7 +3,6 @@ import {
   History,
   Loader2,
   MapPin,
-  MessageSquare,
   Navigation,
   Pin,
   Plus,
@@ -122,11 +121,11 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
   },
   yellow: {
     surfaceReposo:
-      'bg-amber-50 border border-amber-600/75 border-l-[3px] border-l-amber-600 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
+      'bg-amber-50 border border-amber-600/75 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
     surfaceHover:
-      'bg-amber-100/80 border border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-md',
+      'bg-amber-100/80 border border-amber-700/80 shadow-md',
     surfacePinned:
-      'bg-amber-100/90 border border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-sm',
+      'bg-amber-100/90 border border-amber-700/80 shadow-sm',
     locationHeaderText: 'text-[#78350F]',
     noteLocationText: 'text-[#78350F]',
     noteAuthorText: 'text-[#0F172A]',
@@ -856,28 +855,15 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
       } cursor-pointer select-none flex flex-col`}
     >
       {/* Micro-indicador de estado general en reposo (solo montado cuando la columna está compacta) */}
-      {!isHorizontallyExpanded && (Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
+      {!isHorizontallyExpanded && Boolean(generalStatus.compactLabel?.trim()) && (
         <div className="mb-1.5 shrink-0">
           <div className="flex items-center justify-center gap-1.5 w-full leading-none">
-            {Boolean(generalStatus.compactLabel?.trim()) && (
-              <>
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                <span
-                  className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
-                >
-                  {generalStatus.compactLabel}
-                </span>
-              </>
-            )}
-            {totalNotesCount > 0 && (
-              <span
-                title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
-                className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
-              >
-                <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>{totalNotesCount}</span>
-              </span>
-            )}
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+            <span
+              className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
+            >
+              {generalStatus.compactLabel}
+            </span>
           </div>
         </div>
       )}
@@ -952,16 +938,6 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
                 >
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                   <span className="truncate">{generalStatus.expandedLabel}</span>
-                </span>
-              )}
-
-              {cardState === 'reposo' && totalNotesCount > 0 && (
-                <span
-                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
-                  className={`inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
-                >
-                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>{totalNotesCount}</span>
                 </span>
               )}
 

@@ -5,7 +5,6 @@ import {
   History,
   Loader2,
   MapPin,
-  MessageSquare,
   Navigation,
   Pin,
   Plus,
@@ -202,6 +201,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   const slotRef = useRef<HTMLElement | null>(null);
   const hoverLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDraggingRef = useRef(false);
+  const dragFromPortalRef = useRef(false);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPinnedRef = useRef(false);
   const notesListRef = useRef<HTMLDivElement | null>(null);
@@ -557,6 +557,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   };
 
   const handleDragEndInternal = () => {
+    dragFromPortalRef.current = false;
     (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
     setIsDragging(false);
     setIsSettling(true);
@@ -830,6 +831,8 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     : stateSpec.surfaceStandardClass;
 
   const isOverlayOpen = (isSelfHovered || isPinned) && Boolean(anchorRect) && !isDragging && !isHiddenForFlight;
+  const keepPortalMounted =
+    isOverlayOpen || (isDragging && dragFromPortalRef.current && Boolean(anchorRect));
   const overlayLeft = anchorRect
     ? Math.min(Math.max(8, anchorRect.left), Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 348))
     : 8;
@@ -873,26 +876,13 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
       }`}
     >
       <div className="flex flex-col w-full min-h-0 flex-1">
-        {(Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
+        {Boolean(generalStatus.compactLabel?.trim()) && (
           <div className="mb-1.5 shrink-0">
             <div className="flex items-center justify-center gap-1.5 w-full leading-none">
-              {Boolean(generalStatus.compactLabel?.trim()) && (
-                <>
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                  <span className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
-                    {generalStatus.compactLabel}
-                  </span>
-                </>
-              )}
-              {totalNotesCount > 0 && (
-                <span
-                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
-                  className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
-                >
-                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>{totalNotesCount}</span>
-                </span>
-              )}
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+              <span className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
+                {generalStatus.compactLabel}
+              </span>
             </div>
           </div>
         )}
@@ -904,7 +894,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
       </div>
     </article>
 
-    {isOverlayOpen && typeof document !== 'undefined' && createPortal(
+    {keepPortalMounted && typeof document !== 'undefined' && createPortal(
       <article
         data-drag-card="true"
         data-card-state={cardState}
@@ -916,11 +906,14 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
         onClick={togglePin}
         onKeyDown={handleKeyDown}
         onDragStart={(e) => {
+          dragFromPortalRef.current = true;
           setIsSelfHovered(false);
           handleDragStartInternal(e);
         }}
         onDragEnd={handleDragEndInternal}
-        className={`rounded-lg border flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${stateSpec.sizeClass} ${expandedSurface}`}
+        className={`rounded-lg border flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${
+          isDragging ? 'opacity-0 pointer-events-none' : ''
+        } ${stateSpec.sizeClass} ${expandedSurface}`}
       >
         <div className="flex flex-col w-full min-h-0 flex-1">
           <div className={`flex min-w-0 w-full shrink-0 ${stateSpec.headerLayoutClass}`}>
