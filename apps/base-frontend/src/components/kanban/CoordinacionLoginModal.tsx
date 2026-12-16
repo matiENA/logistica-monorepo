@@ -75,7 +75,7 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Acceso de Coordinación"
-      className="fixed inset-0 z-[60] bg-slate-950/40 backdrop-blur-[3px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-slate-950/55 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div

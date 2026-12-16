@@ -245,16 +245,14 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       }
     };
 
-    // shortcut: alto del dock zoom-out (187px con cards, 143px vacío); si cambia IDLE_CARD_STATE_SPEC, ajustar
+    // Opción A: el dock mantiene altura fija; cada card abre su propio overlay flotante en hover/pin (0 CLS).
     return (
       <div className={`relative w-full shrink-0 ${dockItems.length === 0 ? 'h-[143px]' : 'h-[187px]'}`}>
       <section
         aria-label="Contenedor horizontal de unidades sin siguiente asignación"
-        data-dock-state={dockState}
+        data-dock-state={hasPinned ? 'pinned' : 'zoom-out'}
         data-active-tier="IDLE"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        className={`absolute inset-x-0 bottom-0 z-30 w-full rounded-xl border transition-[border-color,background-color,box-shadow] ${IDLE_SMOOTH_EASE} flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
+        className={`h-full w-full rounded-xl border transition-[border-color,background-color,box-shadow] duration-150 flex flex-col overflow-hidden ${IDLE_DOCK_STATE_SPEC['zoom-out'].surfaceClass}`}
       >
         {/* Panel de Patentes sin siguiente asignación */}
         <div
@@ -287,7 +285,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
                   <IdleHorizontalCard
                     key={item.key}
                     item={item}
-                    dockState={dockState}
+                    dockState="zoom-out"
                     timelineSteps={timelineSteps}
                     onReorderTimeline={onReorderTimeline}
                     isHiddenForFlight={isHiddenForFlight}

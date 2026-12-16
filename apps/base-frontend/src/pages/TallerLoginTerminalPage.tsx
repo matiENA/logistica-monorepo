@@ -2322,14 +2322,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
               canDropTarget(dragging, { col: 'SALIDA' }, isEncargado)) ||
             dragging?.sourceCol === 'SALIDA' ||
             Object.keys(deployedCardIds.SALIDA).length > 0;
-          const gridTemplateClass = isTerminadoExpanded
-            ? GRID_TEMPLATE_MAP['7-2']
-            : GRID_TEMPLATE_MAP['8-1'];
-
           return (
             <div
               ref={setGridScrollRef}
-              className={`flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] ${gridTemplateClass} gap-3 overflow-y-auto md:overflow-hidden no-scrollbar transition-[grid-template-columns] ${SMOOTH_EASE}`}
+              className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,8fr)_minmax(0,1fr)] gap-3 overflow-y-auto md:overflow-hidden no-scrollbar"
             >
               {OPERATIONAL_COLUMNS.map((col) => {
                 const items = columnsData[col.id];
@@ -2406,8 +2402,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 const sideSubtitle = `Finalizadas en ${zonaLabelNav}`;
 
                 return (
-                  <section
+                  <div
                     key={col.id}
+                    className="relative h-full min-h-[220px] md:min-h-0 min-w-0"
+                  >
+                  <section
                     data-taller-col={col.id}
                     onMouseEnter={() => handleSideMouseEnter(sideCol)}
                     onMouseLeave={() => handleSideMouseLeave(sideCol)}
@@ -2418,7 +2417,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleTargetDrop(e, colTarget)}
-                    className={`h-full min-h-[220px] md:min-h-0 min-w-0 overflow-hidden rounded-2xl p-2.5 flex flex-col transition-[border-color,background-color] ${SMOOTH_EASE} ${
+                    className={`h-full min-h-[220px] md:min-h-0 min-w-0 overflow-hidden rounded-2xl p-2.5 flex flex-col transition-[border-color,background-color] duration-150 ${
+                      isColExpanded
+                        ? 'md:absolute md:inset-y-0 md:right-0 md:z-30 md:w-[340px] bg-[#0A0E15] shadow-2xl animate-overlay-pop-left'
+                        : ''
+                    } ${
                       isOver ? `ui-stroke-dashed ${col.borderOver}` : `border ${col.borderIdle}`
                     }`}
                   >
@@ -2526,6 +2529,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       )}
                     </DragScrollContainer>
                   </section>
+                  </div>
                 );
               })}
             </div>
@@ -2559,7 +2563,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 }
               }}
               onDrop={(e) => handleTargetDrop(e, holdTarget)}
-              className={`w-full shrink-0 rounded-2xl transition-[border-color,background-color] ${SMOOTH_EASE} flex flex-col overflow-hidden h-auto ${
+              className={`w-full shrink-0 rounded-2xl transition-[border-color,background-color] duration-150 flex flex-col overflow-hidden ${
+                holdItems.length === 0 ? 'h-[140px]' : 'h-[194px]'
+              } ${
                 isOverHold
                   ? `ui-stroke-dashed ${HOLD_CONFIG.borderOver}`
                   : `border ${HOLD_CONFIG.borderIdle}`

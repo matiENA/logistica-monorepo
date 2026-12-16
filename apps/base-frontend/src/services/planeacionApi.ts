@@ -1082,10 +1082,14 @@ export function subscribePlaneacionSocket(
   const token = isTallerPathname()
     ? getSavedTallerToken() || getSavedCoordinacionToken()
     : getSavedCoordinacionToken() || getSavedTallerToken();
+  const tallerUser = isTallerPathname() ? getSavedTallerUser() : null;
+  const authPayload: Record<string, string> = {};
+  if (token) authPayload.token = token;
+  if (tallerUser?.zone_id) authPayload.zoneId = tallerUser.zone_id;
   const socket: Socket = io(`${baseUrl}/planeacion`, {
     transports: ['websocket', 'polling'],
     withCredentials: true,
-    auth: token ? { token } : undefined,
+    auth: Object.keys(authPayload).length > 0 ? authPayload : undefined,
   });
   socket.on('planeacion_board_updated', onUpdate);
   if (onUnidadSalidaHold) {

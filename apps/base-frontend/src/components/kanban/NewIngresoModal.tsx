@@ -69,7 +69,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
     <AnimatedModalShell
       open={open}
       onClose={onClose}
-      backdropClassName="z-50 bg-slate-950/35 backdrop-blur-[3px]"
+      backdropClassName="z-50 bg-slate-950/55"
       panelClassName="w-full max-w-[324px] border border-slate-400 bg-white rounded-xl p-3.5 flex flex-col gap-3 shadow-xl"
       ariaLabel="Seleccionar patentes para incorporar al circuito"
     >

@@ -31,6 +31,7 @@ import {
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { CoordinacionConfirmTerminarModal } from '../components/kanban/CoordinacionConfirmTerminarModal';
 import { CoordinacionConfirmUndoModal } from '../components/kanban/CoordinacionConfirmUndoModal';
+import { TENANT_UI_CONFIG } from '../config/tenantConfig';
 import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import {
   COORDINACION_AUTH_STORAGE_KEY,
@@ -1171,7 +1172,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
             </div>
           ) : (
             <div className="flex flex-row items-stretch flex-1 min-h-0 h-full gap-0 w-max">
-              {columns.map((col) => {
+              {columns.map((col, colIdx) => {
                 const isDragOver = dragOverZoneId === col.id;
                 const hasPinnedInCol = col.cards.some((c) => Boolean(pinnedCardIds[c.proceso_id]));
                 const isZoneExpanded =
@@ -1242,9 +1243,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   handleDropOnZone(col.id, e, true);
                 };
 
+                const isNearRightEdge = columns.length >= 3 && colIdx >= columns.length - 2;
+
                 return (
-                  <section
+                  <div
                     key={col.id}
+                    className="relative h-full w-[156px] shrink-0"
+                  >
+                  <section
                     data-zone-col-id={col.id}
                     data-zone-expanded={isZoneExpanded ? 'true' : 'false'}
                     onMouseEnter={() => handleColMouseEnter(col.id)}
@@ -1266,9 +1272,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleDropOnZone(col.id, e)}
-                    className={`h-full flex flex-col min-h-0 shrink-0 pt-1.5 pb-2 border-r border-slate-300 transition-[width,padding,background-color,border-color] duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none will-change-[width] ${
-                      isZoneExpanded ? 'w-[360px] px-2.5' : 'w-[156px] px-1.5'
-                    } ${isDragOver ? 'bg-emerald-50/80 border-r-emerald-600' : ''}`}
+                    className={`h-full flex flex-col min-h-0 pt-1.5 pb-2 border-r border-slate-300 transition-[background-color,border-color] duration-150 ${
+                      isZoneExpanded
+                        ? `absolute inset-y-0 ${isNearRightEdge ? 'right-0' : 'left-0'} z-30 w-[360px] px-2.5 bg-[#F1F5F9] border-x border-slate-400 shadow-xl animate-overlay-pop`
+                        : 'w-[156px] px-1.5'
+                    } ${isDragOver ? 'bg-emerald-50 border-r-emerald-600' : ''}`}
                   >
                     <div className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0">
                       <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-[#0F172A] lowercase font-mono truncate">
@@ -1286,6 +1294,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       itemsCount={col.cards.length}
                       isHovered={hoveredColId === col.id}
                       isPaused={Object.keys(pinnedCardIds).length > 0}
+                      autoScrollTv={TENANT_UI_CONFIG.autoScrollTv}
                       ariaLabel={`Zona ${col.title}`}
                       className="flex flex-col gap-2 pr-0.5"
                     >
@@ -1305,7 +1314,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 strokeWidth={2}
                                 aria-hidden="true"
                                 focusable="false"
-                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                className={`shrink-0 text-slate-600 transition-transform duration-150 ${
                                   isTrabajandoOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
@@ -1313,28 +1322,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             </span>
                             <span className="tabular-nums font-bold shrink-0">{inicioCards.length}</span>
                           </div>
-                          <div
-                            aria-hidden={!isZoneExpanded}
-                            className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                              isZoneExpanded
-                                ? 'grid-rows-[1fr] opacity-100 mt-0.5'
-                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                            }`}
-                          >
-                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
+                          {isZoneExpanded && (
+                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               En boxes de {col.title}
                             </span>
-                          </div>
+                          )}
                         </button>
-                        <div
-                          aria-hidden={!isTrabajandoOpen}
-                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                            isTrabajandoOpen
-                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                          }`}
-                        >
-                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                        {isTrabajandoOpen && (
+                          <div className="mt-1.5 flex flex-col gap-2">
                             {inicioCards.length === 0 ? (
                               <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
@@ -1343,18 +1338,18 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
                             )}
                           </div>
-                        </div>
+                        )}
                       </div>
 
                       {/* DIVIDER */}
                       <div className="border-t border-slate-300" />
 
-                      {/* 2. EN ESPERA (unificado: reservadas + preasignadas · colapsado por defecto) */}
+                      {/* 2. EN ESPERA (unificado: reservadas + preasignadas · desmontado si cerrado) */}
                       <div
                         onDragOver={handlePreasignadoDragOver}
                         onDragLeave={handlePreasignadoDragLeave}
                         onDrop={handlePreasignadoDrop}
-                        className={`flex flex-col rounded-lg ui-stroke-dashed transition-[padding,background-color,border-color,box-shadow] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                        className={`flex flex-col rounded-lg ui-stroke-dashed transition-colors duration-150 ${
                           isZoneExpanded ? 'p-1.5' : 'p-1'
                         } ${
                           dragOverPreasignadoZoneId === col.id
@@ -1376,7 +1371,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 strokeWidth={2}
                                 aria-hidden="true"
                                 focusable="false"
-                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                className={`shrink-0 text-slate-600 transition-transform duration-150 ${
                                   isEnEsperaOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
@@ -1386,28 +1381,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               {enEsperaCards.length}
                             </span>
                           </div>
-                          <div
-                            aria-hidden={!isZoneExpanded}
-                            className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                              isZoneExpanded
-                                ? 'grid-rows-[1fr] opacity-100 mt-0.5'
-                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                            }`}
-                          >
-                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
+                          {isZoneExpanded && (
+                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               Acercándose y preasignadas para {col.title}
                             </span>
-                          </div>
+                          )}
                         </button>
-                        <div
-                          aria-hidden={!isEnEsperaOpen}
-                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                            isEnEsperaOpen
-                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                          }`}
-                        >
-                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                        {isEnEsperaOpen && (
+                          <div className="mt-1.5 flex flex-col gap-2 animate-overlay-pop">
                             {enEsperaCards.length === 0 ? (
                               <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
@@ -1416,13 +1397,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
                             )}
                           </div>
-                        </div>
+                        )}
                       </div>
 
                       {/* DIVIDER */}
                       <div className="border-t border-slate-300" />
 
-                      {/* 3. FINALIZÓ (colapsado por defecto) */}
+                      {/* 3. FINALIZÓ (desmontado si cerrado) */}
                       <div className="flex flex-col">
                         <button
                           type="button"
@@ -1438,7 +1419,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 strokeWidth={2}
                                 aria-hidden="true"
                                 focusable="false"
-                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                className={`shrink-0 text-slate-600 transition-transform duration-150 ${
                                   isFinalizoOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
@@ -1446,28 +1427,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             </span>
                             <span className="tabular-nums font-bold shrink-0">{salidaCards.length}</span>
                           </div>
-                          <div
-                            aria-hidden={!isZoneExpanded}
-                            className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                              isZoneExpanded
-                                ? 'grid-rows-[1fr] opacity-100 mt-0.5'
-                                : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                            }`}
-                          >
-                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
+                          {isZoneExpanded && (
+                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               Finalizadas en {col.title}
                             </span>
-                          </div>
+                          )}
                         </button>
-                        <div
-                          aria-hidden={!isFinalizoOpen}
-                          className={`grid transition-[grid-template-rows,opacity,margin] duration-[320ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-                            isFinalizoOpen
-                              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-                              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-                          }`}
-                        >
-                          <div className="overflow-hidden min-h-0 flex flex-col gap-2">
+                        {isFinalizoOpen && (
+                          <div className="mt-1.5 flex flex-col gap-2 animate-overlay-pop">
                             {salidaCards.length === 0 ? (
                               <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
@@ -1476,10 +1443,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
                             )}
                           </div>
-                        </div>
+                        )}
                       </div>
                     </AutoScrollColumn>
                   </section>
+                  </div>
                 );
               })}
 
@@ -1696,7 +1664,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
           <AnimatedModalShell
             open={Boolean(pendingZoneDrop)}
             onClose={() => setPendingZoneDrop(null)}
-            backdropClassName="z-50 bg-slate-950/45 backdrop-blur-[2px]"
+            backdropClassName="z-50 bg-slate-950/55"
             panelClassName="w-full max-w-sm rounded-xl border border-slate-400 bg-white shadow-xl p-5 flex flex-col gap-3.5"
             ariaLabelledBy="zone-encargado-modal-title"
           >

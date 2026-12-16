@@ -40,7 +40,7 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
     <AnimatedModalShell
       open={open}
       onClose={onCancel}
-      backdropClassName="z-[70] bg-slate-950/40 backdrop-blur-[2px]"
+      backdropClassName="z-[70] bg-slate-950/55"
       panelClassName="w-full max-w-[360px] bg-white border border-slate-400 rounded-xl p-5 shadow-xl text-[#0F172A]"
       ariaLabelledBy="coord-undo-confirm-title"
     >

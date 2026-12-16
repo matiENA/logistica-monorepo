@@ -118,7 +118,7 @@ const BottomSheetFrame: React.FC<BottomSheetFrameProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 w-full h-full bg-slate-950/55 backdrop-blur-[1px] flex items-end justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 w-full h-full bg-slate-950/65 flex items-end justify-center p-0 sm:p-4"
       style={{ top: 0, right: 0, bottom: 0, left: 0 }}
       onClick={() => !closeDisabled && onClose()}
     >

@@ -124,7 +124,7 @@ export const UnitQrCode: React.FC<UnitQrCodeProps> = ({
 
       {zoomOpen && (
         <div
-          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[90] bg-black/80 flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
             setZoomOpen(false);

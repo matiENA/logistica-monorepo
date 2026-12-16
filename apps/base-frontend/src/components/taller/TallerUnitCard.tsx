@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   GripVertical,
@@ -224,8 +225,8 @@ const ZONE_MATRIX_CARD_STATE_SPEC: Record<ZoneMatrixCardState, ZoneMatrixCardSta
     fetchFullNotesOnDemand: false,
   },
   hover: {
-    showAssignedBadges: true,
-    showPreviewNote: true,
+    showAssignedBadges: false,
+    showPreviewNote: false,
     showAllNotes: false,
     showNoteInput: false,
     showUndoButton: true,
@@ -287,7 +288,7 @@ function formatDurationMin(mins: number | null): string {
   return `${h}h ${m}m`;
 }
 
-export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
+const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   item,
   timelineSteps,
   isBusy,
@@ -309,6 +310,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isCardHovered, setIsCardHovered] = useState(false);
+  const [holdAnchorRect, setHoldAnchorRect] = useState<{ left: number; bottom: number } | null>(null);
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
   const [noteText, setNoteText] = useState('');
@@ -1153,8 +1155,32 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
       ? holdToneSpec.hoverSurface
       : holdToneSpec.zoomOutSurface;
 
+    const openHoldOverlay = () => {
+      if (cardRef.current) {
+        const r = cardRef.current.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          setHoldAnchorRect({ left: r.left, bottom: r.bottom });
+        }
+      }
+      handleCardMouseEnter();
+    };
+
+    const isHoldOverlayOpen =
+      (isHorizontalHovered || isExpanded) && Boolean(holdAnchorRect) && !isDragging;
+    const holdOverlayLeft = holdAnchorRect
+      ? Math.min(
+          Math.max(8, holdAnchorRect.left),
+          Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 348)
+        )
+      : 8;
+    const holdOverlayBottom = holdAnchorRect
+      ? Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 800) - holdAnchorRect.bottom)
+      : 8;
+
     return (
+      <>
       <article
+        ref={cardRef}
         data-drag-card="true"
         data-card-id={item.id}
         data-card-tone={holdTone}
@@ -1167,26 +1193,24 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
             : ''
         }. ${isExpanded ? 'Tarjeta fijada' : 'Hacé clic para fijar y ver detalles'}`}
         draggable={!isBusy}
-        onClick={toggleExpand}
+        onClick={() => {
+          openHoldOverlay();
+          toggleExpand();
+        }}
         onKeyDown={handleKeyDown}
-        onMouseEnter={handleCardMouseEnter}
+        onMouseEnter={openHoldOverlay}
         onMouseLeave={handleCardMouseLeave}
-        onDragStart={handleDragStartInternal}
+        onDragStart={(e) => {
+          setIsCardHovered(false);
+          handleDragStartInternal(e);
+        }}
         onDragEnd={handleDragEndInternal}
-        className={`shrink-0 border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden transition-[width,border-color,background-color,box-shadow,transform,opacity] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
-          isExpanded
-            ? `w-[336px] h-auto ${holdSurfaceClass}`
-            : isHorizontalHovered
-            ? `w-[316px] h-auto ${holdSurfaceClass}`
-            : `w-[158px] h-auto ${holdSurfaceClass}`
-        } ${
+        className={`shrink-0 border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,transform,opacity] duration-150 select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] w-[158px] ${holdToneSpec.zoomOutSurface} ${
           isDragging
             ? `opacity-45 scale-[0.97] ${holdToneSpec.dragRing}`
             : isSettling
             ? 'animate-card-settle'
-            : isExpanded
-            ? ''
-            : 'hover:shadow-md'
+            : 'hover:-translate-y-[1px] hover:shadow-md'
         } ${
           isJustLanded
             ? 'animate-card-land-bounce ring-2 ring-amber-400/60 shadow-lg'
@@ -1198,52 +1222,77 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         } ${isBusy ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
       >
         <div className="flex flex-col w-full min-h-0">
-          {/* Micro-indicador de estado general + notas en reposo (zoom-out) con acordeón suave */}
           {(hasCompactStatusBadge || totalNotesCount > 0) && (
-            <div
-              aria-hidden={!isZoomedOut}
-              className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
-                isZoomedOut
-                  ? 'grid-rows-[1fr] opacity-100 mb-1.5'
-                  : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
-              }`}
-            >
-              <div className="overflow-hidden min-h-0">
-                <div className="flex items-center justify-between gap-1.5 w-full leading-none">
-                  {hasCompactStatusBadge ? (
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                      <span
-                        className={`text-[11px] font-mono font-bold uppercase tracking-wide truncate ${statusCompactDarkTextClass}`}
-                      >
-                        {generalStatus.compactLabel}
-                      </span>
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  {totalNotesCount > 0 && (
+            <div className="mb-1.5 shrink-0">
+              <div className="flex items-center justify-between gap-1.5 w-full leading-none">
+                {hasCompactStatusBadge ? (
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
                     <span
-                      title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
+                      className={`text-[11px] font-mono font-bold uppercase tracking-wide truncate ${statusCompactDarkTextClass}`}
                     >
-                      <MessageSquare
-                        size={14}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        focusable="false"
-                        className="text-slate-300 shrink-0"
-                      />
-                      <span>{totalNotesCount}</span>
+                      {generalStatus.compactLabel}
                     </span>
-                  )}
-                </div>
+                  </span>
+                ) : (
+                  <span />
+                )}
+                {totalNotesCount > 0 && (
+                  <span
+                    title={`${totalNotesCount} ${totalNotesCount === 1 ? 'nota' : 'notas'}`}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-300 shrink-0"
+                  >
+                    <MessageSquare
+                      size={14}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="text-slate-300 shrink-0"
+                    />
+                    <span>{totalNotesCount}</span>
+                  </span>
+                )}
               </div>
             </div>
           )}
+          <div className="flex min-w-0 w-full shrink-0 items-start justify-start">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <GripVertical
+                size={14}
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+                className={`${holdTone === 'standard' ? 'text-slate-400' : 'text-slate-200'} shrink-0 cursor-grab active:cursor-grabbing`}
+              />
+              {renderPlates(true, 'sm')}
+            </div>
+          </div>
+        </div>
+      </article>
 
-          {/* Header: Grip + Patentes a la izquierda | Columna 3 filas a la derecha (Hover & Deployed) */}
-          <div className={`flex min-w-0 w-full shrink-0 items-start justify-start ${isZoomedOut ? 'gap-0' : 'gap-2'}`}>
+      {isHoldOverlayOpen && typeof document !== 'undefined' && createPortal(
+      <article
+        data-drag-card="true"
+        data-card-id={item.id}
+        data-card-tone={holdTone}
+        draggable={!isBusy}
+        style={{ position: 'fixed', left: `${holdOverlayLeft}px`, bottom: `${holdOverlayBottom}px`, zIndex: 40 }}
+        onClick={toggleExpand}
+        onKeyDown={handleKeyDown}
+        onMouseEnter={openHoldOverlay}
+        onMouseLeave={handleCardMouseLeave}
+        onDragStart={(e) => {
+          setIsCardHovered(false);
+          handleDragStartInternal(e);
+        }}
+        onDragEnd={handleDragEndInternal}
+        className={`border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${
+          isExpanded ? 'w-[336px]' : 'w-[320px]'
+        } ${holdSurfaceClass}`}
+      >
+        <div className="flex flex-col w-full min-h-0">
+          {/* Header: Grip + Patentes a la izquierda | Columna 3 filas a la derecha */}
+          <div className="flex min-w-0 w-full shrink-0 items-start justify-start gap-2">
             <div className="flex items-center gap-1.5 shrink-0">
               <GripVertical
                 size={14}
@@ -1255,15 +1304,7 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
               {renderPlates(true, 'sm')}
             </div>
 
-            {/* Columna Derecha Unificada (Hover & Deployed): Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
-            <div
-              aria-hidden={isZoomedOut}
-              className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding,transform] ${SMOOTH_EASE} overflow-hidden ${
-                !isZoomedOut
-                  ? 'flex-1 py-0.5 opacity-100 translate-x-0 border-l border-slate-700 pl-2'
-                  : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
-              }`}
-            >
+            <div className="flex flex-col justify-between min-w-0 gap-1 overflow-hidden flex-1 py-0.5 border-l border-slate-700 pl-2">
               {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
               <div className="flex items-center justify-between gap-1 w-full min-w-0">
                 {hasHoldInterventionBadge ? (
@@ -1467,25 +1508,21 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         {/* Estado Hover / Expandido: Timeline de procesos (tied bottom, solo lectura en Taller) */}
         {timelineSteps && timelineSteps.length > 0 && (
           <div
-            aria-hidden={!(isHorizontalHovered || isExpanded)}
-            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
-              isHorizontalHovered || isExpanded
-                ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 grid-rows-[1fr] opacity-100 mt-1.5'
-                : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-            }`}
+            className="w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 mt-1.5 shrink-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="overflow-hidden min-h-0">
-              <ProcesoTimelineBar
-                steps={timelineSteps}
-                theme="dark"
-                mode={isExpanded ? 'expanded' : 'compact'}
-                canReorder={false}
-              />
-            </div>
+            <ProcesoTimelineBar
+              steps={timelineSteps}
+              theme="dark"
+              mode={isExpanded ? 'expanded' : 'compact'}
+              canReorder={false}
+            />
           </div>
         )}
-      </article>
+      </article>,
+      document.body
+      )}
+      </>
     );
   }
 
@@ -2173,34 +2210,30 @@ export const TallerUnitCard: React.FC<TallerUnitCardProps> = ({
         const showVerticalTimeline =
           Boolean(timelineSteps && timelineSteps.length > 0) &&
           (isZoneMatrixCard
-            ? zoneCardState === 'hover' || zoneCardState === 'pinned'
+            ? zoneCardState === 'pinned'
             : !isZoomedOut);
+        if (!showVerticalTimeline) return null;
         const timelineBleedClass = isZoneMatrixCard
           ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5'
           : 'w-[calc(100%+1rem)] -mx-2 -mb-2';
         return (
           <div
-            aria-hidden={!showVerticalTimeline}
-            className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-              showVerticalTimeline
-                ? `${timelineBleedClass} grid-rows-[1fr] opacity-100 mt-1.5`
-                : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-            }`}
+            className={`${timelineBleedClass} mt-1.5`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="overflow-hidden min-h-0">
-              {timelineSteps && timelineSteps.length > 0 && (
-                <ProcesoTimelineBar
-                  steps={timelineSteps}
-                  theme="dark"
-                  mode={isExpanded ? 'expanded' : 'compact'}
-                  canReorder={false}
-                />
-              )}
-            </div>
+            {timelineSteps && timelineSteps.length > 0 && (
+              <ProcesoTimelineBar
+                steps={timelineSteps}
+                theme="dark"
+                mode={isExpanded ? 'expanded' : 'compact'}
+                canReorder={false}
+              />
+            )}
           </div>
         );
       })()}
     </article>
   );
 };
+
+export const TallerUnitCard = React.memo(TallerUnitCardImpl);

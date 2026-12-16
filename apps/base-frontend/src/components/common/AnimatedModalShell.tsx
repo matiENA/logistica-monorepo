@@ -23,7 +23,7 @@ export const AnimatedModalShell: React.FC<AnimatedModalShellProps> = ({
   open,
   onClose,
   closeDisabled = false,
-  backdropClassName = 'z-50 bg-zinc-950/45 backdrop-blur-[2px]',
+  backdropClassName = 'z-50 bg-zinc-950/60',
   panelClassName = '',
   ariaLabel,
   ariaLabelledBy,

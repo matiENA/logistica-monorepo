@@ -83,7 +83,7 @@ export const CoordinacionConfirmTerminarModal: React.FC<CoordinacionConfirmTermi
       open={open}
       onClose={onCancel}
       closeDisabled={isSubmitting}
-      backdropClassName="z-[65] bg-slate-950/40 backdrop-blur-[3px]"
+      backdropClassName="z-[65] bg-slate-950/55"
       panelClassName="w-full max-w-[440px] bg-white border border-slate-400 rounded-xl p-5 shadow-xl text-[#0F172A]"
       ariaLabelledBy="coord-terminar-title"
       ariaDescribedBy="coord-terminar-desc"

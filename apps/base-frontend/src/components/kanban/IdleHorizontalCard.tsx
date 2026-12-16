@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   GripVertical,
   History,
@@ -174,9 +175,9 @@ const IDLE_TONE_THEME: Record<IdleVisualTone, IdleToneTheme> = {
   },
 };
 
-export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
+const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   item,
-  dockState,
+  dockState: _dockState,
   timelineSteps,
   onReorderTimeline,
   isHiddenForFlight = false,
@@ -189,6 +190,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   onBadgeEditStateChange,
 }) => {
   const [isPinned, setIsPinned] = useState(false);
+  const [isSelfHovered, setIsSelfHovered] = useState(false);
+  const [anchorRect, setAnchorRect] = useState<{ left: number; bottom: number } | null>(null);
   const [noteText, setNoteText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -196,6 +199,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
+  const slotRef = useRef<HTMLElement | null>(null);
+  const hoverLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDraggingRef = useRef(false);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPinnedRef = useRef(false);
@@ -204,6 +209,27 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   onPinChangeRef.current = onPinChange;
   const onDragStateChangeRef = useRef(onDragStateChange);
   onDragStateChangeRef.current = onDragStateChange;
+
+  const openFloatingOverlay = () => {
+    if (hoverLeaveTimerRef.current) {
+      clearTimeout(hoverLeaveTimerRef.current);
+      hoverLeaveTimerRef.current = null;
+    }
+    if (slotRef.current) {
+      const r = slotRef.current.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setAnchorRect({ left: r.left, bottom: r.bottom });
+      }
+    }
+    setIsSelfHovered(true);
+  };
+
+  const scheduleCloseFloatingOverlay = () => {
+    if (hoverLeaveTimerRef.current) clearTimeout(hoverLeaveTimerRef.current);
+    hoverLeaveTimerRef.current = setTimeout(() => {
+      setIsSelfHovered(false);
+    }, 110);
+  };
 
   const tierMeta = TIER_META[item.tier];
   const isReservado = item.tier === 'ESPERANDO_BOX';
@@ -377,12 +403,14 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     );
   };
 
-  const cardState = resolveIdleCardState({ dockState, isCardPinned: isPinned });
+  const cardState = isPinned ? 'pinned' : isSelfHovered ? 'hover' : 'zoom-out';
   const stateSpec = IDLE_CARD_STATE_SPEC[cardState];
+  const compactSpec = IDLE_CARD_STATE_SPEC['zoom-out'];
   const { slots, dataDependencies } = stateSpec;
 
   useEffect(() => {
     return () => {
+      if (hoverLeaveTimerRef.current) clearTimeout(hoverLeaveTimerRef.current);
       if (isPinnedRef.current) {
         onPinChangeRef.current?.(item.key, false);
       }
@@ -758,105 +786,135 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     );
   };
 
+  const compactSurface = isReservado
+    ? compactSpec.surfaceReservadoClass
+    : isUnfinalizedPreasignado
+    ? compactSpec.surfacePreasignadoClass
+    : isFreedPreasignado
+    ? compactSpec.surfaceFreedClass
+    : compactSpec.surfaceStandardClass;
+
+  const expandedSurface = isReservado
+    ? stateSpec.surfaceReservadoClass
+    : isUnfinalizedPreasignado
+    ? stateSpec.surfacePreasignadoClass
+    : isFreedPreasignado
+    ? stateSpec.surfaceFreedClass
+    : stateSpec.surfaceStandardClass;
+
+  const isOverlayOpen = (isSelfHovered || isPinned) && Boolean(anchorRect) && !isDragging && !isHiddenForFlight;
+  const overlayLeft = anchorRect
+    ? Math.min(Math.max(8, anchorRect.left), Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 348))
+    : 8;
+  const overlayBottom = anchorRect
+    ? Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 800) - anchorRect.bottom)
+    : 8;
+
   return (
+    <>
     <article
-      ref={(el) => registerCardRef?.(item, el)}
+      ref={(el) => {
+        slotRef.current = el;
+        registerCardRef?.(item, el);
+      }}
       data-drag-card="true"
-      data-card-state={cardState}
+      data-card-state="zoom-out"
       data-card-tone={cardTone}
       tabIndex={0}
       aria-label={`Unidad ${tierMeta.label}: ${item.tractor_plate || ''} ${item.semi_plate || ''}${isFreedPreasignado ? ' · Unidad libre' : ''}${totalNotesCount > 0 ? ` · ${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}` : ''}. Arrastrar a una zona o clic para ${isPinned ? 'soltar' : 'fijar y ver notas'}.`}
       draggable={!isHiddenForFlight}
-      onClick={togglePin}
+      onMouseEnter={openFloatingOverlay}
+      onMouseLeave={scheduleCloseFloatingOverlay}
+      onClick={() => {
+        openFloatingOverlay();
+        togglePin();
+      }}
       onKeyDown={handleKeyDown}
-      onDragStart={handleDragStartInternal}
+      onDragStart={(e) => {
+        setIsSelfHovered(false);
+        handleDragStartInternal(e);
+      }}
       onDragEnd={handleDragEndInternal}
-      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${stateSpec.sizeClass} ${
-        isReservado
-          ? stateSpec.surfaceReservadoClass
-          : isUnfinalizedPreasignado
-          ? stateSpec.surfacePreasignadoClass
-          : isFreedPreasignado
-          ? stateSpec.surfaceFreedClass
-          : stateSpec.surfaceStandardClass
-      } ${
+      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,opacity,transform] duration-150 select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${compactSpec.sizeClass} ${compactSurface} ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${isHiddenForFlight ? 'opacity-0 pointer-events-none' : ''} ${
         isDragging
           ? 'opacity-45 scale-[0.97]'
           : isSettling
           ? 'animate-card-settle cursor-pointer'
-          : 'cursor-pointer'
+          : 'cursor-pointer hover:-translate-y-[1px]'
       }`}
     >
       <div className="flex flex-col w-full min-h-0 flex-1">
-        {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
         {(Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
-          <div
-            aria-hidden={cardState !== 'zoom-out'}
-            className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
-              cardState === 'zoom-out'
-                ? 'grid-rows-[1fr] opacity-100 mb-1.5'
-                : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
-            }`}
-          >
-            <div className="overflow-hidden min-h-0">
-              <div className="flex items-center justify-center gap-1.5 w-full leading-none">
-                {Boolean(generalStatus.compactLabel?.trim()) && (
-                  <>
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                    <span className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
-                      {generalStatus.compactLabel}
-                    </span>
-                  </>
-                )}
-                {totalNotesCount > 0 && (
-                  <span
-                    title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
-                    className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
-                  >
-                    <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                    <span>{totalNotesCount}</span>
+          <div className="mb-1.5 shrink-0">
+            <div className="flex items-center justify-center gap-1.5 w-full leading-none">
+              {Boolean(generalStatus.compactLabel?.trim()) && (
+                <>
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                  <span className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
+                    {generalStatus.compactLabel}
                   </span>
-                )}
-              </div>
+                </>
+              )}
+              {totalNotesCount > 0 && (
+                <span
+                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
+                  className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+                >
+                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <span>{totalNotesCount}</span>
+                </span>
+              )}
             </div>
           </div>
         )}
-
-        {/* Header: Patentes (Zoom-Out) | Hover/Pinned: Grip + Patentes + Columna 3 filas */}
-        <div
-          className={`flex min-w-0 w-full shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.headerLayoutClass}`}
-        >
-          <div
-            className={`flex items-center shrink-0 transition-[gap] ${IDLE_SMOOTH_EASE} ${stateSpec.platesGroupGapClass}`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-flex items-center overflow-hidden transition-[width,opacity] ${IDLE_SMOOTH_EASE} shrink-0 ${
-                slots.showGrip ? 'w-3.5 opacity-100' : 'w-0 opacity-0'
-              }`}
-            >
-              <GripVertical
-                size={14}
-                strokeWidth={2}
-                aria-hidden="true"
-                focusable="false"
-                className={`shrink-0 cursor-grab active:cursor-grabbing ${toneTheme.gripIconText}`}
-              />
-            </span>
+        <div className={`flex min-w-0 w-full shrink-0 ${compactSpec.headerLayoutClass}`}>
+          <div className={`flex items-center shrink-0 ${compactSpec.platesGroupGapClass}`}>
             {renderPlates()}
           </div>
+        </div>
+      </div>
+    </article>
 
-          {/* Columna Derecha Unificada (Hover & Pinned): Fila 1 (Ubicación + Badge + Pin) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
-          <div
-            aria-hidden={!slots.showMetadata}
-            className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding,transform] ${IDLE_SMOOTH_EASE} overflow-hidden ${
-              slots.showMetadata
-                ? `flex-1 py-0.5 opacity-100 translate-x-0 border-l ${toneTheme.metaDividerBorder} pl-2.5`
-                : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
-            }`}
-          >
+    {isOverlayOpen && typeof document !== 'undefined' && createPortal(
+      <article
+        data-drag-card="true"
+        data-card-state={cardState}
+        data-card-tone={cardTone}
+        draggable
+        style={{ position: 'fixed', left: `${overlayLeft}px`, bottom: `${overlayBottom}px`, zIndex: 40 }}
+        onMouseEnter={openFloatingOverlay}
+        onMouseLeave={scheduleCloseFloatingOverlay}
+        onClick={togglePin}
+        onKeyDown={handleKeyDown}
+        onDragStart={(e) => {
+          setIsSelfHovered(false);
+          handleDragStartInternal(e);
+        }}
+        onDragEnd={handleDragEndInternal}
+        className={`rounded-lg border flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${stateSpec.sizeClass} ${expandedSurface}`}
+      >
+        <div className="flex flex-col w-full min-h-0 flex-1">
+          <div className={`flex min-w-0 w-full shrink-0 ${stateSpec.headerLayoutClass}`}>
+            <div className={`flex items-center shrink-0 ${stateSpec.platesGroupGapClass}`}>
+              {slots.showGrip && (
+                <span aria-hidden="true" className="inline-flex items-center w-3.5 shrink-0">
+                  <GripVertical
+                    size={14}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    focusable="false"
+                    className={`shrink-0 cursor-grab active:cursor-grabbing ${toneTheme.gripIconText}`}
+                  />
+                </span>
+              )}
+              {renderPlates()}
+            </div>
+
+            <div
+              className={`flex flex-col justify-between min-w-0 gap-1 overflow-hidden flex-1 py-0.5 border-l ${toneTheme.metaDividerBorder} pl-2.5`}
+            >
             {/* Fila 1: Ubicación + Badge Estado + Pin */}
             <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
               {useInterventionBadge ? (
@@ -988,89 +1046,61 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           </div>
         </div>
 
-        {/* Panel Hover inferior: Preview de última nota (ancho completo, sin sangría) */}
-        <div
-          aria-hidden={!slots.showHoverNotePreview}
-          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} ${
-            slots.showHoverNotePreview && previewNote
-              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-          }`}
-        >
-          <div className="overflow-hidden min-h-0">
-            {previewNote && (
-              <div className={`pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
-                <div className={`space-y-1 font-sans ${toneTheme.noteFrame}`}>
-                  <div className="flex items-center justify-between gap-2 leading-tight">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`text-xs font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
-                      >
-                        {previewLocation}
-                      </span>
-                      {previewAuthor && (
-                        <span
-                          className={`inline-flex items-center gap-1 font-sans text-xs font-semibold truncate ${toneTheme.noteAuthorText}`}
-                        >
-                          <User
-                            size={14}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                            focusable="false"
-                            className={`shrink-0 ${toneTheme.noteAuthorIcon}`}
-                          />
-                          <span className="truncate">{previewAuthor}</span>
-                        </span>
-                      )}
-                    </div>
-                    {previewTimestamp && (
-                      <CardTimestamp
-                        iso={previewTimestamp}
-                        theme="light"
-                        size="xs"
-                        className={toneTheme.noteTimestampText}
-                      />
-                    )}
-                  </div>
-                  <p
-                    className={`font-sans text-[12.5px] font-medium leading-relaxed line-clamp-2 [overflow-wrap:anywhere] ${toneTheme.noteBodyText}`}
+        {/* Panel Hover inferior: Preview de última nota */}
+        {slots.showHoverNotePreview && previewNote && (
+          <div className={`mt-1.5 pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
+            <div className={`space-y-1 font-sans ${toneTheme.noteFrame}`}>
+              <div className="flex items-center justify-between gap-2 leading-tight">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`text-xs font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
                   >
-                    {previewNote}
-                  </p>
+                    {previewLocation}
+                  </span>
+                  {previewAuthor && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-sans text-xs font-semibold truncate ${toneTheme.noteAuthorText}`}
+                    >
+                      <User
+                        size={14}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        focusable="false"
+                        className={`shrink-0 ${toneTheme.noteAuthorIcon}`}
+                      />
+                      <span className="truncate">{previewAuthor}</span>
+                    </span>
+                  )}
                 </div>
+                {previewTimestamp && (
+                  <CardTimestamp
+                    iso={previewTimestamp}
+                    theme="light"
+                    size="xs"
+                    className={toneTheme.noteTimestampText}
+                  />
+                )}
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Panel Pinned: Cola completa de notas a ancho completo */}
-        <div
-          aria-hidden={!slots.showPinnedComments}
-          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} min-h-0 ${
-            slots.showPinnedComments
-              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-              : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-          }`}
-        >
-          <div className="overflow-hidden min-h-0 flex flex-col">
-            <div className="pt-1" onClick={(e) => e.stopPropagation()}>
-              {renderAllComments()}
+              <p
+                className={`font-sans text-[12.5px] font-medium leading-relaxed line-clamp-2 [overflow-wrap:anywhere] ${toneTheme.noteBodyText}`}
+              >
+                {previewNote}
+              </p>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* Panel Pinned: Cola completa de notas */}
+        {slots.showPinnedComments && (
+          <div className="mt-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+            {renderAllComments()}
+          </div>
+        )}
       </div>
 
       {/* Footer Pinned: Input compacto Agregar nota */}
-      <div
-        aria-hidden={!slots.showPinnedNoteInput}
-        className={`grid transition-[grid-template-rows,opacity,padding] ${IDLE_SMOOTH_EASE} shrink-0 ${
-          slots.showPinnedNoteInput
-            ? 'grid-rows-[1fr] opacity-100 pt-2'
-            : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
-        }`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="overflow-hidden min-h-0">
+      {slots.showPinnedNoteInput && (
+        <div className="pt-2 shrink-0" onClick={(e) => e.stopPropagation()}>
           <div className="relative flex items-center">
             <Plus
               size={14}
@@ -1081,7 +1111,6 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             />
             <input
               type="text"
-              tabIndex={dataDependencies.allowNoteInputFocus ? 0 : -1}
               draggable={false}
               onDragStart={(e) => {
                 e.preventDefault();
@@ -1097,35 +1126,33 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             />
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Estado 2 (Hover) y Estado 3 (Fijada): Timeline horizontal de procesos (tied bottom) */}
+      {/* Timeline horizontal de procesos (tied bottom) */}
       {timelineSteps && timelineSteps.length > 0 && (
         <div
-          aria-hidden={cardState === 'zoom-out'}
-          className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
-            cardState !== 'zoom-out'
-              ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 grid-rows-[1fr] opacity-100 mt-1.5'
-              : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-          }`}
+          className="w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 mt-1.5 shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="overflow-hidden min-h-0">
-            <ProcesoTimelineBar
-              steps={timelineSteps}
-              theme="light"
-              mode={cardState === 'pinned' ? 'expanded' : 'compact'}
-              canReorder={Boolean(onReorderTimeline && (item.circuito_id || item.targetId))}
-              onReorder={(orderedIds) => {
-                const circId = item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
-                if (circId) {
-                  onReorderTimeline?.(circId, orderedIds);
-                }
-              }}
-            />
-          </div>
+          <ProcesoTimelineBar
+            steps={timelineSteps}
+            theme="light"
+            mode={cardState === 'pinned' ? 'expanded' : 'compact'}
+            canReorder={Boolean(onReorderTimeline && (item.circuito_id || item.targetId))}
+            onReorder={(orderedIds) => {
+              const circId = item.circuito_id || (item.tier === 'SIN_ASIGNACION' ? item.targetId : undefined);
+              if (circId) {
+                onReorderTimeline?.(circId, orderedIds);
+              }
+            }}
+          />
         </div>
       )}
-    </article>
+    </article>,
+    document.body
+    )}
+    </>
   );
 };
+
+export const IdleHorizontalCard = React.memo(IdleHorizontalCardImpl);

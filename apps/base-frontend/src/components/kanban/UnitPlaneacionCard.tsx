@@ -215,7 +215,7 @@ function resolveZoneCardState(deps: {
  * - Estado 3 (onClick · Fijada): Fill gris suave (#F1F2F4; amarillo #FDE68A mantenido en PREASIGNADO activo),
  *   indicador flat icon Pin top-right, cola completa de notas inline (C2 On-Demand si notes_count > 1) e input `+ Nota...`.
  */
-export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
+const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   card,
   isZoneExpanded = true,
   isJustLanded = false,
@@ -674,12 +674,12 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     };
   }, []);
 
-  const showNoteInput = isHorizontallyExpanded && stateSpec.showNoteInput;
-  const showPreviewNote = isHorizontallyExpanded && stateSpec.showPreviewNote && Boolean(previewNote);
-  const showPinnedComments = isHorizontallyExpanded && stateSpec.showPinnedComments;
+  const showExpandedDetails = isHorizontallyExpanded && (isPinned || isInputFocused);
+  const showNoteInput = showExpandedDetails && stateSpec.showNoteInput;
+  const showPreviewNote = false;
+  const showPinnedComments = showExpandedDetails && stateSpec.showPinnedComments;
   const showTimeline =
-    isHorizontallyExpanded &&
-    (cardState === 'hover' || cardState === 'pinned') &&
+    showExpandedDetails &&
     Boolean(timelineSteps && timelineSteps.length > 0);
   const canUndo = Boolean(onUndoCard) && !card.salida_at && !targetId.startsWith('temp_');
   const showUndoButton = isHorizontallyExpanded && canUndo && stateSpec.showUndoButton;
@@ -818,7 +818,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           togglePin();
         }
       }}
-      className={`group rounded-lg overflow-hidden transition-[padding,background-color,border-color,box-shadow,transform,opacity] ${SMOOTH_EASE} ${
+      className={`group rounded-lg overflow-hidden transition-[background-color,border-color,box-shadow,transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none hover:-translate-y-[1px] ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${
         isDragging
@@ -830,38 +830,29 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
       } cursor-pointer select-none flex flex-col`}
     >
-      {/* Micro-indicador de estado general en reposo (columna angosta / zoom-out) con acordeón suave */}
-      {(Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
-        <div
-          aria-hidden={isHorizontallyExpanded}
-          className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
-            !isHorizontallyExpanded
-              ? 'grid-rows-[1fr] opacity-100 mb-1.5'
-              : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
-          }`}
-        >
-          <div className="overflow-hidden min-h-0">
-            <div className="flex items-center justify-center gap-1.5 w-full leading-none">
-              {Boolean(generalStatus.compactLabel?.trim()) && (
-                <>
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                  <span
-                    className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
-                  >
-                    {generalStatus.compactLabel}
-                  </span>
-                </>
-              )}
-              {totalNotesCount > 0 && (
+      {/* Micro-indicador de estado general en reposo (solo montado cuando la columna está compacta) */}
+      {!isHorizontallyExpanded && (Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
+        <div className="mb-1.5 shrink-0">
+          <div className="flex items-center justify-center gap-1.5 w-full leading-none">
+            {Boolean(generalStatus.compactLabel?.trim()) && (
+              <>
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                 <span
-                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
-                  className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+                  className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
                 >
-                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>{totalNotesCount}</span>
+                  {generalStatus.compactLabel}
                 </span>
-              )}
-            </div>
+              </>
+            )}
+            {totalNotesCount > 0 && (
+              <span
+                title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
+                className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+              >
+                <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                <span>{totalNotesCount}</span>
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -906,15 +897,9 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           )}
         </div>
 
-        {/* Columna Derecha 1:1: Fila 1 (Ubicación + Badge + Pin/X) · Fila 2 (ZONA + BOX) · Fila 3 (Hora + Fecha) */}
-        <div
-          aria-hidden={!isHorizontallyExpanded}
-          className={`flex flex-col justify-between min-w-0 gap-1 overflow-hidden transition-[max-width,opacity,padding,transform] ${SMOOTH_EASE} ${
-            isHorizontallyExpanded
-              ? 'flex-1 py-0.5 opacity-100 translate-x-0 pl-2.5'
-              : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 pointer-events-none'
-          }`}
-        >
+        {/* Columna Derecha 1:1 (solo montada cuando la columna está expandida -> 0 DOM oculto) */}
+        {isHorizontallyExpanded && (
+        <div className="flex flex-col justify-between min-w-0 gap-1 overflow-hidden flex-1 py-0.5 pl-2.5">
           {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             {useInterventionBadge ? (
@@ -1086,57 +1071,31 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
 
           {extraRightSlot}
         </div>
+        )}
       </div>
 
-      {/* Banda Inferior Full-Width (debajo de las patentes): Preview / Cola de Comentarios + Input */}
-      <div
-        aria-hidden={!showPreviewNote}
-        className={`w-full grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-          showPreviewNote
-            ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-            : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-        }`}
-      >
-        <div className="overflow-hidden min-h-0">
-          {previewNote && (
-            <div className={`w-full pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
-              {renderCommentItem({
-                key: `preview-${latestProcessNote?.id || 'latest'}`,
-                loc: previewLocation,
-                author: previewAuthor,
-                timestamp: previewTimestamp,
-                text: previewNote,
-                isPreview: true,
-              })}
-            </div>
-          )}
+      {/* Estado Fijada (onClick -> 0 CLS): Cola completa de notas inline */}
+      {showPreviewNote && previewNote && (
+        <div className={`w-full mt-1.5 pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
+          {renderCommentItem({
+            key: `preview-${latestProcessNote?.id || 'latest'}`,
+            loc: previewLocation,
+            author: previewAuthor,
+            timestamp: previewTimestamp,
+            text: previewNote,
+            isPreview: true,
+          })}
         </div>
-      </div>
+      )}
 
-      {/* Estado 3 (onClick · Fijada): Cola completa de notas inline a ancho completo */}
-      <div
-        aria-hidden={!showPinnedComments}
-        className={`w-full grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-          showPinnedComments
-            ? 'grid-rows-[1fr] opacity-100 mt-1.5'
-            : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-        }`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="overflow-hidden min-h-0">{renderAllComments()}</div>
-      </div>
+      {showPinnedComments && (
+        <div className="w-full mt-1.5 animate-overlay-pop" onClick={(e) => e.stopPropagation()}>
+          {renderAllComments()}
+        </div>
+      )}
 
-      {/* Estado 2 (Hover) y Estado 3 (Fijada): Input compacto full-width para ingreso directo de notas */}
-      <div
-        aria-hidden={!showNoteInput}
-        className={`w-full grid transition-[grid-template-rows,opacity,padding] ${SMOOTH_EASE} ${
-          showNoteInput
-            ? 'grid-rows-[1fr] opacity-100 pt-2'
-            : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
-        }`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="overflow-hidden min-h-0">
+      {showNoteInput && (
+        <div className="w-full pt-2" onClick={(e) => e.stopPropagation()}>
           <div className="relative flex items-center">
             <Plus
               size={14}
@@ -1147,7 +1106,6 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             />
             <input
               type="text"
-              tabIndex={showNoteInput ? 0 : -1}
               draggable={false}
               onDragStart={(e) => {
                 e.preventDefault();
@@ -1165,36 +1123,28 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
             />
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Estado 2 (Hover) y Estado 3 (Fijada): Timeline horizontal de procesos (tied bottom) */}
-      <div
-        aria-hidden={!showTimeline}
-        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-          isHorizontallyExpanded ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5' : 'w-full mx-0 mb-0'
-        } ${
-          showTimeline
-            ? 'grid-rows-[1fr] opacity-100 mt-2'
-            : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
-        }`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="overflow-hidden min-h-0">
-          {timelineSteps && timelineSteps.length > 0 && (
-            <ProcesoTimelineBar
-              steps={timelineSteps}
-              theme="light"
-              mode={cardState === 'pinned' ? 'expanded' : 'compact'}
-              canReorder={Boolean(onReorderTimeline && card.circuito_id)}
-              onReorder={(orderedIds) => {
-                if (card.circuito_id) {
-                  onReorderTimeline?.(card.circuito_id, orderedIds);
-                }
-              }}
-            />
-          )}
+      {showTimeline && timelineSteps && timelineSteps.length > 0 && (
+        <div
+          className="w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 mt-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ProcesoTimelineBar
+            steps={timelineSteps}
+            theme="light"
+            mode="expanded"
+            canReorder={Boolean(onReorderTimeline && card.circuito_id)}
+            onReorder={(orderedIds) => {
+              if (card.circuito_id) {
+                onReorderTimeline?.(card.circuito_id, orderedIds);
+              }
+            }}
+          />
         </div>
-      </div>
+      )}
     </article>
   );
 };
+
+export const UnitPlaneacionCard = React.memo(UnitPlaneacionCardImpl);

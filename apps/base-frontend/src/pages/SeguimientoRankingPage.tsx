@@ -256,7 +256,7 @@ export const SeguimientoRankingPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#070A0F] text-[#F8FAFC] flex flex-col">
       {/* Navbar minimalista (100% lectura, cero links cruzados) */}
-      <header className="sticky top-0 z-20 bg-[#0A0E15]/95 backdrop-blur border-b border-slate-700/80 px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-20 bg-[#0A0E15] border-b border-slate-700/80 px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <Activity
             className="w-4 h-4 text-emerald-400 shrink-0"
@@ -732,7 +732,7 @@ export const SeguimientoRankingPage: React.FC = () => {
       {/* BLOQUE 3: DRAWER PROGRESIVO DE HISTORIAL POR USER UUID (C2 On-Demand · Solo Lectura) */}
       {selectedUserId && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px] flex justify-end"
+          className="fixed inset-0 z-40 bg-black/70 flex justify-end"
           onClick={() => setSelectedUserId(null)}
         >
           <aside

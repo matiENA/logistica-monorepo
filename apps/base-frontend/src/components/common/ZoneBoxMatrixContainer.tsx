@@ -83,7 +83,7 @@ export interface ZoneBoxMatrixContainerProps {
   ) => void;
 }
 
-export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
+const ZoneBoxMatrixContainerImpl: React.FC<ZoneBoxMatrixContainerProps> = ({
   zoneLabel,
   zoneSubtitle,
   totalCount,
@@ -1026,3 +1026,5 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
     </section>
   );
 };
+
+export const ZoneBoxMatrixContainer = React.memo(ZoneBoxMatrixContainerImpl);
