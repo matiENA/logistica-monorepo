@@ -21,6 +21,18 @@
 }
 
 :root {
+  /* Tokens DTCG Semánticos (/ui-design-system · WCAG 2.2 AA/SC 1.4.11) */
+  --ui-bg-canvas: #F1F5F9;
+  --ui-bg-surface: #FFFFFF;
+  --ui-bg-pinned: #F1F5F9;
+  --ui-border-card: #94A3B8;
+  --ui-border-control: #64748B;
+  --ui-text-main: #0F172A;
+  --ui-text-muted: #475569;
+  --ui-primary: #047857;
+  --ui-primary-hover: #065F46;
+  --ui-focus-ring: #2563EB;
+
   --ui-stroke-dashed-width: 2px;
   --ui-stroke-dashed-subtle-width: 1px;
   --ui-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
@@ -33,6 +45,19 @@
   --ui-dur-card: 320ms;
   --ui-dur-panel: 380ms;
   --ui-dur-flight: 420ms;
+}
+
+.dark {
+  --ui-bg-canvas: #070A0F;
+  --ui-bg-surface: #111827;
+  --ui-bg-pinned: #1E293B;
+  --ui-border-card: #475569;
+  --ui-border-control: #64748B;
+  --ui-text-main: #F8FAFC;
+  --ui-text-muted: #CBD5E1;
+  --ui-primary: #047857;
+  --ui-primary-hover: #059669;
+  --ui-focus-ring: #34D399;
 }
 
 @layer base {
@@ -76,9 +101,14 @@
 
   /* Tipografía monoespaciada con cero tachado diagonal central (0̸) para tractor_n / semi_n */
   .font-slashed-zero {
-    font-family: "IBM Plex Mono", "Share Tech Mono", ui-monospace, SFMono-Regular, monospace;
+    font-family: "IBM Plex Mono", "Roboto Mono", ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: slashed-zero tabular-nums;
     font-feature-settings: "zero" 1, "tnum" 1;
+  }
+
+  /* Anillo de foco visible accesible (WCAG 2.2 SC 2.4.7) */
+  .ui-focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400;
   }
 }
 
@@ -139,19 +169,19 @@
   animation: cardFreedBlankGreen 2.8s ease-in-out infinite;
 }
 
-/* Transición WCAG 2.2 AA/AAA en modo oscuro (/taller PENDIENTE) entre dark blank (#0E131E) y verde paleta (#064E3B) */
+/* Transición WCAG 2.2 AA/AAA en modo oscuro (/taller y /qr dark) entre #111827 y verde paleta (#072E24) */
 @keyframes tallerCardFreedDarkGreen {
   0%,
   100% {
-    background-color: #0e131e;
+    background-color: #111827;
   }
   50% {
-    background-color: #064e3b;
+    background-color: #072e24;
   }
 }
 
 .animate-taller-card-freed {
-  background-color: #0e131e;
+  background-color: #111827;
   animation: tallerCardFreedDarkGreen 2.8s ease-in-out infinite;
 }
 

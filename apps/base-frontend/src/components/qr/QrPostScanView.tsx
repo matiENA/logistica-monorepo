@@ -93,7 +93,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
     return (
       <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-5 shadow-xs">
         <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
-          <CheckCircle2 className="w-8 h-8" strokeWidth={2} aria-hidden="true" />
+          <CheckCircle2 className="w-8 h-8" strokeWidth={2} aria-hidden="true" focusable="false" />
         </div>
 
         <div className="space-y-1.5">
@@ -124,7 +124,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <button
             type="button"
             onClick={onResetScan}
-            className="w-full h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+            className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             Escanear otra unidad
           </button>
@@ -137,14 +137,14 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   doneFeedback.nextTabHint === 'terminados' ? 'terminados' : 'pendientes'
                 )
               }
-              className="h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              className="h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               {doneFeedback.nextTabHint === 'terminados' ? 'Terminados' : 'Pendientes'}
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('boxes')}
-              className="h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              className="h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               Boxes
             </button>
@@ -171,6 +171,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5"
             strokeWidth={2}
             aria-hidden="true"
+            focusable="false"
           />
           <div className="text-sm text-red-900 dark:text-red-100 space-y-1">
             <p className="font-semibold">Patente no registrada</p>
@@ -183,7 +184,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
         <button
           type="button"
           onClick={onResetScan}
-          className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+          className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
         >
           Escanear otra unidad
         </button>
@@ -208,6 +209,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5"
               strokeWidth={2}
               aria-hidden="true"
+              focusable="false"
             />
             <div className="text-sm text-amber-950 dark:text-amber-100 space-y-1">
               <p className="font-semibold">El semi acoplado ya está en Base</p>
@@ -220,7 +222,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           <button
             type="button"
             onClick={onResetScan}
-            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             Escanear otra unidad
           </button>
@@ -265,20 +267,22 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                     setSelectedEstacionamiento(est);
                     setStep('ot_form');
                   }}
-                  className="w-full min-h-[52px] px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] text-slate-900 dark:text-white font-semibold text-base flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+                  className="w-full min-h-[52px] px-4 py-3 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] text-[#0F172A] dark:text-white font-semibold text-base flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
                 >
                   <span className="inline-flex items-center gap-2.5 min-w-0">
                     <MapPin
                       className="w-5 h-5 shrink-0 text-sky-700 dark:text-sky-300"
                       strokeWidth={2}
                       aria-hidden="true"
+                      focusable="false"
                     />
                     <span className="truncate">{est.nombre}</span>
                   </span>
                   <ChevronRight
-                    className="w-5 h-5 shrink-0 text-slate-500 dark:text-slate-400"
+                    className="w-5 h-5 shrink-0 text-slate-600 dark:text-slate-300"
                     strokeWidth={2}
                     aria-hidden="true"
+                    focusable="false"
                   />
                 </button>
               ))}
@@ -291,9 +295,9 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               setSelectedEstacionamiento(null);
               setStep('choose');
             }}
-            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-semibold inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+            <ArrowLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
             <span>Volver</span>
           </button>
         </div>
@@ -360,7 +364,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 value={tractorNInput}
                 onChange={(e) => setTractorNInput(sanitizeCircuitoNumeroInput(e.target.value))}
                 placeholder="00000"
-                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
               />
             </div>
 
@@ -370,7 +374,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   htmlFor="qr-ot-semi"
                   className="block text-xs font-mono font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-1.5"
                 >
-                  OT Semi <span className="text-slate-500 dark:text-slate-400 font-normal">(opcional)</span>
+                  OT Semi <span className="text-slate-600 dark:text-slate-300 font-normal">(opcional)</span>
                 </label>
                 <input
                   id="qr-ot-semi"
@@ -383,7 +387,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   value={semiNInput}
                   onChange={(e) => setSemiNInput(sanitizeCircuitoNumeroInput(e.target.value))}
                   placeholder="00000"
-                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-400/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base font-slashed-zero font-semibold tracking-[0.12em] text-center text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
                 />
               </div>
             )}
@@ -402,6 +406,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
                 strokeWidth={2}
                 aria-hidden="true"
+                focusable="false"
               />
               <span>{confirmError}</span>
             </div>
@@ -420,16 +425,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   estacionamientoNombre: selectedEstacionamiento?.nombre ?? null,
                 })
               }
-              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+              className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Confirmando...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Confirmar</span>
                 </>
               )}
@@ -439,9 +444,9 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => setStep(selectedEstacionamiento ? 'pick_estacionamiento' : 'choose')}
-              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-900 dark:text-slate-100 text-base font-medium inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-[#0F172A] dark:text-slate-100 text-base font-semibold inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
-              <ArrowLeft className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              <ArrowLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               <span>Volver</span>
             </button>
           </div>
@@ -479,7 +484,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               setRegistrarLlegadaZona(false);
               setStep('ot_form');
             }}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#065F46] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             <span>Ingreso a base</span>
           </button>
@@ -491,7 +496,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               setRegistrarLlegadaZona(true);
               setStep('ot_form');
             }}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#065F46] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="w-full min-h-[52px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             <span>Ingreso a base y llegada a {userZoneLabel}</span>
           </button>
@@ -503,27 +508,29 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               setRegistrarLlegadaZona(false);
               setStep('pick_estacionamiento');
             }}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-slate-900 dark:text-white font-semibold text-base flex items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="w-full min-h-[52px] px-4 py-3 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] dark:text-white font-semibold text-base flex items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             <span className="inline-flex items-center gap-2.5">
               <MapPin
                 className="w-5 h-5 shrink-0 text-sky-700 dark:text-sky-300"
                 strokeWidth={2}
                 aria-hidden="true"
+                focusable="false"
               />
               <span>Estacionar</span>
             </span>
             <ChevronRight
-              className="w-5 h-5 shrink-0 text-slate-500 dark:text-slate-400"
+              className="w-5 h-5 shrink-0 text-slate-600 dark:text-slate-300"
               strokeWidth={2}
               aria-hidden="true"
+              focusable="false"
             />
           </button>
 
           <button
             type="button"
             onClick={onResetScan}
-            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-700 dark:text-slate-300 text-base font-medium flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-700 dark:text-slate-300 text-base font-medium flex items-center justify-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             <span>Cancelar y re-escanear</span>
           </button>
@@ -583,8 +590,20 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
       </div>
 
       {isInMyZone ? (
-        <div className="rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 p-3.5 text-center space-y-1">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+        <div
+          className={`rounded-xl border p-3.5 text-center space-y-1 ${
+            miZona?.estado_en_zona === 'RESERVADO'
+              ? 'bg-blue-50 dark:bg-blue-500/15 border-[#2563EB]/60 dark:border-blue-400/60'
+              : 'bg-slate-100 dark:bg-slate-900/70 border-slate-300 dark:border-slate-700'
+          }`}
+        >
+          <p
+            className={`text-sm font-semibold ${
+              miZona?.estado_en_zona === 'RESERVADO'
+                ? 'text-[#1E40AF] dark:text-blue-300'
+                : 'text-slate-900 dark:text-white'
+            }`}
+          >
             {miZona?.estado_en_zona === 'TRABAJANDO'
               ? `Trabajando en ${miZona.box_name || 'Box'}${miZona.estado_box ? ` · ${miZona.estado_box.toUpperCase()}` : ''}`
               : `Acercándose a ${miZona?.zone_name || zoneLabel} (en Pendientes)`}
@@ -600,7 +619,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700/60'
               : siguienteDestino
               ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60'
-              : 'bg-slate-100 dark:bg-slate-900/70 border-slate-200 dark:border-slate-700'
+              : 'bg-slate-100 dark:bg-slate-900/70 border-slate-300 dark:border-slate-700'
           }`}
         >
           <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -626,7 +645,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
           className={`rounded-xl border p-3.5 text-center space-y-1 ${
             entregaEntrante
               ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700/60'
-              : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-700/60'
+              : 'bg-blue-50 dark:bg-blue-500/15 border-[#2563EB]/60 dark:border-blue-400/60'
           }`}
         >
           {entregaEntrante ? (
@@ -642,7 +661,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               </p>
             </>
           ) : (
-            <p className="text-sm font-medium text-emerald-950 dark:text-emerald-100">
+            <p className="text-sm font-medium text-[#1E40AF] dark:text-blue-300">
               {miZona?.estado_en_zona === 'PREASIGNADO'
                 ? `Preasignada en ${miZona.zone_name || zoneLabel}. Confirmá recibido para marcarla acercándose a tu zona.`
                 : `Se registrará acercándose a ${miZona?.zone_name || zoneLabel} (en Pendientes).`}
@@ -670,6 +689,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
             strokeWidth={2}
             aria-hidden="true"
+            focusable="false"
           />
           <span>{confirmError}</span>
         </div>
@@ -689,10 +709,10 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 aria-checked={completeOwnTaskOnSalida}
                 disabled={submitting}
                 onClick={() => setCompleteOwnTaskOnSalida((prev) => !prev)}
-                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
                   completeOwnTaskOnSalida
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
-                    : 'bg-white dark:bg-[#070A0F] border-slate-300 dark:border-slate-600'
+                    : 'bg-white dark:bg-[#070A0F] border-slate-500 dark:border-slate-500'
                 }`}
               >
                 <span
@@ -700,10 +720,10 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
                     completeOwnTaskOnSalida
                       ? 'bg-[#047857] border-[#047857] text-white'
-                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                      : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
                   }`}
                 >
-                  <Check size={15} strokeWidth={2.5} />
+                  <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
                 </span>
                 <span className="min-w-0 flex-1 space-y-0.5">
                   <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
@@ -720,7 +740,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 
             {otherPendingEncargadosMiZona.length > 0 && (
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-100">
-                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span className="min-w-0">
                   Se notificará a <strong>{otherPendingEncargadosMiZona.join(', ')}</strong> para que puedan marcar su tarea como hecha.
                 </span>
@@ -736,11 +756,11 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                     completarMiTarea: Boolean(ownOpenTaskMiZona && completeOwnTaskOnSalida),
                   })
                 }
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+                className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                     <span>Finalizando...</span>
                   </>
                 ) : (
@@ -755,7 +775,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => setStep('choose')}
-                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
               >
                 Cancelar
               </button>
@@ -766,7 +786,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             <button
               type="button"
               onClick={() => setStep('confirm_salida')}
-              className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 transition-transform"
+              className="w-full h-12 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               <span>Registrar Salida de {zoneLabel}</span>
             </button>
@@ -776,7 +796,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               onClick={() =>
                 onNavigateTab(miZona?.estado_en_zona === 'TRABAJANDO' ? 'boxes' : 'pendientes')
               }
-              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Ver en Boxes' : 'Ver en Pendientes'}
             </button>
@@ -784,7 +804,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             <button
               type="button"
               onClick={onResetScan}
-              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-medium text-base"
+              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 active:scale-[0.98] text-slate-600 dark:text-slate-300 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               Escanear otra unidad
             </button>
@@ -793,7 +813,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
       ) : isFinishedInMyZone ? (
         step === 'pick_entrega_zone' ? (
           <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
               Elegir zona destino para entregar
             </p>
             <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
@@ -803,10 +823,10 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={() => void onConfirmEntrega(z.id)}
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-left text-base font-semibold text-slate-900 dark:text-white flex items-center justify-between gap-2"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-left text-base font-semibold text-[#0F172A] dark:text-white flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
                 >
                   <span className="truncate">{z.zone_name}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0 text-slate-500" strokeWidth={2} aria-hidden="true" />
+                  <ArrowRight className="w-5 h-5 shrink-0 text-slate-600 dark:text-slate-300" strokeWidth={2} aria-hidden="true" focusable="false" />
                 </button>
               ))}
             </div>
@@ -814,7 +834,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => setStep('choose')}
-              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+              className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
             >
               Volver
             </button>
@@ -826,16 +846,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => void onConfirmEntrega(siguienteDestino.zone_id)}
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+                className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                    <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                     <span>Registrando entrega...</span>
                   </>
                 ) : (
                   <>
-                    <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                     <span>Confirmar entrega a {siguienteDestino.zone_name}</span>
                   </>
                 )}
@@ -845,13 +865,13 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => setStep('pick_entrega_zone')}
-                className={`w-full h-[52px] rounded-xl border font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform ${
+                className={`w-full h-12 rounded-xl border font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform ${
                   !isAlreadyDelivered
-                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white'
-                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] border-transparent text-white'
+                    : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100'
                 }`}
               >
-                <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>
                   {isAlreadyDelivered ? 'Reasignar entrega a otra zona...' : 'Confirmar entrega a zona...'}
                 </span>
@@ -863,7 +883,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => setStep('pick_entrega_zone')}
-                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+                className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
               >
                 Entregar a otra zona...
               </button>
@@ -872,7 +892,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('terminados')}
-              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+              className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               Ver QR en Terminados
             </button>
@@ -882,7 +902,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
                 type="button"
                 disabled={submitting || Boolean(miZona?.en_otra_zona)}
                 onClick={() => void onConfirmLlegada()}
-                className="w-full h-[52px] rounded-xl border border-amber-600/60 dark:border-amber-500/60 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 active:scale-[0.98] disabled:opacity-50 text-amber-950 dark:text-amber-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-transform"
+                className="w-full h-12 rounded-xl border border-amber-700/70 dark:border-amber-400/70 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 active:scale-[0.98] disabled:opacity-50 text-amber-950 dark:text-amber-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
               >
                 Retomar faltantes en {miZona?.zone_name || zoneLabel}
               </button>
@@ -892,7 +912,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
               type="button"
               disabled={submitting}
               onClick={onResetScan}
-              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-medium text-base"
+              className="w-full h-12 rounded-xl border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
             >
               Escanear otra unidad
             </button>
@@ -904,16 +924,16 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             type="button"
             disabled={submitting || Boolean(miZona?.en_otra_zona)}
             onClick={() => void onConfirmLlegada()}
-            className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+            className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             {submitting ? (
               <>
-                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>Registrando...</span>
               </>
             ) : (
               <>
-                <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>
                   {entregaEntrante || miZona?.estado_en_zona === 'PREASIGNADO'
                     ? `Confirmar recibido en ${miZona?.zone_name || zoneLabel}`
@@ -927,7 +947,7 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
             type="button"
             disabled={submitting}
             onClick={onResetScan}
-            className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-slate-900 dark:text-slate-100 font-medium text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 transition-transform"
+            className="w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50 text-[#0F172A] dark:text-slate-100 font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             Cancelar y re-escanear
           </button>

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, ChevronsRight, MessageSquare } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronsRight, MessageSquare } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
@@ -133,13 +133,21 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           swipingRight ? 'justify-start' : 'justify-end'
         } ${
           thresholdReached
-            ? 'bg-[#047857] text-white'
-            : 'bg-emerald-600/85 text-white'
+            ? 'bg-[#065F46] text-white'
+            : 'bg-[#047857] text-white'
         }`}
       >
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
-          <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} />
-          <span>{thresholdReached ? 'Soltar → Terminados' : 'Pasar a Terminados'}</span>
+          <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
+          {thresholdReached ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span>Soltar</span>
+              <ArrowRight size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+              <span>Terminados</span>
+            </span>
+          ) : (
+            <span>Pasar a Terminados</span>
+          )}
         </div>
       </div>
 
@@ -163,7 +171,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
           touchAction: 'pan-y',
         }}
-        className="relative bg-white dark:bg-[#11161F] hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-3 space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+        className="relative bg-white dark:bg-[#11161F] hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-3 space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
       >
         <div className="flex flex-wrap items-end gap-2">
           {hasTractor && (
@@ -185,8 +193,14 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <span
+              className={`px-2 py-0.5 rounded-md font-mono text-[11.5px] font-bold uppercase tracking-wider ${
+                estado === 'adentro'
+                  ? 'bg-emerald-100 text-[#065F46] dark:bg-emerald-500/20 dark:text-emerald-200'
+                  : 'bg-amber-100 text-[#78350F] dark:bg-amber-500/20 dark:text-amber-200'
+              }`}
+            >
               {estado}
             </span>
 
@@ -205,19 +219,20 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
                   confirmed
                   theme="auto"
                   size="xs"
+                  className="max-w-[136px]"
                 />
               )}
 
             {notesCount > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-numeric text-slate-600 dark:text-slate-300">
-                <MessageSquare className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-numeric text-slate-600 dark:text-slate-300">
+                <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>{notesCount}</span>
               </span>
             )}
           </div>
 
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
-            <ChevronsRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+          <span className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+            <ChevronsRight size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
             <span>Deslizar</span>
           </span>
         </div>

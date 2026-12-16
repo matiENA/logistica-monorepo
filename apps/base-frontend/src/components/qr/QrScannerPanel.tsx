@@ -249,7 +249,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
       <div
         role="tablist"
         aria-label="Modo de lectura"
-        className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700"
+        className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800/90 border border-slate-500 dark:border-slate-500"
       >
         <button
           type="button"
@@ -259,13 +259,13 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
             setScanError(null);
             setMode('camera');
           }}
-          className={`h-11 rounded-lg text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+          className={`h-11 rounded-xl text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
             mode === 'camera'
               ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs'
               : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
           }`}
         >
-          <Camera className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />
+          <Camera className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
           <span>Cámara</span>
         </button>
 
@@ -277,13 +277,13 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
             setScanError(null);
             setMode('manual');
           }}
-          className={`h-11 rounded-lg text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+          className={`h-11 rounded-xl text-base font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
             mode === 'manual'
               ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-xs'
               : 'text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
           }`}
         >
-          <Keyboard className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />
+          <Keyboard className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
           <span>Manual</span>
         </button>
       </div>
@@ -297,6 +297,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
             className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
             strokeWidth={2}
             aria-hidden="true"
+            focusable="false"
           />
           <span>{displayError}</span>
         </div>
@@ -340,6 +341,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
                   className="w-7 h-7 animate-spin text-emerald-700 dark:text-emerald-400 mb-2.5"
                   strokeWidth={2}
                   aria-hidden="true"
+                  focusable="false"
                 />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                   Activando cámara...
@@ -349,16 +351,16 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
 
             {cameraError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center gap-3 bg-slate-50 dark:bg-[#11161F]">
-                <Camera className="w-8 h-8 text-amber-600 dark:text-amber-400" strokeWidth={2} aria-hidden="true" />
+                <Camera className="w-8 h-8 text-amber-600 dark:text-amber-400" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                   {cameraError}
                 </p>
                 <button
                   type="button"
                   onClick={() => void bootCamera()}
-                  className="h-12 px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 active:scale-[0.98] border border-transparent dark:border-slate-500 text-base font-medium text-white inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+                  className="h-12 px-4 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-base font-semibold text-white inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
                 >
-                  <RefreshCw className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                  <RefreshCw className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Reintentar cámara</span>
                 </button>
               </div>
@@ -388,13 +390,13 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value.toUpperCase())}
               placeholder="Ej: AG088KS"
-              className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base font-mono tracking-wider uppercase text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+              className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base font-mono tracking-wider uppercase text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
             />
           </div>
 
           <button
             type="submit"
-            className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+            className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             Buscar patente
           </button>

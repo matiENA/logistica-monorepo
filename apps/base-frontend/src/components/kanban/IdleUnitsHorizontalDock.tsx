@@ -113,7 +113,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       });
     const isGlobalCardDragging = useIsCardDragging();
     const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+    const cardElsRef = useRef<Map<string, HTMLElement>>(new Map());
 
     // Cards sin siguiente asignación: SIN_ASIGNACION + TERMINADO sin hold pendiente
     const dockItems = useMemo(
@@ -187,7 +187,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       });
     }, []);
 
-    const registerCardRef = useCallback((item: IdleDockItem, el: HTMLDivElement | null) => {
+    const registerCardRef = useCallback((item: IdleDockItem, el: HTMLElement | null) => {
       const sig = buildUnitFlightSignature(item);
       if (el) {
         cardElsRef.current.set(item.key, el);
@@ -252,7 +252,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
         data-active-tier="IDLE"
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[height,border-color,background-color] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
+        className={`w-full shrink-0 rounded-xl border transition-[height,border-color,background-color,box-shadow] ${IDLE_SMOOTH_EASE} will-change-[height] flex flex-col overflow-hidden ${dockSpec.heightClass} ${dockSpec.surfaceClass}`}
       >
         {/* Panel de Patentes sin siguiente asignación */}
         <div
@@ -267,7 +267,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
             }`}
           >
             {dockItems.length === 0 ? (
-              <div className="flex items-center justify-center text-xs font-mono text-zinc-600 select-none">
+              <div className="flex items-center justify-center text-xs font-mono text-slate-600 select-none">
                 <span>{EMPTY_IDLES_LABEL}</span>
               </div>
             ) : (
@@ -310,40 +310,40 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
               setIsHovered((prev) => !prev);
             }
           }}
-          className="h-10 px-3 flex items-center justify-between gap-2 ui-divider-dashed-subtle-t border-zinc-400/70 shrink-0 select-none"
+          className="h-10 px-3 flex items-center justify-between gap-2 border-t border-slate-300 shrink-0 select-none"
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="w-2 h-2 rounded-full shrink-0 bg-emerald-700"
                 aria-hidden="true"
               />
-              <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
+              <span className="text-xs font-mono font-semibold text-[#0F172A] tracking-wide uppercase truncate">
                 Sin asignar
               </span>
-              <span className="font-numeric text-[11px] font-bold tabular-nums text-emerald-900">
+              <span className="font-numeric text-xs font-bold tabular-nums text-emerald-900">
                 ({sinAsignarCount})
               </span>
             </div>
 
-            <span className="h-3 w-px bg-zinc-400/70 shrink-0" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-slate-300 shrink-0 mx-1" aria-hidden="true" />
 
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className="w-2 h-2 rounded-full shrink-0 bg-zinc-700"
+                className="w-2 h-2 rounded-full shrink-0 bg-slate-600"
                 aria-hidden="true"
               />
-              <span className="text-[11px] font-mono font-semibold text-zinc-900 tracking-wide uppercase truncate">
+              <span className="text-xs font-mono font-semibold text-[#0F172A] tracking-wide uppercase truncate">
                 Finalizó
               </span>
-              <span className="font-numeric text-[11px] font-bold tabular-nums text-zinc-800">
+              <span className="font-numeric text-xs font-bold tabular-nums text-slate-800">
                 ({finalizoCount})
               </span>
             </div>
           </div>
 
           <span
-            className="font-numeric tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/80 border border-zinc-400/80 text-zinc-900 shrink-0"
+            className="font-numeric tabular-nums text-xs font-bold px-2.5 py-0.5 rounded-full bg-white border border-slate-400 text-[#0F172A] shrink-0"
             title="Total de unidades sin siguiente asignación"
           >
             {dockItems.length}

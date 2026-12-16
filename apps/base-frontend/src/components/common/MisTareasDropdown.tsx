@@ -20,19 +20,19 @@ function getStageBadgeClass(stage: MyTaskStage, theme: 'dark' | 'auto'): string 
       case 'HOLD':
         return 'bg-amber-500/15 border-amber-500/40 text-amber-200';
       case 'SALIDA':
-        return 'bg-zinc-700/40 border-zinc-500/40 text-zinc-200';
+        return 'bg-slate-700/50 border-slate-500/60 text-slate-200';
     }
   }
 
   switch (stage) {
     case 'INICIO':
-      return 'bg-emerald-100 border-emerald-300 text-emerald-900 dark:bg-emerald-950/80 dark:border-emerald-700/70 dark:text-emerald-300';
+      return 'bg-emerald-100 border-emerald-700/50 text-emerald-900 dark:bg-emerald-950/80 dark:border-emerald-700/70 dark:text-emerald-300';
     case 'LLEGADA':
-      return 'bg-blue-100 border-blue-300 text-blue-900 dark:bg-blue-950/80 dark:border-blue-700/70 dark:text-blue-200';
+      return 'bg-blue-100 border-blue-700/50 text-blue-900 dark:bg-blue-950/80 dark:border-blue-700/70 dark:text-blue-200';
     case 'HOLD':
-      return 'bg-amber-100 border-amber-300 text-amber-900 dark:bg-amber-950/80 dark:border-amber-700/70 dark:text-amber-200';
+      return 'bg-amber-100 border-amber-700/50 text-amber-900 dark:bg-amber-950/80 dark:border-amber-700/70 dark:text-amber-200';
     case 'SALIDA':
-      return 'bg-slate-100 border-slate-300 text-slate-800 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-200';
+      return 'bg-slate-100 border-slate-500/70 text-slate-800 dark:bg-slate-800 dark:border-slate-500 dark:text-slate-200';
   }
 }
 
@@ -98,36 +98,36 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
   const triggerClass = isIconTrigger
     ? `w-11 h-11 rounded-xl border active:scale-[0.98] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform cursor-pointer shrink-0 ${
         open
-          ? 'border-slate-400 dark:border-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+          ? 'border-slate-600 dark:border-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+          : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
       }`
     : isDark
     ? `h-8 px-3 rounded-md border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0 ${
         open
           ? 'border-[#10B981] bg-[#10B981]/20 text-white'
           : count > 0
-          ? 'border-emerald-500/45 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-200'
-          : 'border-[#263042] bg-transparent hover:bg-white/5 text-zinc-200'
+          ? 'border-emerald-400/65 bg-emerald-500/[0.15] hover:bg-emerald-500/20 text-emerald-200'
+          : 'border-slate-500 bg-transparent hover:bg-white/5 text-slate-100'
       }`
-    : `h-11 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-transform cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] shrink-0 ${
+    : `h-11 px-3 rounded-xl border text-base font-semibold inline-flex items-center gap-2 transition-transform cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] shrink-0 ${
         open
-          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-white'
+          ? 'border-emerald-700 bg-emerald-50 text-emerald-950 dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-white'
           : count > 0
-          ? 'border-emerald-600/70 bg-emerald-50/90 hover:bg-emerald-100/80 text-emerald-950 dark:border-emerald-500/50 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200'
-          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
+          ? 'border-emerald-700/75 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-950 dark:border-emerald-400/60 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200'
+          : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
       }`;
 
   const countPillClass = isDark
     ? count > 0
       ? 'px-1.5 py-[1px] rounded-full bg-[#047857] text-white font-numeric tabular-nums text-[11px] font-bold leading-tight'
-      : 'px-1.5 py-[1px] rounded-full bg-zinc-800 text-zinc-300 font-numeric tabular-nums text-[11px] font-bold leading-tight'
+      : 'px-1.5 py-[1px] rounded-full bg-slate-800 text-slate-200 font-numeric tabular-nums text-[11px] font-bold leading-tight'
     : count > 0
     ? 'px-1.5 py-[1px] rounded-full bg-[#047857] text-white font-numeric tabular-nums text-xs font-bold leading-tight'
     : 'px-1.5 py-[1px] rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-numeric tabular-nums text-xs font-bold leading-tight';
 
   const panelClass = isDark
-    ? 'absolute right-0 top-[calc(100%+8px)] z-50 w-[348px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0E131E] border border-[#1E2530] shadow-2xl overflow-hidden'
-    : 'fixed left-3 right-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px] sm:max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden';
+    ? 'absolute right-0 top-[calc(100%+8px)] z-50 w-[348px] max-w-[calc(100vw-24px)] rounded-xl bg-[#0E131E] border border-slate-600 shadow-2xl overflow-hidden'
+    : 'fixed left-3 right-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px] sm:max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#11161F] border border-slate-400 dark:border-slate-600 shadow-xl overflow-hidden';
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -153,7 +153,7 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
             {count > 0 && (
               <span
                 key={`mis-tareas-count-${count}`}
-                className={`animate-counter-bump absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[#047857] text-white font-numeric tabular-nums text-[10px] font-bold leading-none flex items-center justify-center ring-2 ${
+                className={`animate-counter-bump absolute -top-1.5 -right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[#047857] text-white font-numeric tabular-nums text-[11px] font-bold leading-none flex items-center justify-center ring-2 ${
                   open ? 'ring-slate-100 dark:ring-slate-800' : 'ring-white dark:ring-[#11161F]'
                 }`}
               >
@@ -213,7 +213,7 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
             </div>
           ) : (
             <ul
-              className={`max-h-[380px] overflow-y-auto p-2 space-y-1.5 ${
+              className={`max-h-[380px] overflow-y-auto p-2 space-y-2 ${
                 isDark ? 'no-scrollbar' : ''
               }`}
             >
@@ -266,7 +266,7 @@ export const MisTareasDropdown: React.FC<MisTareasDropdownProps> = ({
                       </div>
 
                       <span
-                        className={`shrink-0 px-2 py-1 rounded-md border font-mono text-[10.5px] font-bold uppercase tracking-wide whitespace-nowrap ${getStageBadgeClass(
+                        className={`shrink-0 px-2 py-1 rounded-md border font-mono text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${getStageBadgeClass(
                           item.stage,
                           theme
                         )}`}

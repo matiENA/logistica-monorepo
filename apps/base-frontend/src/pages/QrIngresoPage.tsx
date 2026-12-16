@@ -644,6 +644,8 @@ export const QrIngresoPage: React.FC = () => {
         <Loader2
           className="w-8 h-8 animate-spin text-emerald-700 dark:text-emerald-400 mb-3"
           strokeWidth={2}
+          aria-hidden="true"
+          focusable="false"
         />
         <p className="text-sm text-slate-600 dark:text-slate-300">
           Verificando sesión de Encargado de Zona...
@@ -670,12 +672,12 @@ export const QrIngresoPage: React.FC = () => {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
-              className="w-11 h-11 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"
+              className="w-11 h-11 rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
             >
               {theme === 'light' ? (
-                <Moon className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <Moon className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               ) : (
-                <Sun className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <Sun className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               )}
             </button>
           </div>
@@ -689,6 +691,7 @@ export const QrIngresoPage: React.FC = () => {
                 className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
                 strokeWidth={2}
                 aria-hidden="true"
+                focusable="false"
               />
               <span>{loginError}</span>
             </div>
@@ -712,7 +715,7 @@ export const QrIngresoPage: React.FC = () => {
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={loginBusy}
                 placeholder="nombreusuario"
-                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
               />
             </div>
 
@@ -732,19 +735,19 @@ export const QrIngresoPage: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={loginBusy}
                   placeholder="••••••••"
-                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-600 pl-3.5 pr-12 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                  className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 pl-3.5 pr-14 text-base text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   disabled={loginBusy}
                   aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  className="w-9 h-9 rounded-lg absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                  className="w-11 h-11 rounded-xl absolute right-0.5 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
                 >
                   {showPassword ? (
-                    <EyeOff size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
+                    <EyeOff className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                   ) : (
-                    <Eye size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
+                    <Eye className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                   )}
                 </button>
               </div>
@@ -753,11 +756,11 @@ export const QrIngresoPage: React.FC = () => {
             <button
               type="submit"
               disabled={loginBusy}
-              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
             >
               {loginBusy ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Ingresando...</span>
                 </>
               ) : (
@@ -803,6 +806,8 @@ export const QrIngresoPage: React.FC = () => {
               <Loader2
                 className="w-8 h-8 animate-spin text-emerald-700 dark:text-emerald-400"
                 strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
               />
               <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                 Consultando estado de la unidad...
@@ -841,8 +846,8 @@ export const QrIngresoPage: React.FC = () => {
             </div>
           )}
           {boardLoading && reservados.length === 0 && pendientes.length === 0 ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-600 dark:text-slate-300">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
               <span className="text-sm">Cargando pendientes...</span>
             </div>
           ) : (
@@ -876,8 +881,8 @@ export const QrIngresoPage: React.FC = () => {
             </div>
           )}
           {boardLoading && boxes.length === 0 ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-600 dark:text-slate-300">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
               <span className="text-sm">Cargando boxes...</span>
             </div>
           ) : (
@@ -926,8 +931,8 @@ export const QrIngresoPage: React.FC = () => {
             </div>
           )}
           {boardLoading && terminados.length === 0 ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} />
+            <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-600 dark:text-slate-300">
+              <Loader2 className="w-6 h-6 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
               <span className="text-sm">Cargando terminados...</span>
             </div>
           ) : (

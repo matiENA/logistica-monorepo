@@ -113,11 +113,11 @@ export const UnitQrCode: React.FC<UnitQrCodeProps> = ({
         }}
         aria-label={`Ampliar QR de ${normalizedDominio} para escanear`}
         title="Clic para ampliar QR y escanear con el celular"
-        className={`group/qr relative inline-flex flex-col items-center justify-center bg-white p-1.5 rounded-lg border border-zinc-300 hover:border-emerald-500 shadow-xs shrink-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 transition-colors ${className}`}
+        className={`group/qr relative inline-flex flex-col items-center justify-center bg-white p-1.5 rounded-lg border border-slate-400 hover:border-emerald-600 shadow-xs shrink-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-colors ${className}`}
       >
         {renderSvg(size)}
-        <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-mono font-bold text-slate-700 leading-none">
-          <Maximize2 size={9} strokeWidth={2.2} aria-hidden="true" focusable="false" />
+        <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-mono font-bold text-slate-800 leading-none">
+          <Maximize2 size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
           <span>QR</span>
         </span>
       </button>
@@ -150,9 +150,9 @@ export const UnitQrCode: React.FC<UnitQrCodeProps> = ({
                 type="button"
                 onClick={() => setZoomOpen(false)}
                 aria-label="Cerrar QR ampliado"
-                className="w-10 h-10 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-800 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl border border-slate-500 hover:bg-slate-100 text-slate-800 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
               >
-                <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               </button>
             </div>
 

@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -121,7 +122,7 @@ function formatUnitLabel(item: TallerCardItem): string {
 const HOLD_CONFIG = {
   id: 'HOLD' as const,
   title: 'PENDIENTE',
-  borderIdle: 'border-amber-500/30 bg-[#0A0E15]/80',
+  borderIdle: 'border-slate-700 bg-[#0A0E15]/80',
   borderOver: 'border-amber-400 bg-amber-500/10',
   countClass: 'text-amber-300',
   dropHint: 'Soltar para devolver a pendiente',
@@ -145,7 +146,7 @@ const OPERATIONAL_COLUMNS: Array<{
   {
     id: 'INICIO',
     title: 'TRABAJANDO',
-    borderIdle: 'border-emerald-500/30 bg-[#0A0E15]/80',
+    borderIdle: 'border-slate-700 bg-[#0A0E15]/80',
     borderOver: 'border-emerald-400 bg-emerald-500/10',
     countClass: 'text-emerald-300',
     dropHint: 'Soltar en un box (Adentro / Afuera)',
@@ -153,9 +154,9 @@ const OPERATIONAL_COLUMNS: Array<{
   {
     id: 'SALIDA',
     title: 'TERMINADO',
-    borderIdle: 'border-zinc-700/60 bg-[#0A0E15]/80',
+    borderIdle: 'border-slate-700 bg-[#0A0E15]/80',
     borderOver: 'border-emerald-400 bg-emerald-500/10',
-    countClass: 'text-zinc-300',
+    countClass: 'text-slate-200',
     dropHint: 'Soltar para registrar terminado',
   },
 ];
@@ -1526,7 +1527,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
     }
   };
 
-  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, item: TallerCardItem) => {
+  const handleDragStart = (e: React.DragEvent<HTMLElement>, item: TallerCardItem) => {
     dragOriginRectRef.current = measureElementFlightRect(e.currentTarget);
     const payload: DragPayload = {
       id: item.id,
@@ -2146,9 +2147,9 @@ export const TallerLoginTerminalPage: React.FC = () => {
   if (!user) {
     return (
       <div className="min-h-screen w-full bg-[#070A0F] text-[#F3F4F6] flex items-center justify-center p-4 select-none">
-        <div className="w-full max-w-[380px] bg-[#0E131E] border border-[#1E2530] rounded-2xl p-7 shadow-2xl">
+        <div className="w-full max-w-[380px] bg-[#0E131E] border border-slate-700 rounded-xl p-7 shadow-2xl">
           <div className="text-center mb-6">
-            <div className="w-12 h-12 bg-[#10B981]/10 border border-[#10B981]/30 rounded-xl inline-flex items-center justify-center mb-3 text-[#10B981]">
+            <div className="w-12 h-12 bg-[#10B981]/10 border border-[#10B981]/40 rounded-xl inline-flex items-center justify-center mb-3 text-[#10B981]">
               <KeyRound size={24} strokeWidth={2} aria-hidden="true" focusable="false" />
             </div>
             <h1 className="text-lg font-black tracking-wider text-white uppercase font-numeric">
@@ -2157,8 +2158,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           </div>
 
           {authError && (
-            <div className="mb-4 p-3 bg-red-950/40 border border-red-500/30 rounded-xl flex items-center gap-2 text-xs text-red-300">
-              <AlertCircle size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0 text-red-400" />
+            <div className="mb-4 p-3 bg-red-950/40 border border-red-500/40 rounded-xl flex items-center gap-2 text-xs text-red-200">
+              <AlertCircle size={18} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0 text-red-400" />
               <span className="leading-tight">{authError}</span>
             </div>
           )}
@@ -2167,7 +2168,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
             <div>
               <label
                 htmlFor="taller-username"
-                className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5 font-numeric"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5 font-numeric"
               >
                 USUARIO
               </label>
@@ -2179,14 +2180,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 placeholder="USUARIO"
                 autoFocus
                 autoComplete="username"
-                className="w-full h-12 px-4 bg-[#141A26] border border-[#1E2530] rounded-lg text-white text-sm font-numeric font-semibold tracking-wide outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981] transition-colors placeholder:text-zinc-500"
+                className="w-full h-12 px-4 bg-[#141A26] border border-slate-500 rounded-lg text-white text-base sm:text-sm font-numeric font-semibold tracking-wide focus-visible:outline-none focus:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E] transition-colors placeholder:text-slate-400"
               />
             </div>
 
             <div>
               <label
                 htmlFor="taller-password"
-                className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5 font-numeric"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5 font-numeric"
               >
                 CONTRASEÑA
               </label>
@@ -2198,12 +2199,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   autoComplete="current-password"
-                  className="w-full h-12 px-4 pr-11 bg-[#141A26] border border-[#1E2530] rounded-lg text-white text-sm font-numeric font-semibold tracking-widest outline-none focus:border-[#10B981] focus-visible:ring-2 focus-visible:ring-[#10B981] transition-colors placeholder:text-zinc-500"
+                  className="w-full h-12 px-4 pr-12 sm:pr-11 bg-[#141A26] border border-slate-500 rounded-lg text-white text-base sm:text-sm font-numeric font-semibold tracking-widest focus-visible:outline-none focus:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E] transition-colors placeholder:text-slate-400"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="w-8 h-8 inline-flex items-center justify-center rounded-md absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+                  className="w-11 h-11 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-md absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#141A26]"
                   aria-label="Mostrar u ocultar contraseña"
                 >
                   {showPassword ? (
@@ -2218,11 +2219,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
             <button
               type="submit"
               disabled={authLoading || !username.trim() || !password}
-              className="w-full h-12 px-6 bg-[#00A86B] hover:bg-[#009E60] active:scale-[0.98] disabled:opacity-50 text-white font-bold text-sm tracking-wider uppercase rounded-lg border border-transparent transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E]"
+              className="w-full h-12 px-6 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:opacity-50 text-white font-semibold text-base sm:text-sm tracking-wider uppercase rounded-lg border border-transparent transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E]"
             >
               {authLoading ? (
                 <>
-                  <span className="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <Loader2
+                    size={18}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    focusable="false"
+                    className="animate-spin shrink-0"
+                  />
                   <span>VERIFICANDO...</span>
                 </>
               ) : (
@@ -2262,26 +2269,26 @@ export const TallerLoginTerminalPage: React.FC = () => {
   return (
     <div className="h-screen w-full bg-[#070A0F] text-[#F3F4F6] flex flex-col overflow-hidden select-none">
       {/* Navbar minimalista: Usuario, Rol Badge, Zona y Salir */}
-      <nav className="h-12 bg-[#0B0F17] border-b border-[#1E2530] px-5 flex items-center justify-between gap-4 shrink-0">
+      <nav className="h-12 bg-[#0B0F17] border-b border-slate-800 px-5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-4 min-w-0">
           <div className="flex items-center gap-2 text-xs shrink-0">
             <User size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="text-[#10B981]" />
-            <span className="text-zinc-400 font-bold uppercase text-[10px]">USUARIO:</span>
+            <span className="text-slate-400 font-bold uppercase text-[11px]">USUARIO:</span>
             <span className="font-bold text-white">{user.nombre_usuario}</span>
             {isEncargado && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-[10px] tracking-wider uppercase">
-                <ShieldCheck size={12} strokeWidth={2} aria-hidden="true" focusable="false" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/45 text-emerald-300 font-bold text-[11px] tracking-wider uppercase">
+                <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>ENCARGADO</span>
               </span>
             )}
           </div>
 
-          <div className="h-4 w-[1px] bg-[#1E2530] shrink-0" />
+          <div className="h-4 w-[1px] bg-slate-700 shrink-0" />
 
           <div className="flex items-center gap-2 text-xs shrink-0">
             <MapPin size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="text-[#10B981]" />
-            <span className="text-zinc-400 font-bold uppercase text-[10px]">ZONA:</span>
-            <span className="font-bold text-[#10B981]">{zonaLabelNav}</span>
+            <span className="text-slate-400 font-bold uppercase text-[11px]">ZONA:</span>
+            <span className="font-bold text-emerald-300">{zonaLabelNav}</span>
           </div>
         </div>
 
@@ -2297,7 +2304,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
           <button
             type="button"
             onClick={handleLogout}
-            className="h-8 px-3 rounded-md bg-transparent hover:bg-red-950/50 border border-[#263042] hover:border-red-500/50 text-zinc-200 hover:text-red-300 text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0"
+            className="h-8 px-3 rounded-md bg-transparent hover:bg-red-950/50 border border-slate-500 hover:border-red-400/75 text-slate-100 hover:text-red-200 text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17] shrink-0"
           >
             <LogOut size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
             <span>Salir</span>
@@ -2411,14 +2418,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleTargetDrop(e, colTarget)}
-                    className={`h-full min-h-[220px] md:min-h-0 min-w-0 overflow-hidden rounded-2xl ui-stroke-dashed flex flex-col transition-[padding,border-color,background-color] ${SMOOTH_EASE} ${
-                      isColExpanded ? 'p-3' : 'p-2'
-                    } ${isOver ? col.borderOver : col.borderIdle}`}
+                    className={`h-full min-h-[220px] md:min-h-0 min-w-0 overflow-hidden rounded-2xl p-2.5 flex flex-col transition-[border-color,background-color] ${SMOOTH_EASE} ${
+                      isOver ? `ui-stroke-dashed ${col.borderOver}` : `border ${col.borderIdle}`
+                    }`}
                   >
                     {/* Header de Contenedor con subtítulo explícito de zona */}
                     <div
                       title={sideSubtitle}
-                      className="flex flex-col pb-2 mb-2.5 ui-divider-dashed-subtle-b border-[#1A2232] shrink-0"
+                      className="flex flex-col pb-2 mb-2.5 border-b border-slate-800 shrink-0"
                     >
                       <div className="flex items-center justify-between gap-1">
                         <h2
@@ -2444,7 +2451,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                             : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                         }`}
                       >
-                        <span className="overflow-hidden min-h-0 text-[11px] text-zinc-400 leading-tight truncate">
+                        <span className="overflow-hidden min-h-0 text-[11px] text-slate-400 leading-tight truncate">
                           {sideSubtitle}
                         </span>
                       </div>
@@ -2476,7 +2483,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5 no-scrollbar"
                     >
                       {items.length === 0 ? (
-                        <div className="h-full min-h-[120px] flex flex-col items-center justify-center text-center px-1 text-zinc-400 text-xs">
+                        <div className="h-full min-h-[120px] flex flex-col items-center justify-center text-center px-1 text-slate-400 text-xs">
                           <span>Sin unidades</span>
                           <div
                             aria-hidden={!isColExpanded}
@@ -2486,7 +2493,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[11px] text-zinc-400/80">
+                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-400">
                               Arrastrá una unidad acá
                             </span>
                           </div>
@@ -2552,31 +2559,35 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 }
               }}
               onDrop={(e) => handleTargetDrop(e, holdTarget)}
-              className={`w-full shrink-0 rounded-2xl ui-stroke-dashed transition-[border-color,background-color] ${SMOOTH_EASE} flex flex-col overflow-hidden h-auto ${
-                isOverHold ? HOLD_CONFIG.borderOver : HOLD_CONFIG.borderIdle
+              className={`w-full shrink-0 rounded-2xl transition-[border-color,background-color] ${SMOOTH_EASE} flex flex-col overflow-hidden h-auto ${
+                isOverHold
+                  ? `ui-stroke-dashed ${HOLD_CONFIG.borderOver}`
+                  : `border ${HOLD_CONFIG.borderIdle}`
               }`}
             >
-              {/* Header con indicativo de hover + subtítulo explícito de zona */}
-              <div
+              {/* Header semántico accesible + subtítulo explícito de zona */}
+              <button
+                type="button"
+                aria-expanded={isHoldExpanded}
                 onClick={() => setIsHoldHovered((prev) => !prev)}
-                className="min-h-[36px] py-1 px-4 flex items-center justify-between gap-3 ui-divider-dashed-subtle-b border-[#1A2232] bg-[#0A0E15]/95 shrink-0 cursor-pointer select-none"
+                className="w-full min-h-[40px] py-1.5 px-4 flex items-center justify-between gap-3 border-b border-slate-800 bg-[#0A0E15]/95 hover:bg-slate-900/70 shrink-0 cursor-pointer select-none text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
               >
                 <div className="flex items-baseline gap-2.5 min-w-0">
                   <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase shrink-0">
                     {HOLD_CONFIG.title}
                   </h2>
-                  <span className="text-[11px] text-zinc-400 truncate">
+                  <span className="text-[11px] text-slate-400 truncate">
                     Unidades con tareas pendientes para {zonaLabelNav}
                   </span>
                 </div>
 
                 <span
                   key={`hold-count-${holdItems.length}`}
-                  className={`animate-counter-bump font-numeric tabular-nums text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 ${HOLD_CONFIG.countClass}`}
+                  className={`animate-counter-bump font-numeric tabular-nums text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 shrink-0 ${HOLD_CONFIG.countClass}`}
                 >
                   {holdItems.length}
                 </span>
-              </div>
+              </button>
 
               {/* Drop hint suave al arrastrar sobre HOLD */}
               <div
@@ -2588,22 +2599,22 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 }`}
               >
                 <div className="overflow-hidden min-h-0">
-                  <div className="px-3 py-1.5 rounded-lg ui-stroke-dashed-subtle border-amber-400/40 bg-amber-500/10 text-[11px] font-semibold text-center text-amber-200">
+                  <div className="px-3 py-1.5 rounded-lg ui-stroke-dashed-subtle border-amber-400/50 bg-amber-500/10 text-[11px] font-semibold text-center text-amber-200">
                     {HOLD_CONFIG.dropHint}
                   </div>
                 </div>
               </div>
 
-              {/* Lista Horizontal de Cards Independientes */}
+              {/* Lista Horizontal de Cards Independientes (hover individual sin empujar tarjetas vecinas) */}
               <div
                 ref={setHoldScrollRef}
                 onWheel={handleHoldWheel}
                 className={`px-3 py-2 flex flex-row gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar ${
-                  holdItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+                  holdItems.length === 0 ? 'min-h-[92px] items-center justify-center' : 'items-start'
                 }`}
               >
                 {holdItems.length === 0 ? (
-                  <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xs">
+                  <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
                     <span>Sin unidades preasignadas</span>
                   </div>
                 ) : isEncargado ? (
@@ -2626,7 +2637,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                             : undefined
                         }
                         layout="horizontal"
-                        isContainerHovered={isHoldExpanded}
+                        isContainerHovered={false}
                         isBusy={Boolean(busyIds[item.id])}
                         currentUserId={user?.id}
                         isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
@@ -2645,12 +2656,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     return (
                       <>
                         <div className="flex flex-col gap-1.5 shrink-0">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 px-1">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 px-1">
                             Mis asignaciones ({myHoldItems.length})
                           </span>
                           <div className="flex flex-row gap-2.5 items-start">
                             {myHoldItems.length === 0 ? (
-                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-emerald-500/30 bg-emerald-500/5 flex items-center text-[11px] text-zinc-300 whitespace-nowrap">
+                              <div className="min-h-[92px] px-3 rounded-lg border border-dashed border-emerald-500/40 bg-emerald-500/5 flex items-center text-xs text-slate-300 whitespace-nowrap">
                                 Sin asignaciones propias
                               </div>
                             ) : (
@@ -2660,17 +2671,17 @@ export const TallerLoginTerminalPage: React.FC = () => {
                         </div>
 
                         <div
-                          className="self-stretch w-px bg-[#1E293B] mx-1 shrink-0"
+                          className="self-stretch w-px bg-slate-700 mx-1 shrink-0"
                           aria-hidden="true"
                         />
 
                         <div className="flex flex-col gap-1.5 shrink-0">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 px-1">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 px-1">
                             {zoneHoldSectionLabel} ({zoneHoldItems.length})
                           </span>
                           <div className="flex flex-row gap-2.5 items-start">
                             {zoneHoldItems.length === 0 ? (
-                              <div className="h-[68px] px-3 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 flex items-center text-[11px] text-zinc-300 whitespace-nowrap">
+                              <div className="min-h-[92px] px-3 rounded-lg border border-dashed border-amber-500/40 bg-amber-500/5 flex items-center text-xs text-slate-300 whitespace-nowrap">
                                 Sin otras unidades en {zoneHoldSectionLabel}
                               </div>
                             ) : (
@@ -2692,7 +2703,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                           : undefined
                       }
                       layout="horizontal"
-                      isContainerHovered={isHoldExpanded}
+                      isContainerHovered={false}
                       isBusy={Boolean(busyIds[item.id])}
                       currentUserId={user?.id}
                       isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}

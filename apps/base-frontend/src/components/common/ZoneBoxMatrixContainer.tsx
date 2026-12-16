@@ -65,7 +65,7 @@ export interface ZoneBoxMatrixContainerProps {
   onClearDragOver?: (target?: ZoneDropTarget) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
   onUndoCard?: (item: TallerCardItem) => void;
-  onDragStart?: (e: React.DragEvent<HTMLDivElement>, item: TallerCardItem) => void;
+  onDragStart?: (e: React.DragEvent<HTMLElement>, item: TallerCardItem) => void;
   onDragEnd?: () => void;
   canManageOperarios?: boolean;
   currentUserId?: string | null;
@@ -90,7 +90,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
   slots,
   circuitosTimelines,
   colSpanClass = 'min-w-0',
-  borderIdle = 'border-emerald-500/30 bg-[#0A0E15]/80',
+  borderIdle = 'border-slate-700 bg-[#0A0E15]/80',
   borderOver = 'border-emerald-400 bg-emerald-500/10',
   countClass = 'text-emerald-300',
   defaultDropBoxId = null,
@@ -300,6 +300,13 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         data-drag-card="true"
         draggable={Boolean(canManageOperarios && !isBusy)}
         disabled={isBusy}
+        aria-label={
+          canManageOperarios
+            ? `Reasignar operario ${op.nombre_usuario}`
+            : `Operario ${op.nombre_usuario}`
+        }
+        aria-haspopup={canManageOperarios ? 'menu' : undefined}
+        aria-expanded={canManageOperarios ? isMenuOpen : undefined}
         title={
           canManageOperarios
             ? 'Arrastrá a otro box (adentro o afuera) o hacé clic para reasignar'
@@ -328,24 +335,42 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
           setDragOverOperarioBoxId(null);
         }}
         onClick={(e) => handleOperarioChipClick(e, op, sourceBoxId)}
-        className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold uppercase tracking-wide transition-[background-color,border-color,color,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none ${
+        className={`inline-flex items-center gap-1.5 min-h-[28px] max-w-full px-2.5 py-1 rounded-md border text-xs font-mono font-semibold uppercase tracking-wide transition-[background-color,border-color,color,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0A0E15] ${
           recentlyMovedOpId === op.id ? 'animate-chip-land ring-1 ring-sky-400/70' : ''
         } ${
           isMenuOpen
             ? 'border-sky-400 bg-sky-500/20 text-sky-100 scale-[1.03]'
             : isBeingDragged
             ? 'border-sky-400/70 bg-sky-500/15 text-sky-200 opacity-50 scale-95'
-            : 'border-[#253047] bg-[#111827] hover:border-sky-400/60 hover:bg-[#172033] hover:-translate-y-px active:scale-95 text-zinc-200'
+            : 'border-slate-500 bg-[#111827] hover:border-sky-400/80 hover:bg-[#172033] hover:-translate-y-px active:scale-95 text-slate-100'
         } ${canManageOperarios && !isBusy ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'} ${
           isBusy ? 'opacity-60 cursor-wait' : ''
         }`}
       >
         {isBusy ? (
-          <Loader2 size={10} className="shrink-0 animate-spin text-sky-300" aria-hidden="true" />
+          <Loader2
+            size={14}
+            strokeWidth={2}
+            className="shrink-0 animate-spin text-sky-300"
+            aria-hidden="true"
+            focusable="false"
+          />
         ) : (
-          <GripVertical size={10} className="shrink-0 text-zinc-400" aria-hidden="true" />
+          <GripVertical
+            size={14}
+            strokeWidth={2}
+            className="shrink-0 text-slate-400"
+            aria-hidden="true"
+            focusable="false"
+          />
         )}
-        <User size={10} strokeWidth={1.75} className="shrink-0 text-sky-300" aria-hidden="true" />
+        <User
+          size={14}
+          strokeWidth={2}
+          className="shrink-0 text-sky-300"
+          aria-hidden="true"
+          focusable="false"
+        />
         <span className="truncate max-w-[115px]">{op.nombre_usuario}</span>
       </button>
     );
@@ -358,7 +383,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
     if (canManageOperarios) {
       return (
         <div
-          className={`h-full ${minHeightClass} flex items-center justify-center text-center px-2 text-zinc-500/50 text-[11px] pointer-events-none select-none`}
+          className={`h-full ${minHeightClass} flex items-center justify-center text-center px-2 text-slate-400 text-[11px] pointer-events-none select-none`}
         >
           <span>Sin unidades</span>
         </div>
@@ -368,7 +393,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
     if (list.length === 0) {
       return (
         <div
-          className={`h-full ${minHeightClass} flex items-center justify-center text-center px-2 text-zinc-500/60 text-[11px] pointer-events-none select-none`}
+          className={`h-full ${minHeightClass} flex items-center justify-center text-center px-2 text-slate-400 text-[11px] pointer-events-none select-none`}
         >
           <span>Sin operarios</span>
         </div>
@@ -377,19 +402,19 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
 
     return (
       <div
-        className={`h-full ${minHeightClass} flex flex-col items-center justify-center gap-1 px-2 py-1 pointer-events-none select-none opacity-45`}
+        className={`h-full ${minHeightClass} flex flex-col items-center justify-center gap-1.5 px-2 py-1 pointer-events-none select-none`}
       >
         {list.map((op) => (
           <div
             key={op.id}
-            className="inline-flex items-center justify-center gap-1.5 max-w-full text-[11px] font-mono font-semibold uppercase tracking-wide text-zinc-300"
+            className="inline-flex items-center justify-center gap-1.5 max-w-full text-[11px] font-mono font-semibold uppercase tracking-wide text-slate-400"
           >
             <User
-              size={12}
-              strokeWidth={1.75}
+              size={14}
+              strokeWidth={2}
               aria-hidden="true"
               focusable="false"
-              className="shrink-0 text-zinc-400"
+              className="shrink-0 text-slate-400"
             />
             <span className="truncate">{op.nombre_usuario}</span>
           </div>
@@ -452,18 +477,18 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
               onTargetDrop?.(e, sectionFallbackTarget);
             }
       }
-      className={`h-full min-h-[280px] md:min-h-0 min-w-0 rounded-2xl ui-stroke-dashed p-3.5 flex flex-col transition-colors ${colSpanClass} ${
-        isOverSection ? borderOver : borderIdle
+      className={`h-full min-h-[280px] md:min-h-0 min-w-0 rounded-2xl p-3.5 flex flex-col transition-colors ${colSpanClass} ${
+        isOverSection ? `ui-stroke-dashed ${borderOver}` : `border ${borderIdle}`
       }`}
     >
       {/* Header de Contenedor: Label Relacional de la Zona + Subtítulo explícito + Operarios sin box */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 ui-divider-dashed-subtle-b border-[#1A2232] shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
           <div className="flex flex-col min-w-0">
             <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase truncate leading-tight">
               {zoneLabel}
             </h2>
-            <span className="text-[11px] text-zinc-400 truncate leading-tight mt-0.5">
+            <span className="text-[11px] text-slate-400 truncate leading-tight mt-0.5">
               {zoneSubtitle || `Trabajando en boxes de ${zoneLabel}`}
             </span>
           </div>
@@ -479,17 +504,17 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 }
               }}
               onDrop={(e) => handleOperarioBoxDrop(e, null)}
-              className={`inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded-lg ui-stroke-dashed-subtle transition-colors ${
+              className={`inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg ui-stroke-dashed-subtle transition-colors ${
                 dragOverOperarioBoxId === '__SIN_BOX__'
                   ? 'border-sky-400 bg-sky-500/20'
-                  : 'border-zinc-700/80 bg-[#0D131F]'
+                  : 'border-slate-600 bg-[#0D131F]'
               }`}
             >
-              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
                 Sin box:
               </span>
               {unassignedOperarios.length === 0 ? (
-                <span className="text-[10px] text-sky-300 font-semibold">
+                <span className="text-[11px] text-sky-300 font-semibold">
                   Soltar para quitar box
                 </span>
               ) : (
@@ -507,11 +532,11 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
         </span>
       </div>
 
-      {/* Matriz Relacional de Boxes Contenidos en la Zona (Dividers amarillos dashed 2px: Box | Box y ADENTRO / AFUERA) */}
+      {/* Matriz Relacional de Boxes Contenidos en la Zona (Dividers neutros: Box | Box y ADENTRO / AFUERA) */}
       <div
         ref={setMatrixScrollRef}
         onWheel={handleMatrixWheel}
-        className="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden divide-x-2 divide-dashed divide-amber-400/70 no-scrollbar"
+        className="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden divide-x divide-slate-700 no-scrollbar"
       >
         {slots.map((slot) => {
           const targetAdentro = resolveTarget(slot.boxId, 'adentro');
@@ -582,15 +607,17 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
               }`}
             >
               {/* Encabezado de Box + Operarios asignados al box */}
-              <div className="px-2.5 pb-2 flex flex-col items-center gap-1.5 shrink-0">
-                <h3 className="font-numeric font-bold text-lg tracking-wide text-white tabular-nums truncate">
-                  {slot.boxName}
-                </h3>
+              <div className="px-2.5 pb-2 flex flex-col items-start gap-2 shrink-0">
+                <div className="w-full flex items-center justify-between gap-2 min-w-0">
+                  <h3 className="font-numeric font-bold text-lg tracking-wide text-white tabular-nums truncate">
+                    {slot.boxName}
+                  </h3>
+                </div>
 
                 {canManageOperarios && slot.boxId !== null && (
-                  <div className="w-full flex flex-wrap items-center justify-center gap-1 min-h-[22px]">
+                  <div className="w-full flex flex-wrap items-center justify-start gap-2 min-h-[28px]">
                     {(slot.operarios || []).length === 0 ? (
-                      <span className="text-[10px] font-mono text-zinc-500/75 select-none">
+                      <span className="text-[11px] font-mono text-slate-400 select-none">
                         Sin operario
                       </span>
                     ) : (
@@ -608,7 +635,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   }`}
                 >
                   <div className="overflow-hidden min-h-0">
-                    <div className="w-full px-2 py-0.5 rounded-md ui-stroke-dashed-subtle border-sky-400/60 bg-sky-500/15 text-[10px] font-semibold text-center text-sky-200">
+                    <div className="w-full px-2 py-1 rounded-md ui-stroke-dashed-subtle border-sky-400/70 bg-sky-500/15 text-[11px] font-semibold text-center text-sky-200">
                       Mover operario a {slot.boxName}
                     </div>
                   </div>
@@ -675,35 +702,35 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 aria-disabled={!adentroDisponible}
                 className={`flex-[65] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-t-lg ${
                   !allowsAdentro
-                    ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    ? 'bg-slate-900/60 cursor-not-allowed'
                     : adentroFull
-                    ? 'bg-zinc-900/35'
+                    ? 'bg-slate-900/40'
                     : isOverAdentro
                     ? 'bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60'
                     : 'bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1.5 shrink-0">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-widest text-slate-300">
                     <span
                       aria-hidden="true"
                       title={adentroDisponible ? 'Lugar disponible' : 'Sin lugar disponible'}
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        adentroDisponible ? 'bg-emerald-400' : 'bg-zinc-600'
+                        adentroDisponible ? 'bg-emerald-400' : 'bg-slate-500'
                       }`}
                     />
                     <span>ADENTRO</span>
                   </span>
                   {!allowsAdentro ? (
-                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400">
                       NO DISP.
                     </span>
                   ) : adentroFull ? (
-                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400">
                       COMPLETO
                     </span>
                   ) : (
-                    <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
+                    <span className="font-numeric tabular-nums text-[11px] font-semibold text-slate-300">
                       {slot.adentro.length}
                     </span>
                   )}
@@ -718,7 +745,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   }`}
                 >
                   <div className="overflow-hidden min-h-0">
-                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-emerald-400/50 bg-emerald-500/10 text-[10px] font-semibold text-center text-emerald-200">
+                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-emerald-400/60 bg-emerald-500/10 text-[11px] font-semibold text-center text-emerald-200">
                       Soltar en {slot.boxName} · Adentro
                     </div>
                   </div>
@@ -734,7 +761,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 >
                   {slot.adentro.length === 0 ? (
                     !allowsAdentro ? (
-                      <div className="h-full min-h-[72px] rounded-lg border border-dashed border-zinc-700/40 flex items-center justify-center text-[11px] font-mono text-zinc-500 select-none">
+                      <div className="h-full min-h-[72px] rounded-lg border border-dashed border-slate-700 flex items-center justify-center text-[11px] font-mono text-slate-400 select-none">
                         No disponible
                       </div>
                     ) : (
@@ -767,8 +794,8 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 </DragScrollContainer>
               </div>
 
-              {/* Línea Divisoria Horizontal en Amarillo Dashed 2px: ADENTRO / AFUERA */}
-              <div className="ui-divider-dashed-t border-amber-400/70 shrink-0" />
+              {/* Línea Divisoria Horizontal Neutra: ADENTRO / AFUERA */}
+              <div className="border-t border-dashed border-slate-600 shrink-0" />
 
               {/* Mitad Inferior: AFUERA (35%) */}
               <div
@@ -830,35 +857,35 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 aria-disabled={!afueraDisponible}
                 className={`flex-[35] min-h-0 flex flex-col px-2 py-1.5 transition-colors rounded-b-lg ${
                   !allowsAfuera
-                    ? 'bg-zinc-900/50 opacity-55 cursor-not-allowed'
+                    ? 'bg-slate-900/60 cursor-not-allowed'
                     : afueraFull
-                    ? 'bg-zinc-900/35'
+                    ? 'bg-slate-900/40'
                     : isOverAfuera
                     ? 'bg-amber-500/10 ring-1 ring-inset ring-amber-400/60'
                     : 'bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1.5 shrink-0">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-widest text-slate-300">
                     <span
                       aria-hidden="true"
                       title={afueraDisponible ? 'Lugar disponible' : 'Sin lugar disponible'}
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        afueraDisponible ? 'bg-emerald-400' : 'bg-zinc-600'
+                        afueraDisponible ? 'bg-emerald-400' : 'bg-slate-500'
                       }`}
                     />
                     <span>AFUERA</span>
                   </span>
                   {!allowsAfuera ? (
-                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400">
                       NO DISP.
                     </span>
                   ) : afueraFull ? (
-                    <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+                    <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400">
                       COMPLETO
                     </span>
                   ) : (
-                    <span className="font-numeric tabular-nums text-[10px] font-semibold text-zinc-400">
+                    <span className="font-numeric tabular-nums text-[11px] font-semibold text-slate-300">
                       {slot.afuera.length}
                     </span>
                   )}
@@ -873,7 +900,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                   }`}
                 >
                   <div className="overflow-hidden min-h-0">
-                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-amber-400/50 bg-amber-500/10 text-[10px] font-semibold text-center text-amber-200">
+                    <div className="px-2 py-1 rounded-lg ui-stroke-dashed-subtle border-amber-400/60 bg-amber-500/10 text-[11px] font-semibold text-center text-amber-200">
                       Soltar en {slot.boxName} · Afuera
                     </div>
                   </div>
@@ -889,7 +916,7 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                 >
                   {slot.afuera.length === 0 ? (
                     !allowsAfuera ? (
-                      <div className="h-full min-h-[56px] rounded-lg border border-dashed border-zinc-700/40 flex items-center justify-center text-[11px] font-mono text-zinc-500 select-none">
+                      <div className="h-full min-h-[56px] rounded-lg border border-dashed border-slate-700 flex items-center justify-center text-[11px] font-mono text-slate-400 select-none">
                         No disponible
                       </div>
                     ) : (
@@ -930,22 +957,25 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
       {canManageOperarios && openOperarioMenu && (
         <div
           ref={menuRef}
+          role="menu"
+          aria-label={`Mover a box a ${openOperarioMenu.operario.nombre_usuario}`}
           style={{ top: openOperarioMenu.top, left: openOperarioMenu.left }}
-          className="animate-popover-in origin-top fixed z-50 w-[212px] rounded-xl border border-[#2A354A] bg-[#0F1521] shadow-2xl p-1.5"
+          className="animate-popover-in origin-top fixed z-50 w-[220px] rounded-xl border border-slate-600 bg-[#0F1521] shadow-2xl p-1.5"
         >
-          <div className="px-2 py-1 border-b border-[#1E2738] mb-1">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
+          <div className="px-2.5 py-1.5 border-b border-slate-700 mb-1.5">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400 truncate">
               Mover a box · {openOperarioMenu.operario.nombre_usuario}
             </p>
           </div>
 
-          <div className="max-h-[190px] overflow-y-auto space-y-0.5 no-scrollbar">
+          <div className="max-h-[210px] overflow-y-auto space-y-1.5 no-scrollbar">
             {menuBoxSlots.map((b) => {
               const isCurrent = openOperarioMenu.sourceBoxId === b.boxId;
               return (
                 <button
                   key={b.boxId}
                   type="button"
+                  role="menuitem"
                   disabled={isCurrent}
                   onClick={() => {
                     const opId = openOperarioMenu.operario.id;
@@ -955,14 +985,22 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
                       onMoveOperarioToBox?.(opId, b.boxId);
                     }
                   }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono transition-colors ${
+                  className={`w-full min-h-[32px] flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0F1521] ${
                     isCurrent
                       ? 'bg-sky-500/15 text-sky-200 cursor-default'
-                      : 'text-zinc-200 hover:bg-[#192234]'
+                      : 'text-slate-100 hover:bg-[#192234] cursor-pointer'
                   }`}
                 >
                   <span className="truncate">{b.boxName}</span>
-                  {isCurrent && <Check size={12} className="shrink-0 text-sky-300" />}
+                  {isCurrent && (
+                    <Check
+                      size={14}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="shrink-0 text-sky-300"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -970,13 +1008,14 @@ export const ZoneBoxMatrixContainer: React.FC<ZoneBoxMatrixContainerProps> = ({
             {openOperarioMenu.sourceBoxId !== null && (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   const opId = openOperarioMenu.operario.id;
                   setOpenOperarioMenu(null);
                   triggerChipLand(opId);
                   onMoveOperarioToBox?.(opId, null);
                 }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 mt-1 border-t border-[#1E2738] rounded-b-lg text-xs font-mono text-amber-300 hover:bg-amber-500/10 transition-colors"
+                className="w-full min-h-[32px] flex items-center justify-between px-3 py-1.5 mt-1 border-t border-slate-700 rounded-b-lg text-xs font-mono text-amber-300 hover:bg-amber-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#0F1521]"
               >
                 <span>Quitar box (Sin box)</span>
               </button>

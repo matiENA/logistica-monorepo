@@ -2,7 +2,24 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/api/apiClient';
 import { queryKeys } from '@/api/queryKeys';
-import { Search, ExternalLink } from 'lucide-react';
+import { Search, ExternalLink, CheckCircle2 } from 'lucide-react';
+
+const formatEgresoDateTime = (val) => {
+  if (!val) return '';
+  try {
+    const d = new Date(val);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return '';
+  }
+};
 
 const formatDate = (val) => {
   if (!val) return '—';
@@ -164,7 +181,29 @@ export const FlotaModule = ({ onNavigateToIndividual }) => {
             <tbody>
               {filteredUnidades.map((u) => (
                 <tr key={u.unidad_id}>
-                  <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{u.tractor || '—'}</td>
+                  <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+                    <div className="flota-tractor-cell">
+                      <span>{u.tractor || '—'}</span>
+                      {u.base_terminado && (
+                        <span
+                          className="badge-base-terminado"
+                          title={
+                            u.base_egreso_at
+                              ? `Último circuito terminado en Base (${formatEgresoDateTime(u.base_egreso_at)})`
+                              : 'Último circuito terminado en Base'
+                          }
+                          aria-label={
+                            u.base_egreso_at
+                              ? `Terminado en Base el ${formatEgresoDateTime(u.base_egreso_at)}`
+                              : 'Terminado en Base'
+                          }
+                        >
+                          <CheckCircle2 size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>TERMINADO</span>
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td style={{ fontFamily: 'var(--font-mono)' }}>{u.semi || '—'}</td>
                   <td style={{ textAlign: 'center' }}>
                     {u.chofer_id ? (

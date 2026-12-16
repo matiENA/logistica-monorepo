@@ -37,8 +37,8 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
   if (!loading && terminados.length === 0) {
     return (
       <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-3 shadow-xs">
-        <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300">
-          <CheckCircle2 className="w-6 h-6" strokeWidth={2} aria-hidden="true" />
+        <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-600 dark:text-slate-300">
+          <CheckCircle2 className="w-6 h-6" strokeWidth={2} aria-hidden="true" focusable="false" />
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -84,92 +84,93 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
             data-qr-card-id={card.proceso_id}
             className={`w-full text-left rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-2.5 transition-all ${
               isFocused
-                ? 'ring-2 ring-emerald-500 border-emerald-500 dark:border-emerald-400'
+                ? 'ring-2 ring-[#047857] border-[#047857] dark:ring-emerald-400 dark:border-emerald-400'
                 : hasOwnOpenTask
-                ? 'border-amber-400 dark:border-amber-500/80'
+                ? 'border-amber-600/80 dark:border-amber-400/70'
                 : isEntregado
-                ? 'border-sky-300 dark:border-sky-700/80 hover:border-sky-500'
+                ? 'border-sky-700/70 dark:border-sky-400/70 hover:border-sky-600 dark:hover:border-sky-300'
                 : nextDestName
-                ? 'border-amber-300 dark:border-amber-700/70 hover:border-amber-500'
-                : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
+                ? 'border-amber-600/80 dark:border-amber-400/70 hover:border-amber-700 dark:hover:border-amber-300'
+                : 'border-slate-400 dark:border-slate-600 hover:border-slate-500 dark:hover:border-slate-400'
             }`}
           >
             <button
               type="button"
               onClick={() => onSelectTerminado(card)}
-              className="w-full text-left space-y-2.5 cursor-pointer active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 rounded-xl"
+              className="w-full text-left space-y-2.5 cursor-pointer active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] rounded-xl"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap min-w-0 text-[11px]">
-                  <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap min-w-0 text-xs">
+                  <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-[#065F46] dark:text-emerald-300">
+                    <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
                     <span>{card.box_name || 'Terminado'}</span>
                   </span>
 
                   {hasOwnOpenTask && (
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    <span className="font-mono text-[11.5px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
                       · Tarea pendiente
                     </span>
                   )}
 
                   {isEntregado && nextDestName ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-sky-700 dark:text-sky-300">
-                      <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 font-medium text-sky-800 dark:text-sky-300 flex-wrap">
+                      <Send size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
+                      <span>Entregado</span>
+                      <ArrowRight size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
                       <span>
-                        Entregado → {nextDestName}
+                        {nextDestName}
                         {card.entregado_at ? ` · ${formatFinishTime(card.entregado_at)}` : ''}
                       </span>
                     </span>
                   ) : nextDestName ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
-                      <ArrowRight className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-300">
+                      <ArrowRight size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
                       <span>Siguiente: {nextDestName}</span>
                     </span>
                   ) : null}
                 </div>
 
-                <CardTimestamp
-                  iso={tzMeta.iso}
-                  theme="auto"
-                  size="sm"
-                  minimalRepose
-                  title={tzMeta.tooltip}
-                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {hasTractor && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/80 text-xs font-mono font-bold text-[#0F172A] dark:text-slate-100 leading-none"
+                    >
+                      <QrCode size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                      <span>QR</span>
+                    </span>
+                  )}
+                  <CardTimestamp
+                    iso={tzMeta.iso}
+                    theme="auto"
+                    size="sm"
+                    minimalRepose
+                    title={tzMeta.tooltip}
+                  />
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex flex-wrap items-end gap-2 min-w-0 flex-1">
-                  {hasTractor && (
-                    <UnitLicensePlate
-                      plate={card.tractor_plate}
-                      label="Tractor"
-                      size="sm"
-                      numberValue={card.tractor_n}
-                    />
-                  )}
-                  {hasSemi && (
-                    <UnitLicensePlate
-                      plate={card.semi_plate}
-                      label="Semi"
-                      size="sm"
-                      numberValue={card.semi_n}
-                    />
-                  )}
-                </div>
-
+              <div className="flex flex-wrap items-end gap-2 min-w-0">
                 {hasTractor && (
-                  <div
-                    aria-hidden="true"
-                    className="w-12 h-12 rounded-xl bg-slate-50 dark:bg-white border border-slate-300 flex flex-col items-center justify-center text-slate-950 shrink-0"
-                  >
-                    <QrCode className="w-6 h-6" strokeWidth={2} />
-                    <span className="text-[9px] font-mono font-bold leading-none mt-0.5">QR</span>
-                  </div>
+                  <UnitLicensePlate
+                    plate={card.tractor_plate}
+                    label="Tractor"
+                    size="sm"
+                    numberValue={card.tractor_n}
+                  />
+                )}
+                {hasSemi && (
+                  <UnitLicensePlate
+                    plate={card.semi_plate}
+                    label="Semi"
+                    size="sm"
+                    numberValue={card.semi_n}
+                  />
                 )}
               </div>
 
               {(notesCount > 0 || isEntregado) && (
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                   <div className="flex items-center gap-1.5 min-w-0">
                     {isEntregado && (
                       <span className="truncate text-sky-800 dark:text-sky-300 font-medium">
@@ -180,7 +181,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
 
                   {notesCount > 0 && (
                     <span className="inline-flex items-center gap-1 font-numeric shrink-0">
-                      <MessageSquare className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                      <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                       <span>{notesCount}</span>
                     </span>
                   )}

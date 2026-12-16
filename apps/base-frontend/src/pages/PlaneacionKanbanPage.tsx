@@ -1052,9 +1052,15 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
   if (authStatus === 'checking') {
     return (
-      <div className="min-h-screen w-full bg-[#EDEDED] text-zinc-950 flex items-center justify-center p-4 select-none">
-        <div className="flex flex-col items-center gap-3 text-zinc-700">
-          <RefreshCw className="w-7 h-7 animate-spin text-zinc-950" />
+      <div className="min-h-screen w-full bg-[#F1F5F9] text-[#0F172A] flex items-center justify-center p-4 select-none">
+        <div className="flex flex-col items-center gap-3 text-slate-700">
+          <RefreshCw
+            size={28}
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+            className="animate-spin text-[#0F172A]"
+          />
           <span className="text-sm font-bold font-mono">
             Verificando sesión de Coordinación...
           </span>
@@ -1068,9 +1074,9 @@ export const PlaneacionKanbanPage: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col select-none bg-[#EDEDED] text-zinc-950 font-sans">
+    <div className="flex-1 min-h-0 flex flex-col select-none bg-[#F1F5F9] text-[#0F172A] font-sans">
       {/* Header Coordinación · UI Design System compliant */}
-      <header className="w-full px-4 md:px-6 py-2 flex items-center justify-between min-h-[48px] shrink-0 bg-[#EDEDED] border-b border-zinc-300/80">
+      <header className="w-full px-4 md:px-6 py-2 flex items-center justify-between min-h-[52px] shrink-0 bg-[#F1F5F9] border-b border-slate-300">
         {/* Controles Izquierda: Buscador + Contador */}
         <div className="flex items-center gap-2">
           <div className="relative">
@@ -1079,7 +1085,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
               strokeWidth={2}
               aria-hidden="true"
               focusable="false"
-              className="text-zinc-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             />
             <input
               type="text"
@@ -1087,12 +1093,12 @@ export const PlaneacionKanbanPage: React.FC = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Patente, box o zona..."
               aria-label="Buscar unidad por patente, box o zona"
-              className="h-8 pl-8 pr-3 bg-white border border-zinc-400 rounded-full text-xs text-zinc-950 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1 w-48 sm:w-56 md:w-64 transition-all"
+              className="h-9 sm:h-8 pl-8 pr-3 bg-white border border-slate-500 rounded-lg text-[13px] text-[#0F172A] placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 w-48 sm:w-56 md:w-64 transition-all"
             />
           </div>
 
           <span
-            className="hidden sm:inline-flex items-center h-8 text-[11px] font-mono font-bold px-2.5 rounded-full ui-stroke-dashed-subtle border-zinc-400 text-zinc-800 select-none"
+            className="hidden sm:inline-flex items-center h-8 text-xs font-mono font-bold px-2.5 rounded-lg bg-white border border-slate-400 text-slate-800 select-none"
             title="Unidades activas en planta"
           >
             {activosCount} activas
@@ -1101,19 +1107,19 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
         {/* Controles Derecha: Primary CTA (+ Ingresar Unidad) + Sesión */}
         <div className="flex items-center gap-2">
-          {/* Primary Action Button (btn-sm, height 32px, WCAG compliant >= 4.5:1) */}
+          {/* Primary Action Button (btn-sm, height 32px desktop / 36px mobile, WCAG compliant >= 4.5:1) */}
           <button
             type="button"
             onClick={() => setIsNewIngresoOpen(true)}
-            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-full bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 active:scale-[0.98] border border-transparent transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
+            className="h-9 sm:h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-700 text-white text-[13px] font-bold hover:bg-emerald-800 active:scale-[0.98] border border-transparent transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
           >
-            <Plus size={16} strokeWidth={2.25} aria-hidden="true" focusable="false" />
+            <Plus size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
             <span>Ingresar Unidad</span>
           </button>
 
           {/* Sesión de Coordinación (Top Right: usuario + botón salir) */}
           <div className="flex items-center gap-2 pl-1">
-            <span className="hidden md:inline-block text-xs font-semibold text-zinc-900 tracking-tight font-mono select-none">
+            <span className="hidden md:inline-block text-xs font-semibold text-[#0F172A] tracking-tight font-mono select-none">
               {coordUser.nombre_usuario}
             </span>
             <button
@@ -1121,7 +1127,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
               onClick={handleCoordLogout}
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
-              className="w-8 h-8 rounded-lg border border-transparent hover:border-red-300 text-zinc-700 hover:text-red-700 hover:bg-red-50/70 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+              className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg border border-transparent hover:border-red-300 text-slate-700 hover:text-red-700 hover:bg-red-50/80 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
             >
               <LogOut size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
             </button>
@@ -1138,14 +1144,20 @@ export const PlaneacionKanbanPage: React.FC = () => {
         >
           {isLoading ? (
             <div className="flex-1 flex items-center justify-center">
-              <div className="flex flex-col items-center gap-3 text-zinc-700">
-                <RefreshCw className="w-7 h-7 animate-spin text-zinc-950" />
+              <div className="flex flex-col items-center gap-3 text-slate-700">
+                <RefreshCw
+                  size={28}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                  className="animate-spin text-[#0F172A]"
+                />
                 <span className="text-sm font-bold">Cargando tablero de planeación...</span>
               </div>
             </div>
           ) : columns.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-zinc-600 gap-2">
-              <span className="text-sm font-bold">Todavía no hay zonas cargadas</span>
+            <div className="flex-1 flex flex-col items-center justify-center text-slate-600 gap-2">
+              <span className="text-sm font-bold text-[#0F172A]">Todavía no hay zonas cargadas</span>
               <span className="text-xs">Cuando se configuren las zonas y boxes vas a ver las columnas acá.</span>
             </div>
           ) : (
@@ -1245,17 +1257,17 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleDropOnZone(col.id, e)}
-                    className={`h-full flex flex-col min-h-0 shrink-0 pt-1.5 pb-2 ui-divider-dashed-r border-amber-400 transition-[width,padding,background-color,border-color] duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none will-change-[width] ${
-                      isZoneExpanded ? 'w-[348px] px-2.5' : 'w-[148px] px-1.5'
-                    } ${isDragOver ? 'bg-emerald-50/70 border-emerald-500' : ''}`}
+                    className={`h-full flex flex-col min-h-0 shrink-0 pt-1.5 pb-2 border-r border-slate-300 transition-[width,padding,background-color,border-color] duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none will-change-[width] ${
+                      isZoneExpanded ? 'w-[360px] px-2.5' : 'w-[156px] px-1.5'
+                    } ${isDragOver ? 'bg-emerald-50/80 border-r-emerald-600' : ''}`}
                   >
                     <div className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0">
-                      <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-zinc-950 lowercase font-mono truncate">
+                      <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-[#0F172A] lowercase font-mono truncate">
                         {col.title}
                       </h2>
                       <span
                         key={`col-count-${col.id}-${col.cards.length}`}
-                        className="animate-counter-bump text-xs font-mono font-bold text-zinc-800 bg-white border border-zinc-400/80 rounded-full px-2 py-0.5 shrink-0"
+                        className="animate-counter-bump text-xs font-mono font-bold text-[#0F172A] bg-white border border-slate-400 rounded-full px-2 py-0.5 shrink-0"
                       >
                         {col.cards.length}
                       </span>
@@ -1275,21 +1287,22 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           onClick={() => toggleZoneSection(col.id, 'TRABAJANDO')}
                           aria-expanded={isTrabajandoOpen}
                           title={`En boxes de ${col.title}`}
-                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+                          className="w-full min-h-[32px] flex flex-col justify-center px-1.5 py-1 rounded-md text-left select-none cursor-pointer hover:bg-slate-900/[0.05] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                          <div className="flex items-center justify-between gap-1 text-xs font-mono font-bold tracking-wider uppercase text-slate-800 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
                               <ChevronRight
-                                size={12}
-                                strokeWidth={2.25}
+                                size={16}
+                                strokeWidth={2}
                                 aria-hidden="true"
-                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                focusable="false"
+                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                                   isTrabajandoOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
                               <span className="truncate">TRABAJANDO</span>
                             </span>
-                            <span className="tabular-nums font-semibold shrink-0">{inicioCards.length}</span>
+                            <span className="tabular-nums font-bold shrink-0">{inicioCards.length}</span>
                           </div>
                           <div
                             aria-hidden={!isZoneExpanded}
@@ -1299,7 +1312,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
+                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               En boxes de {col.title}
                             </span>
                           </div>
@@ -1314,7 +1327,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
                             {inicioCards.length === 0 ? (
-                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                              <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
                               </div>
                             ) : (
@@ -1325,7 +1338,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       </div>
 
                       {/* DIVIDER */}
-                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70" />
+                      <div className="border-t border-slate-300" />
 
                       {/* 2. EN ESPERA (unificado: reservadas + preasignadas · colapsado por defecto) */}
                       <div
@@ -1336,7 +1349,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           isZoneExpanded ? 'p-1.5' : 'p-1'
                         } ${
                           dragOverPreasignadoZoneId === col.id
-                            ? 'bg-amber-100/70 border-amber-500 ring-2 ring-amber-400/40'
+                            ? 'bg-amber-100/75 border-amber-600 ring-2 ring-amber-500/40'
                             : 'border-transparent'
                         }`}
                       >
@@ -1345,21 +1358,22 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           onClick={() => toggleZoneSection(col.id, 'EN_ESPERA')}
                           aria-expanded={isEnEsperaOpen}
                           title={`Acercándose y preasignadas para ${col.title}`}
-                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+                          className="w-full min-h-[32px] flex flex-col justify-center px-1.5 py-1 rounded-md text-left select-none cursor-pointer hover:bg-slate-900/[0.05] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                          <div className="flex items-center justify-between gap-1 text-xs font-mono font-bold tracking-wider uppercase text-slate-800 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
                               <ChevronRight
-                                size={12}
-                                strokeWidth={2.25}
+                                size={16}
+                                strokeWidth={2}
                                 aria-hidden="true"
-                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                focusable="false"
+                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                                   isEnEsperaOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
                               <span className="truncate">EN ESPERA</span>
                             </span>
-                            <span className="tabular-nums font-semibold shrink-0">
+                            <span className="tabular-nums font-bold shrink-0">
                               {enEsperaCards.length}
                             </span>
                           </div>
@@ -1371,7 +1385,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
+                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               Acercándose y preasignadas para {col.title}
                             </span>
                           </div>
@@ -1386,7 +1400,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
                             {enEsperaCards.length === 0 ? (
-                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                              <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
                               </div>
                             ) : (
@@ -1397,7 +1411,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       </div>
 
                       {/* DIVIDER */}
-                      <div className="ui-divider-dashed-subtle-t border-zinc-400/70" />
+                      <div className="border-t border-slate-300" />
 
                       {/* 3. FINALIZÓ (colapsado por defecto) */}
                       <div className="flex flex-col">
@@ -1406,21 +1420,22 @@ export const PlaneacionKanbanPage: React.FC = () => {
                           onClick={() => toggleZoneSection(col.id, 'FINALIZO')}
                           aria-expanded={isFinalizoOpen}
                           title={`Finalizadas en ${col.title}`}
-                          className="w-full flex flex-col px-1 py-1 rounded text-left select-none cursor-pointer hover:bg-zinc-950/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+                          className="w-full min-h-[32px] flex flex-col justify-center px-1.5 py-1 rounded-md text-left select-none cursor-pointer hover:bg-slate-900/[0.05] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                         >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tracking-wider uppercase text-zinc-700 w-full">
+                          <div className="flex items-center justify-between gap-1 text-xs font-mono font-bold tracking-wider uppercase text-slate-800 w-full">
                             <span className="inline-flex items-center gap-1 min-w-0">
                               <ChevronRight
-                                size={12}
-                                strokeWidth={2.25}
+                                size={16}
+                                strokeWidth={2}
                                 aria-hidden="true"
-                                className={`shrink-0 text-zinc-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                                focusable="false"
+                                className={`shrink-0 text-slate-600 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                                   isFinalizoOpen ? 'rotate-90' : 'rotate-0'
                                 }`}
                               />
                               <span className="truncate">FINALIZÓ</span>
                             </span>
-                            <span className="tabular-nums font-semibold shrink-0">{salidaCards.length}</span>
+                            <span className="tabular-nums font-bold shrink-0">{salidaCards.length}</span>
                           </div>
                           <div
                             aria-hidden={!isZoneExpanded}
@@ -1430,7 +1445,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
                             }`}
                           >
-                            <span className="overflow-hidden min-h-0 text-[10px] text-zinc-600 truncate leading-tight pl-4">
+                            <span className="overflow-hidden min-h-0 text-[11px] text-slate-600 truncate leading-tight pl-5">
                               Finalizadas en {col.title}
                             </span>
                           </div>
@@ -1445,7 +1460,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         >
                           <div className="overflow-hidden min-h-0 flex flex-col gap-2">
                             {salidaCards.length === 0 ? (
-                              <div className="py-1 px-2 text-center text-[10px] font-mono text-zinc-500 italic select-none">
+                              <div className="py-1.5 px-2 text-center text-xs font-mono text-slate-600 italic select-none">
                                 sin unidades
                               </div>
                             ) : (
@@ -1476,43 +1491,50 @@ export const PlaneacionKanbanPage: React.FC = () => {
                 onDrop={handleDropOnEgreso}
                 className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[width,background-color,border-color,transform] duration-[340ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                   isDragOverEgreso
-                    ? 'w-[232px] border-rose-500 bg-rose-50/80 text-rose-950 scale-[1.01]'
+                    ? 'w-[236px] border-rose-600 bg-rose-50/85 text-rose-950 scale-[1.01]'
                     : circuitosTerminados.length > 0
-                    ? 'w-[220px] border-zinc-400/75 bg-zinc-200/35 text-zinc-700'
-                    : 'w-[160px] border-zinc-400/75 bg-zinc-200/30 text-zinc-700'
+                    ? 'w-[228px] border-slate-400 bg-slate-200/40 text-slate-700'
+                    : 'w-[168px] border-slate-400 bg-slate-200/35 text-slate-700'
                 }`}
               >
                 <div className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0">
-                  <div className="flex items-center gap-1.5 font-mono text-[13px] font-black uppercase text-zinc-900 min-w-0">
-                    <LogOut size={16} strokeWidth={2} aria-hidden="true" className="text-zinc-700 shrink-0" />
+                  <div className="flex items-center gap-1.5 font-mono text-[13px] font-black uppercase text-[#0F172A] min-w-0">
+                    <LogOut
+                      size={16}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="text-slate-700 shrink-0"
+                    />
                     <span className="truncate">TERMINADOS</span>
                   </div>
                   <span
                     key={`term-count-${circuitosTerminados.length}`}
-                    className="animate-counter-bump px-1.5 py-0.5 rounded bg-zinc-900/10 text-zinc-800 font-mono text-[11px] font-bold tabular-nums shrink-0"
+                    className="animate-counter-bump px-2 py-0.5 rounded-full bg-white border border-slate-400 text-[#0F172A] font-mono text-xs font-bold tabular-nums shrink-0"
                   >
                     {circuitosTerminados.length}
                   </span>
                 </div>
 
                 {circuitosTerminados.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center p-4 text-center ui-stroke-dashed-subtle border-zinc-400/60 rounded-lg bg-transparent">
+                  <div className="flex-1 flex flex-col items-center justify-center p-4 text-center ui-stroke-dashed-subtle border-slate-400/80 rounded-lg bg-transparent">
                     <CheckCircle2
-                      size={28}
-                      strokeWidth={1.75}
+                      size={32}
+                      strokeWidth={2}
                       aria-hidden="true"
-                      className="text-zinc-500 mb-2"
+                      focusable="false"
+                      className="text-slate-600 mb-2"
                     />
-                    <span className="text-xs font-bold text-zinc-800 uppercase tracking-wide">
+                    <span className="text-xs font-bold text-[#0F172A] uppercase tracking-wide">
                       Egreso de planta
                     </span>
-                    <p className="text-[11px] text-zinc-600 mt-1 leading-snug">
+                    <p className="text-xs text-slate-600 mt-1 leading-snug">
                       Arrastrá una unidad acá cuando termine su recorrido para cerrar el circuito.
                     </p>
                   </div>
                 ) : (
                   <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-                    <div className="px-2 py-1.5 rounded-lg ui-stroke-dashed-subtle border-zinc-400/60 text-center text-[10px] font-mono text-zinc-600 shrink-0 select-none">
+                    <div className="px-2 py-1.5 rounded-lg ui-stroke-dashed-subtle border-slate-400/80 text-center text-[11px] font-mono text-slate-600 shrink-0 select-none">
                       Soltá aquí para finalizar circuito
                     </div>
                     <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-1.5">
@@ -1540,7 +1562,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             key={circ.circuito_id}
                             data-terminados-card={circ.circuito_id}
                             aria-label={`Circuito terminado ${primaryPlate}`}
-                            className={`rounded-lg border border-zinc-300/90 bg-white/90 px-2.5 py-2 text-left select-none shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${
+                            className={`rounded-lg border border-slate-400/90 bg-white px-2.5 py-2 text-left select-none shadow-card ${
                               justLandedTerminadoId === circ.circuito_id
                                 ? 'animate-card-land-bounce ring-2 ring-rose-400/60'
                                 : ''
@@ -1565,7 +1587,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                   />
                                 )}
                                 {!hasAnyPlate && (
-                                  <span className="font-mono text-[11px] font-black text-zinc-900">
+                                  <span className="font-mono text-xs font-black text-[#0F172A]">
                                     UTE {circ.n_ute || 'S/N'}
                                   </span>
                                 )}
@@ -1573,24 +1595,25 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
                               <div className="flex-1 min-w-0 flex flex-col justify-between items-end text-right py-0.5">
                                 <CheckCircle2
-                                  size={14}
+                                  size={16}
                                   strokeWidth={2}
                                   aria-hidden="true"
+                                  focusable="false"
                                   className="text-emerald-700 shrink-0"
                                 />
-                                <div className="w-full min-w-0 flex flex-col gap-0.5 text-[10px] font-mono leading-tight">
-                                  <span className="truncate font-semibold text-zinc-700">
+                                <div className="w-full min-w-0 flex flex-col gap-0.5 text-[11.5px] font-mono leading-tight">
+                                  <span className="truncate font-semibold text-[#0F172A]">
                                     {circ.n_ute
                                       ? `UTE ${circ.n_ute}`
                                       : circ.es_desunido
                                       ? 'Desunido'
                                       : 'Egresado'}
                                   </span>
-                                  <span className="tabular-nums text-zinc-600">
+                                  <span className="tabular-nums text-slate-600">
                                     {egresoLabel}
                                   </span>
                                   {circ.baja_coord_nombre && (
-                                    <span className="truncate text-zinc-600">
+                                    <span className="truncate text-slate-600">
                                       {circ.baja_coord_nombre}
                                     </span>
                                   )}
@@ -1664,8 +1687,8 @@ export const PlaneacionKanbanPage: React.FC = () => {
           <AnimatedModalShell
             open={Boolean(pendingZoneDrop)}
             onClose={() => setPendingZoneDrop(null)}
-            backdropClassName="z-50 bg-zinc-950/45 backdrop-blur-[2px]"
-            panelClassName="w-full max-w-sm rounded-xl border border-zinc-300 bg-white shadow-xl p-4 flex flex-col gap-3"
+            backdropClassName="z-50 bg-slate-950/45 backdrop-blur-[2px]"
+            panelClassName="w-full max-w-sm rounded-xl border border-slate-400 bg-white shadow-xl p-5 flex flex-col gap-3.5"
             ariaLabelledBy="zone-encargado-modal-title"
           >
             {displayDrop && (
@@ -1674,11 +1697,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   <div className="min-w-0">
                     <h3
                       id="zone-encargado-modal-title"
-                      className="text-sm font-extrabold font-mono text-zinc-950 uppercase tracking-tight"
+                      className="text-sm font-extrabold font-mono text-[#0F172A] uppercase tracking-tight"
                     >
                       Confirmar asignación en {displayDrop.zoneName}
                     </h3>
-                    <p className="text-xs text-zinc-600 mt-0.5">
+                    <p className="text-xs text-slate-600 mt-0.5">
                       Elegí uno o más encargados para esta unidad:
                     </p>
                   </div>
@@ -1708,28 +1731,34 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             };
                           });
                         }}
-                        className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+                        className={`w-full min-h-[44px] sm:min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-[background-color,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 ${
                           isAlreadyAssigned
-                            ? 'border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed'
+                            ? 'border-slate-300 bg-slate-100 text-slate-600 cursor-not-allowed'
                             : isSelected
-                            ? 'border-zinc-950 bg-amber-100 text-zinc-950 ring-1 ring-zinc-950'
-                            : 'border-zinc-300 bg-zinc-50 hover:bg-amber-50 hover:border-amber-500 text-zinc-950'
+                            ? 'border-[#0F172A] bg-amber-100 text-[#0F172A] ring-1 ring-[#0F172A]'
+                            : 'border-slate-400 bg-slate-50 hover:bg-amber-50 hover:border-amber-600 text-[#0F172A]'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 text-xs font-mono font-bold truncate">
                           {isSelected && (
-                            <CheckCircle2 size={16} strokeWidth={2} className="animate-check-pop text-zinc-950 shrink-0" aria-hidden="true" />
+                            <CheckCircle2
+                              size={16}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              focusable="false"
+                              className="animate-check-pop text-[#0F172A] shrink-0"
+                            />
                           )}
                           <span className="truncate">{enc.nombre_usuario}</span>
                         </span>
                         <span className="flex items-center gap-1.5 shrink-0">
                           {isAlreadyAssigned && (
-                            <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-400 rounded px-1.5 py-0.5">
+                            <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-100 border border-emerald-500 rounded px-1.5 py-0.5">
                               Ya asignado
                             </span>
                           )}
                           {enc.boxLabels.length > 0 && (
-                            <span className="text-[11px] font-mono font-semibold text-zinc-700 bg-white border border-zinc-300 rounded px-1.5 py-0.5">
+                            <span className="text-[11px] font-mono font-semibold text-slate-700 bg-white border border-slate-400 rounded px-1.5 py-0.5">
                               Box {enc.boxLabels.join(', ')}
                             </span>
                           )}
@@ -1739,11 +1768,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   })}
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-1 border-t border-zinc-200">
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => setPendingZoneDrop(null)}
-                    className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-400 bg-transparent text-zinc-900 hover:bg-zinc-100 active:scale-[0.98] text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+                    className="h-11 sm:h-10 px-4 rounded-lg border border-slate-500 bg-transparent text-[#0F172A] hover:bg-slate-100 active:scale-[0.98] text-base sm:text-sm font-semibold inline-flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
                   >
                     Cancelar
                   </button>
@@ -1766,7 +1795,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         drop.originRect
                       );
                     }}
-                    className="min-h-[40px] px-4 py-2 rounded-lg border border-zinc-950 bg-zinc-950 text-white hover:bg-zinc-800 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+                    className="h-11 sm:h-10 px-4 rounded-lg border border-transparent bg-[#0F172A] text-white hover:bg-slate-800 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-base sm:text-sm font-semibold inline-flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
                   >
                     Confirmar{displayDrop.selectedEncargadoIds.length > 1 ? ` (${displayDrop.selectedEncargadoIds.length})` : ''}
                   </button>

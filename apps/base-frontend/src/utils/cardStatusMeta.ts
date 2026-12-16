@@ -438,7 +438,7 @@ export function resolveCardGeneralStatus(params: {
       return {
         status: 'PREASIGNADO_LIBRE',
         compactLabel: fromZone ? `DE ${fromZone}` : 'EN CAMINO',
-        expandedLabel: fromZone ? `EN TRÁNSITO ← ${fromZone.toUpperCase()}` : 'EN TRÁNSITO',
+        expandedLabel: fromZone ? `EN TRÁNSITO · ${fromZone.toUpperCase()}` : 'EN TRÁNSITO',
       };
     }
     if (params.liberadoCircuito) {

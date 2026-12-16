@@ -21,6 +21,7 @@ const { clasificarIcm, clasificarIsp } = require('../utils/seguridadVialClassifi
 const { requireOperatorAuth } = require('../middleware/requireAuth');
 const { triggerQueueFlushSoon } = require('./syncQueue');
 const reactivityHub = require('../utils/reactivityHub');
+const { enrichFlotaWithBaseTerminados } = require('../services/baseTerminadosResolver');
 
 function getFechaArgentinaIso() {
     const d = getFechaArgentina();
@@ -306,13 +307,14 @@ module.exports = function createViewsRouter() {
                 ORDER BY tractor ASC NULLS LAST, semi ASC NULLS LAST
             `;
             const dataRes = await db.query(dataQuery, params);
+            const enrichedRows = await enrichFlotaWithBaseTerminados(dataRes.rows);
 
             res.json({
                 success: true,
                 vista: "public.view_flota_operativa",
                 latenciaMs: Date.now() - t0,
-                total: dataRes.rows.length,
-                datos: dataRes.rows
+                total: enrichedRows.length,
+                datos: enrichedRows
             });
 
         } catch (err) {

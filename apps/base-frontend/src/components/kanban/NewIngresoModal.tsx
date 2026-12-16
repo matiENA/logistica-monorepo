@@ -69,8 +69,8 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
     <AnimatedModalShell
       open={open}
       onClose={onClose}
-      backdropClassName="z-50 bg-[#EDEDED]/70 backdrop-blur-[3px]"
-      panelClassName="w-full max-w-[316px] ui-stroke-dashed border-zinc-500/80 bg-[#EDEDED]/95 backdrop-blur-md rounded-2xl p-3 flex flex-col gap-3 shadow-lg"
+      backdropClassName="z-50 bg-slate-950/35 backdrop-blur-[3px]"
+      panelClassName="w-full max-w-[324px] border border-slate-400 bg-white rounded-xl p-3.5 flex flex-col gap-3 shadow-xl"
       ariaLabel="Seleccionar patentes para incorporar al circuito"
     >
         {/* Buscador minimalista + Cierre */}
@@ -81,7 +81,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
               strokeWidth={2}
               aria-hidden="true"
               focusable="false"
-              className="text-zinc-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             />
             <input
               ref={searchInputRef}
@@ -90,12 +90,12 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
               onChange={(e) => setPlateSearch(e.target.value)}
               placeholder="Buscar patente..."
               aria-label="Filtrar patentes disponibles"
-              className="w-full h-8 pl-8 pr-3 bg-white/85 border border-zinc-400 rounded-full text-xs font-mono text-zinc-950 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1"
+              className="w-full h-9 sm:h-8 pl-8 pr-3 bg-white border border-slate-500 rounded-lg text-[13px] font-mono text-[#0F172A] placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1"
             />
           </div>
 
           <span
-            className="h-8 px-2.5 inline-flex items-center justify-center rounded-full ui-stroke-dashed-subtle border-zinc-400 text-[11px] font-numeric font-bold text-zinc-700 tabular-nums shrink-0 select-none"
+            className="h-9 sm:h-8 px-2.5 inline-flex items-center justify-center rounded-lg border border-slate-400 bg-slate-50 text-xs font-numeric font-bold text-slate-800 tabular-nums shrink-0 select-none"
             title="Conjuntos disponibles"
           >
             {filteredUnits.length}
@@ -106,7 +106,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
             onClick={onClose}
             aria-label="Cerrar selector de patentes"
             title="Cerrar"
-            className="w-8 h-8 rounded-full border border-transparent hover:border-zinc-400 hover:bg-zinc-300/50 text-zinc-700 hover:text-zinc-950 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+            className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg border border-transparent hover:border-slate-300 hover:bg-slate-100 text-slate-700 hover:text-[#0F172A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
           </button>
@@ -118,7 +118,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
           aria-label="Patentes disponibles para ingresar al circuito"
         >
           {filteredUnits.length === 0 ? (
-            <div className="py-10 text-center text-xs font-mono text-zinc-600 select-none">
+            <div className="py-10 text-center text-xs font-mono text-slate-600 select-none">
               {availableUnits.length === 0
                 ? 'Todas las unidades están en circuito'
                 : 'Sin patentes coincidentes'}
@@ -141,7 +141,7 @@ export const NewIngresoModal: React.FC<NewIngresoModalProps> = ({
                       });
                     }}
                     aria-label={`Incorporar patentes ${labelText} al circuito`}
-                    className="group p-1 rounded-lg bg-transparent border border-transparent hover:bg-zinc-200/70 hover:border-zinc-300 hover:scale-[1.03] active:scale-[0.97] flex flex-col items-center gap-[3px] cursor-pointer transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED]"
+                    className="group p-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-100 hover:border-slate-300 hover:scale-[1.03] active:scale-[0.97] flex flex-col items-center gap-[3px] cursor-pointer transition-[transform,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
                   >
                     {u.tractor_plate && (
                       <UnitLicensePlate plate={u.tractor_plate} label="Tractor" size="sm" />

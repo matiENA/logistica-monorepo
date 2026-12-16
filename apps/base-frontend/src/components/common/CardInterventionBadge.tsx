@@ -64,8 +64,8 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
       userText: 'text-[#0F172A]',
     },
     neutral: {
-      container: 'bg-slate-100/90 border-slate-400/70',
-      headerText: 'text-[#475569]',
+      container: 'bg-slate-100 border-slate-500/80',
+      headerText: 'text-[#334155]',
       keyText: 'text-[#475569]',
       zoneText: 'text-[#0F172A]',
       boxText: 'text-[#0F172A]',
@@ -74,85 +74,85 @@ const ACCENT_SPEC: Record<'light' | 'dark' | 'auto', Record<InterventionBadgeAcc
   },
   dark: {
     amber: {
-      container: 'bg-amber-500/15 border-amber-400/45',
+      container: 'bg-amber-500/15 border-amber-400/60',
       headerText: 'text-amber-200',
-      keyText: 'text-amber-200/90',
+      keyText: 'text-amber-200',
       zoneText: 'text-[#F8FAFC]',
-      boxText: 'text-amber-300',
+      boxText: 'text-amber-200',
       userText: 'text-amber-100',
     },
     emerald: {
-      container: 'bg-emerald-500/15 border-emerald-400/45',
+      container: 'bg-emerald-500/15 border-emerald-400/60',
       headerText: 'text-emerald-300',
-      keyText: 'text-emerald-200/90',
+      keyText: 'text-emerald-200',
       zoneText: 'text-[#F8FAFC]',
-      boxText: 'text-emerald-300',
+      boxText: 'text-emerald-200',
       userText: 'text-emerald-100',
     },
     sky: {
-      container: 'bg-sky-500/15 border-sky-400/45',
+      container: 'bg-sky-500/15 border-sky-400/60',
       headerText: 'text-sky-200',
-      keyText: 'text-sky-200/90',
+      keyText: 'text-sky-200',
       zoneText: 'text-[#F8FAFC]',
-      boxText: 'text-sky-300',
+      boxText: 'text-sky-200',
       userText: 'text-sky-100',
     },
     danger: {
-      container: 'bg-red-500/15 border-red-400/45',
+      container: 'bg-red-500/15 border-red-400/60',
       headerText: 'text-red-300',
-      keyText: 'text-red-200/90',
+      keyText: 'text-red-200',
       zoneText: 'text-[#F8FAFC]',
       boxText: 'text-red-200',
       userText: 'text-red-100',
     },
     neutral: {
-      container: 'bg-white/[0.06] border-white/20',
+      container: 'bg-slate-800/85 border-slate-500/80',
       headerText: 'text-slate-300',
       keyText: 'text-slate-300',
       zoneText: 'text-[#F8FAFC]',
-      boxText: 'text-emerald-300',
+      boxText: 'text-slate-200',
       userText: 'text-[#F8FAFC]',
     },
   },
   auto: {
     amber: {
-      container: 'bg-amber-50 dark:bg-amber-500/15 border-amber-700/40 dark:border-amber-400/45',
+      container: 'bg-amber-50 dark:bg-amber-500/15 border-amber-700/55 dark:border-amber-400/60',
       headerText: 'text-[#78350F] dark:text-amber-200',
-      keyText: 'text-[#78350F] dark:text-amber-200/90',
+      keyText: 'text-[#78350F] dark:text-amber-200',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
-      boxText: 'text-[#0F172A] dark:text-amber-300',
+      boxText: 'text-[#0F172A] dark:text-amber-200',
       userText: 'text-[#0F172A] dark:text-amber-100',
     },
     emerald: {
-      container: 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-700/40 dark:border-emerald-400/45',
+      container: 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-700/55 dark:border-emerald-400/60',
       headerText: 'text-[#166534] dark:text-emerald-300',
-      keyText: 'text-[#166534] dark:text-emerald-200/90',
+      keyText: 'text-[#166534] dark:text-emerald-200',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
-      boxText: 'text-[#0F172A] dark:text-emerald-300',
+      boxText: 'text-[#0F172A] dark:text-emerald-200',
       userText: 'text-[#0F172A] dark:text-emerald-100',
     },
     sky: {
-      container: 'bg-sky-50 dark:bg-sky-500/15 border-sky-700/45 dark:border-sky-400/45',
+      container: 'bg-sky-50 dark:bg-sky-500/15 border-sky-700/55 dark:border-sky-400/60',
       headerText: 'text-[#075985] dark:text-sky-200',
-      keyText: 'text-[#075985] dark:text-sky-200/90',
+      keyText: 'text-[#075985] dark:text-sky-200',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
-      boxText: 'text-[#0F172A] dark:text-sky-300',
+      boxText: 'text-[#0F172A] dark:text-sky-200',
       userText: 'text-[#0F172A] dark:text-sky-100',
     },
     danger: {
-      container: 'bg-red-50 dark:bg-red-500/15 border-red-600/45 dark:border-red-400/45',
+      container: 'bg-red-50 dark:bg-red-500/15 border-red-600/60 dark:border-red-400/60',
       headerText: 'text-[#B91C1C] dark:text-red-300',
-      keyText: 'text-[#B91C1C] dark:text-red-200/90',
+      keyText: 'text-[#B91C1C] dark:text-red-200',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
       boxText: 'text-[#0F172A] dark:text-red-200',
       userText: 'text-[#0F172A] dark:text-red-100',
     },
     neutral: {
-      container: 'bg-slate-100/90 dark:bg-white/[0.06] border-slate-400/70 dark:border-white/20',
-      headerText: 'text-[#475569] dark:text-slate-300',
+      container: 'bg-slate-100 dark:bg-slate-800/85 border-slate-500/80 dark:border-slate-500/80',
+      headerText: 'text-[#334155] dark:text-slate-300',
       keyText: 'text-[#475569] dark:text-slate-300',
       zoneText: 'text-[#0F172A] dark:text-[#F8FAFC]',
-      boxText: 'text-[#0F172A] dark:text-emerald-300',
+      boxText: 'text-[#0F172A] dark:text-slate-200',
       userText: 'text-[#0F172A] dark:text-[#F8FAFC]',
     },
   },
@@ -186,16 +186,16 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
   return (
     <div
       title={title}
-      className={`border w-full min-w-0 flex flex-col ${
+      className={`border w-full min-w-0 flex flex-col rounded-lg ${
         isComfortable
-          ? 'rounded-xl px-2.5 py-1.5 gap-1'
-          : 'rounded-md px-2 py-1 gap-0.5'
+          ? 'px-3 py-2 gap-1.5'
+          : 'px-2.5 py-1.5 gap-1'
       } ${spec.container} ${className}`}
     >
-      <div className="flex items-center gap-1 min-w-0 leading-none">
+      <div className="flex items-center gap-1.5 min-w-0 leading-none">
         {locationKind === 'other_zone' || locationKind === 'approaching' ? (
           <Navigation
-            size={isComfortable ? 11 : 10}
+            size={14}
             strokeWidth={2}
             aria-hidden="true"
             focusable="false"
@@ -203,7 +203,7 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           />
         ) : locationKind === 'parked' ? (
           <MapPin
-            size={isComfortable ? 11 : 10}
+            size={14}
             strokeWidth={2}
             aria-hidden="true"
             focusable="false"
@@ -211,7 +211,7 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           />
         ) : (
           <History
-            size={isComfortable ? 11 : 10}
+            size={14}
             strokeWidth={2}
             aria-hidden="true"
             focusable="false"
@@ -219,49 +219,34 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           />
         )}
         <span
-          className={`font-mono font-extrabold uppercase tracking-wider truncate ${
-            isComfortable ? 'text-[9.5px]' : 'text-[9px]'
-          } ${spec.headerText}`}
+          className={`font-mono font-bold uppercase tracking-wide truncate text-[11px] ${spec.headerText}`}
         >
           {locationLabel}
         </span>
       </div>
 
       <div
-        className={`flex items-baseline flex-wrap gap-x-2 gap-y-0.5 leading-tight w-full min-w-0 ${
-          isComfortable ? 'text-[11.5px]' : 'text-[11px]'
+        className={`flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5 leading-snug w-full min-w-0 ${
+          isComfortable ? 'text-[13px]' : 'text-xs'
         }`}
       >
-        {locationKind === 'approaching' ? (
-          <span className={`font-extrabold truncate ${spec.zoneText}`} title={cleanZone}>
-            {cleanZone}
-          </span>
-        ) : (
+        <span className={`font-bold truncate ${spec.zoneText}`} title={cleanZone}>
+          {cleanZone}
+        </span>
+        {locationKind !== 'approaching' && locationKind !== 'parked' && cleanBox && (
           <>
-            <span className="inline-flex items-baseline gap-1 min-w-0">
-              <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
-                {locationKind === 'parked' ? 'UBICACIÓN' : 'ZONA'}
-              </span>
-              <span className={`font-extrabold truncate ${spec.zoneText}`} title={cleanZone}>
-                {cleanZone}
-              </span>
+            <span aria-hidden="true" className={`shrink-0 font-bold ${spec.keyText}`}>
+              ·
             </span>
-            {locationKind !== 'parked' && cleanBox && (
-              <span className="inline-flex items-baseline gap-1 shrink-0">
-                <span className={`text-[9px] font-mono font-bold uppercase shrink-0 ${spec.keyText}`}>
-                  BOX
-                </span>
-                <span className={`font-extrabold font-mono truncate ${spec.boxText}`} title={cleanBox}>
-                  {cleanBox}
-                </span>
-              </span>
-            )}
+            <span className={`font-bold font-mono shrink-0 ${spec.boxText}`} title={`Box ${cleanBox}`}>
+              Box {cleanBox}
+            </span>
           </>
         )}
       </div>
 
       {(timestampMeta.iso || cleanUser) && (
-        <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-0.5 min-w-0 pt-0.5">
+        <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1 min-w-0 pt-0.5">
           {timestampMeta.iso && (
             <CardTimestamp
               iso={timestampMeta.iso}
@@ -276,12 +261,12 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           {cleanUser && (
             <span
               title={userTitle || `Responsable: ${cleanUser}`}
-              className={`inline-flex items-center gap-1 min-w-0 max-w-full font-mono font-bold leading-none ${
-                isComfortable ? 'text-[10.5px]' : 'text-[9.5px]'
+              className={`inline-flex items-center gap-1 min-w-0 max-w-full font-sans font-semibold leading-none ${
+                isComfortable ? 'text-xs' : 'text-[11px]'
               } ${spec.userText}`}
             >
               <User
-                size={isComfortable ? 11 : 10}
+                size={14}
                 strokeWidth={2}
                 aria-hidden="true"
                 focusable="false"

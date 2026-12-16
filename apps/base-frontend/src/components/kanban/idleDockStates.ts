@@ -57,41 +57,41 @@ export const IDLE_TAB_AUTO_CYCLE_MS = 4500;
 export const IDLE_DOCK_STATE_SPEC: Record<IdleDockState, IdleDockStateSpec> = {
   'zoom-out': {
     heightClass: 'h-auto',
-    surfaceClass: 'border-zinc-400/60 bg-zinc-200/30',
+    surfaceClass: 'border-slate-400 bg-white/80 shadow-2xs',
     dependsOn: [],
   },
   hover: {
     heightClass: 'h-auto',
-    surfaceClass: 'border-zinc-400/80 bg-zinc-200/50',
+    surfaceClass: 'border-slate-500 bg-white/90 shadow-xs',
     dependsOn: ['isHovered', 'isDraggingCard'],
   },
   pinned: {
     heightClass: 'h-auto',
-    surfaceClass: 'border-zinc-400/85 bg-zinc-200/50',
+    surfaceClass: 'border-slate-500 bg-white/95 shadow-xs',
     dependsOn: ['hasPinned'],
   },
 };
 
 /**
- * Declaración de estados, dimensiones fluidas (h-auto sin espacios en blanco) y strokes suaves WCAG 2.2
+ * Declaración de estados, dimensiones fluidas (h-auto sin espacios en blanco) y bordes WCAG 2.2 SC 1.4.11
  * para cada card dentro del dock.
  */
 export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
   'zoom-out': {
-    widthPx: 120,
+    widthPx: 126,
     heightPx: 108,
-    sizeClass: 'w-[120px] h-auto px-[7px] py-1.5',
+    sizeClass: 'w-[126px] h-auto px-[7px] py-1.5',
     headerLayoutClass: 'items-center gap-0 justify-center',
     platesGroupGapClass: 'gap-0',
     plateSize: 'sm',
     surfaceStandardClass:
-      'bg-white border-zinc-200/80 shadow-2xs hover:border-zinc-300/90 hover:shadow-sm',
+      'bg-white border-slate-400/90 shadow-card hover:border-slate-500 hover:shadow-md',
     surfaceReservadoClass:
-      'bg-[#EFF6FF] border-[#2563EB]/25 shadow-2xs hover:border-[#2563EB]/40 hover:shadow-sm',
+      'bg-[#EFF6FF] border-[#2563EB]/65 shadow-card hover:bg-[#DBEAFE] hover:border-[#1D4ED8]/80 hover:shadow-md',
     surfacePreasignadoClass:
-      'bg-[#FDE68A] border-amber-500/25 shadow-xs hover:bg-[#FCD34D] hover:border-amber-500/40',
+      'bg-amber-50 border-amber-600/75 border-l-[3px] border-l-amber-600 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
     surfaceFreedClass:
-      'animate-card-freed border-[#047857]/25 shadow-2xs hover:border-[#047857]/40 hover:shadow-sm',
+      'animate-card-freed border-[#047857]/75 shadow-card hover:border-[#047857] hover:shadow-md',
     slots: {
       showGrip: false,
       showMetadata: false,
@@ -106,19 +106,20 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     },
   },
   hover: {
-    widthPx: 316,
+    widthPx: 320,
     heightPx: 148,
-    sizeClass: 'w-[316px] h-auto p-2.5',
+    sizeClass: 'w-[320px] h-auto p-2.5',
     headerLayoutClass: 'items-stretch gap-2.5',
     platesGroupGapClass: 'gap-1.5',
     plateSize: 'sm',
     surfaceStandardClass:
-      'bg-white border-zinc-300/90 shadow-2xs hover:border-zinc-300 hover:shadow-sm',
+      'bg-white border-slate-500 shadow-card hover:shadow-md',
     surfaceReservadoClass:
-      'bg-[#EFF6FF] border-[#2563EB]/40 shadow-xs hover:border-[#2563EB]/40 hover:shadow-sm',
+      'bg-[#DBEAFE] border-[#1D4ED8]/80 shadow-card hover:shadow-md',
     surfacePreasignadoClass:
-      'bg-[#FDE68A] border-amber-500/40 shadow-xs hover:bg-[#FCD34D]',
-    surfaceFreedClass: 'bg-[#DCFCE7] border-[#047857]/40 shadow-xs',
+      'bg-amber-100/80 border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-card hover:shadow-md',
+    surfaceFreedClass:
+      'bg-emerald-50 border-[#047857]/85 shadow-card hover:shadow-md',
     slots: {
       showGrip: true,
       showMetadata: true,
@@ -133,19 +134,19 @@ export const IDLE_CARD_STATE_SPEC: Record<IdleCardState, IdleCardStateSpec> = {
     },
   },
   pinned: {
-    widthPx: 344,
+    widthPx: 348,
     heightPx: 216,
-    sizeClass: 'w-[344px] h-auto p-2.5',
+    sizeClass: 'w-[348px] h-auto p-2.5',
     headerLayoutClass: 'items-stretch gap-2.5',
     platesGroupGapClass: 'gap-1.5',
     plateSize: 'sm',
-    surfaceStandardClass: 'bg-[#F1F2F4] border-zinc-300 shadow-sm',
+    surfaceStandardClass: 'bg-slate-100 border-slate-500 shadow-sm',
     surfaceReservadoClass:
-      'bg-[#DBEAFE] border-[#1D4ED8]/45 shadow-sm',
+      'bg-[#DBEAFE] border-[#1D4ED8]/80 shadow-sm',
     surfacePreasignadoClass:
-      'bg-[#FDE68A] border-amber-600/45 shadow-sm',
+      'bg-amber-100/90 border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-sm',
     surfaceFreedClass:
-      'bg-[#D1FAE5] border-[#047857]/45 shadow-sm',
+      'bg-emerald-100/90 border-[#047857] shadow-sm',
     slots: {
       showGrip: true,
       showMetadata: true,

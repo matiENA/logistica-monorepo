@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { History, Loader2, MapPin, Navigation, Pin, User, X } from 'lucide-react';
+import {
+  History,
+  Loader2,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Pin,
+  Plus,
+  User,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type { CircuitoTimelineStep, PlaneacionCard, ProcesoNota } from '../../types/planeacion';
 import { agregarNotaProceso, fetchProcesoNotas } from '../../services/planeacionApi';
@@ -60,96 +70,99 @@ interface CardToneTheme {
   emptyNotesText: string;
   notesDividerBorder: string;
   previewDividerBorder: string;
+  noteFrame: string;
+  noteCountBadge: string;
   pinIconText: string;
   undoButton: string;
   zoneBoxPrefixText: string;
-  inputClasses: string;
 }
 
 const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
   standard: {
     surfaceReposo:
-      'bg-white border border-zinc-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-md hover:border-zinc-300/90',
-    surfaceHover: 'bg-white border border-zinc-300/90 shadow-md',
-    surfacePinned: 'bg-[#F1F2F4] border border-zinc-300 shadow-sm',
-    locationHeaderText: 'text-zinc-600',
+      'bg-white border border-slate-400/90 shadow-card hover:border-slate-500 hover:shadow-md',
+    surfaceHover: 'bg-white border border-slate-500 shadow-md',
+    surfacePinned: 'bg-slate-100 border border-slate-500 shadow-sm',
+    locationHeaderText: 'text-slate-600',
     noteLocationText: 'text-[#B45309]',
-    noteAuthorText: 'text-zinc-700',
-    noteAuthorIcon: 'text-zinc-600',
+    noteAuthorText: 'text-slate-700',
+    noteAuthorIcon: 'text-slate-600',
     noteTimestampText: 'text-[#0F172A]',
-    noteBodyText: 'text-zinc-800',
-    loadingNotesText: 'text-zinc-600',
-    emptyNotesText: 'text-zinc-500',
-    notesDividerBorder: 'border-zinc-300/80',
-    previewDividerBorder: 'border-zinc-200/80',
-    pinIconText: 'text-zinc-700',
-    undoButton: 'text-zinc-500 hover:text-red-700 hover:bg-red-100',
-    zoneBoxPrefixText: 'text-zinc-600',
-    inputClasses:
-      'border-zinc-300 hover:border-zinc-500 focus:border-zinc-950 text-zinc-800 placeholder:text-zinc-500',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-slate-600',
+    emptyNotesText: 'text-slate-600',
+    notesDividerBorder: 'border-slate-300',
+    previewDividerBorder: 'border-slate-300',
+    noteFrame: 'bg-slate-50/90 border border-slate-300/90 rounded-lg p-2',
+    noteCountBadge: 'text-slate-600',
+    pinIconText: 'text-slate-700',
+    undoButton: 'text-slate-600 hover:text-red-700 hover:bg-red-100',
+    zoneBoxPrefixText: 'text-slate-600',
   },
   reservado: {
     surfaceReposo:
-      'bg-[#EFF6FF] border border-[#2563EB]/25 shadow-[0_1px_3px_rgba(37,99,235,0.08)] hover:border-[#2563EB]/40 hover:shadow-md',
-    surfaceHover: 'bg-[#DBEAFE] border border-[#2563EB]/40 shadow-md',
-    surfacePinned: 'bg-[#DBEAFE] border border-[#1D4ED8]/45 shadow-sm',
+      'bg-[#EFF6FF] border border-[#2563EB]/65 shadow-card hover:bg-[#DBEAFE] hover:border-[#1D4ED8]/80 hover:shadow-md',
+    surfaceHover: 'bg-[#DBEAFE] border border-[#1D4ED8]/80 shadow-md',
+    surfacePinned: 'bg-[#DBEAFE] border border-[#1D4ED8]/80 shadow-sm',
     locationHeaderText: 'text-[#1E40AF]',
     noteLocationText: 'text-[#1E40AF]',
-    noteAuthorText: 'text-zinc-900',
+    noteAuthorText: 'text-[#0F172A]',
     noteAuthorIcon: 'text-[#1E40AF]',
     noteTimestampText: 'text-[#0F172A]',
-    noteBodyText: 'text-zinc-950',
+    noteBodyText: 'text-[#0F172A]',
     loadingNotesText: 'text-[#1E40AF]',
-    emptyNotesText: 'text-[#1E40AF]/80',
-    notesDividerBorder: 'border-blue-600/30',
-    previewDividerBorder: 'border-blue-600/25',
+    emptyNotesText: 'text-[#1E40AF]',
+    notesDividerBorder: 'border-blue-600/35',
+    previewDividerBorder: 'border-blue-600/30',
+    noteFrame: 'bg-white/75 border border-blue-600/30 rounded-lg p-2',
+    noteCountBadge: 'text-[#1E40AF]',
     pinIconText: 'text-[#1E40AF]',
-    undoButton: 'text-[#1E40AF]/80 hover:text-red-800 hover:bg-red-600/15',
+    undoButton: 'text-[#1E40AF] hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#1E40AF]',
-    inputClasses:
-      'border-[#2563EB]/60 hover:border-[#1E40AF] focus:border-zinc-950 text-zinc-950 placeholder:text-[#1E40AF]/75',
   },
   yellow: {
     surfaceReposo:
-      'bg-[#FDE68A] border border-amber-500/25 shadow-[0_1px_3px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] hover:bg-[#FCD34D] hover:border-amber-500/40 hover:shadow-md',
-    surfaceHover: 'bg-[#FCD34D] border border-amber-500/40 shadow-md',
-    surfacePinned: 'bg-[#FDE68A] border border-amber-600/45 shadow-sm',
+      'bg-amber-50 border border-amber-600/75 border-l-[3px] border-l-amber-600 shadow-card hover:bg-amber-100/80 hover:border-amber-700/80 hover:shadow-md',
+    surfaceHover:
+      'bg-amber-100/80 border border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-md',
+    surfacePinned:
+      'bg-amber-100/90 border border-amber-700/80 border-l-[3px] border-l-amber-700 shadow-sm',
     locationHeaderText: 'text-[#78350F]',
     noteLocationText: 'text-[#78350F]',
-    noteAuthorText: 'text-zinc-900',
+    noteAuthorText: 'text-[#0F172A]',
     noteAuthorIcon: 'text-amber-900',
     noteTimestampText: 'text-[#0F172A]',
-    noteBodyText: 'text-zinc-950',
-    loadingNotesText: 'text-amber-950/80',
-    emptyNotesText: 'text-amber-950/70',
-    notesDividerBorder: 'border-amber-400/70',
-    previewDividerBorder: 'border-amber-300/80',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-amber-950',
+    emptyNotesText: 'text-amber-900',
+    notesDividerBorder: 'border-amber-600/40',
+    previewDividerBorder: 'border-amber-600/35',
+    noteFrame: 'bg-white/75 border border-amber-600/35 rounded-lg p-2',
+    noteCountBadge: 'text-[#78350F]',
     pinIconText: 'text-amber-900',
-    undoButton: 'text-amber-950/70 hover:text-red-800 hover:bg-red-600/15',
+    undoButton: 'text-amber-900 hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#78350F]',
-    inputClasses:
-      'border-amber-500/80 hover:border-amber-700 focus:border-zinc-950 text-zinc-900 placeholder:text-zinc-700/70',
   },
   freed: {
     surfaceReposo:
-      'animate-card-freed border border-[#047857]/25 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#047857]/40 hover:shadow-md',
-    surfaceHover: 'bg-[#DCFCE7] border border-[#047857]/40 shadow-md',
-    surfacePinned: 'bg-[#D1FAE5] border border-[#047857]/45 shadow-sm',
+      'animate-card-freed border border-[#047857]/75 shadow-card hover:border-[#047857] hover:shadow-md',
+    surfaceHover: 'bg-emerald-50 border border-[#047857]/85 shadow-md',
+    surfacePinned: 'bg-emerald-100/90 border border-[#047857] shadow-sm',
     locationHeaderText: 'text-[#065F46]',
     noteLocationText: 'text-[#065F46]',
-    noteAuthorText: 'text-zinc-900',
+    noteAuthorText: 'text-[#0F172A]',
     noteAuthorIcon: 'text-[#065F46]',
     noteTimestampText: 'text-[#0F172A]',
-    noteBodyText: 'text-zinc-950',
+    noteBodyText: 'text-[#0F172A]',
     loadingNotesText: 'text-[#065F46]',
-    emptyNotesText: 'text-[#065F46]/80',
-    notesDividerBorder: 'border-emerald-600/35',
-    previewDividerBorder: 'border-emerald-600/30',
+    emptyNotesText: 'text-[#065F46]',
+    notesDividerBorder: 'border-emerald-700/35',
+    previewDividerBorder: 'border-emerald-700/30',
+    noteFrame: 'bg-white/75 border border-emerald-700/30 rounded-lg p-2',
+    noteCountBadge: 'text-[#065F46]',
     pinIconText: 'text-[#065F46]',
-    undoButton: 'text-[#065F46]/80 hover:text-red-800 hover:bg-red-600/15',
+    undoButton: 'text-[#065F46] hover:text-red-800 hover:bg-red-600/15',
     zoneBoxPrefixText: 'text-[#065F46]',
-    inputClasses:
-      'border-[#047857]/60 hover:border-[#065F46] focus:border-zinc-950 text-zinc-950 placeholder:text-[#065F46]/75',
   },
 };
 
@@ -391,7 +404,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       : generalStatus.status === 'PREASIGNADO_LIBRE' ||
         generalStatus.status === 'TRABAJANDO_ADENTRO'
       ? 'bg-emerald-700'
-      : 'bg-zinc-500';
+      : 'bg-slate-600';
 
   const statusCompactTextClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
@@ -405,22 +418,22 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       : generalStatus.status === 'PREASIGNADO_LIBRE' ||
         generalStatus.status === 'TRABAJANDO_ADENTRO'
       ? 'text-[#065F46]'
-      : 'text-zinc-600';
+      : 'text-slate-700';
 
   const statusPillClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
-      ? 'bg-blue-100/90 border-blue-700/40 text-[#1E3A8A]'
+      ? 'bg-blue-100/90 border-blue-700/50 text-[#1E3A8A]'
       : isEntregaEnCamino || isFinalizadoEntregado
-      ? 'bg-sky-100/95 border-sky-700/45 text-sky-900'
+      ? 'bg-sky-100/95 border-sky-700/50 text-sky-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
-      ? 'bg-amber-200/80 border-amber-700/40 text-[#78350F]'
+      ? 'bg-amber-200/80 border-amber-700/50 text-[#78350F]'
       : generalStatus.status === 'PREASIGNADO_LIBRE'
-      ? 'bg-emerald-100/90 border-emerald-700/40 text-[#065F46]'
+      ? 'bg-emerald-100/90 border-emerald-700/50 text-[#065F46]'
       : generalStatus.status === 'TRABAJANDO_ADENTRO'
-      ? 'bg-emerald-50 border-emerald-700/35 text-[#065F46]'
+      ? 'bg-emerald-50 border-emerald-700/45 text-[#065F46]'
       : generalStatus.status === 'TRABAJANDO_AFUERA'
-      ? 'bg-amber-50 border-amber-700/40 text-[#92400E]'
-      : 'bg-zinc-100 border-zinc-400/60 text-zinc-700';
+      ? 'bg-amber-50 border-amber-700/50 text-[#92400E]'
+      : 'bg-slate-100 border-slate-400 text-slate-800';
 
   const locationHeaderColorClass =
     locationMeta.mode === 'ACTIVA_OTRA_ZONA'
@@ -437,7 +450,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
       return (
         <Navigation
-          size={12}
+          size={14}
           strokeWidth={2}
           aria-hidden="true"
           focusable="false"
@@ -448,7 +461,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     if (locationMeta.mode === 'ACTUAL_LOCAL') {
       return (
         <MapPin
-          size={12}
+          size={14}
           strokeWidth={2}
           aria-hidden="true"
           focusable="false"
@@ -458,7 +471,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     }
     return (
       <History
-        size={12}
+        size={14}
         strokeWidth={2}
         aria-hidden="true"
         focusable="false"
@@ -679,20 +692,20 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     text: string;
     isPreview?: boolean;
   }) => (
-    <div key={opts.key} className="space-y-0.5 w-full min-w-0">
+    <div key={opts.key} className={`space-y-1 w-full min-w-0 font-sans ${toneTheme.noteFrame}`}>
       <div className="flex items-center justify-between gap-2 leading-tight w-full">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
-            className={`text-[11px] font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
+            className={`text-xs font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
           >
             {opts.loc}
           </span>
           {opts.author && (
             <span
-              className={`inline-flex items-center gap-1 font-roboto text-[10.5px] font-semibold truncate ${toneTheme.noteAuthorText}`}
+              className={`inline-flex items-center gap-1 font-sans text-xs font-semibold truncate ${toneTheme.noteAuthorText}`}
             >
               <User
-                size={11}
+                size={14}
                 strokeWidth={2}
                 aria-hidden="true"
                 focusable="false"
@@ -712,7 +725,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         )}
       </div>
       <p
-        className={`font-notes text-[11.5px] font-medium leading-snug text-left [overflow-wrap:anywhere] ${
+        className={`font-sans text-[12.5px] font-medium leading-relaxed text-left [overflow-wrap:anywhere] ${
           opts.isPreview ? 'line-clamp-2' : 'whitespace-pre-wrap'
         } ${toneTheme.noteBodyText}`}
       >
@@ -725,10 +738,10 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     if (isLoadingNotes && effectiveNotes.length <= 1) {
       return (
         <div
-          className={`flex items-center gap-1.5 py-2 text-[11px] ${toneTheme.loadingNotesText}`}
+          className={`flex items-center gap-1.5 py-2 text-xs ${toneTheme.loadingNotesText}`}
         >
           <Loader2
-            size={13}
+            size={14}
             strokeWidth={2}
             aria-hidden="true"
             focusable="false"
@@ -741,7 +754,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
 
     if (effectiveNotes.length === 0) {
       return (
-        <p className={`text-[11px] italic py-1 ${toneTheme.emptyNotesText}`}>
+        <p className={`text-xs italic py-1 ${toneTheme.emptyNotesText}`}>
           Sin notas registradas
         </p>
       );
@@ -750,7 +763,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
     return (
       <div
         ref={notesListRef}
-        className={`max-h-[180px] overflow-y-auto no-scrollbar space-y-2 pt-1.5 border-t w-full ${toneTheme.notesDividerBorder}`}
+        className={`max-h-[196px] overflow-y-auto no-scrollbar space-y-2 pt-2 border-t w-full ${toneTheme.notesDividerBorder}`}
       >
         {effectiveNotes.map((note, idx) => {
           const isCoord =
@@ -783,7 +796,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       : toneTheme.surfaceReposo;
 
   return (
-    <div
+    <article
       data-drag-card="true"
       data-card-id={card.proceso_id}
       data-zone-id={card.zone_id}
@@ -796,11 +809,8 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onClick={togglePin}
-      role="button"
       tabIndex={0}
-      aria-expanded={isPinned}
-      aria-pressed={isPinned}
-      aria-label={`Unidad ${card.tractor_plate || 'sin tractor'} / ${card.semi_plate || 'sin semi'} en ${card.box_name || 'Sin Box'}${isFreedPreasignado ? ' · Unidad libre tras finalizar' : ''}. Clic para ${isPinned ? 'desfijar' : 'fijar y ver notas'}.`}
+      aria-label={`Unidad ${card.tractor_plate || 'sin tractor'} / ${card.semi_plate || 'sin semi'} en ${card.box_name || 'Sin Box'}${isFreedPreasignado ? ' · Unidad libre tras finalizar' : ''}${totalNotesCount > 0 ? ` · ${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}` : ''}. Clic para ${isPinned ? 'desfijar' : 'fijar y ver notas'}.`}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
         if (e.key === 'Enter' || e.key === ' ') {
@@ -808,7 +818,7 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           togglePin();
         }
       }}
-      className={`group rounded-[6px] overflow-hidden transition-[padding,background-color,border-color,box-shadow,transform,opacity] ${SMOOTH_EASE} ${
+      className={`group rounded-lg overflow-hidden transition-[padding,background-color,border-color,box-shadow,transform,opacity] ${SMOOTH_EASE} ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${
         isDragging
@@ -816,12 +826,12 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           : isSettling
           ? 'animate-card-settle'
           : ''
-      } ${surfaceClass} focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:outline-none ${
+      } ${surfaceClass} focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:outline-none ${
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
       } cursor-pointer select-none flex flex-col`}
     >
       {/* Micro-indicador de estado general en reposo (columna angosta / zoom-out) con acordeón suave */}
-      {Boolean(generalStatus.compactLabel?.trim()) && (
+      {(Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
         <div
           aria-hidden={isHorizontallyExpanded}
           className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} shrink-0 ${
@@ -831,13 +841,26 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           }`}
         >
           <div className="overflow-hidden min-h-0">
-            <div className="flex items-center justify-center gap-1 w-full leading-none">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-              <span
-                className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
-              >
-                {generalStatus.compactLabel}
-              </span>
+            <div className="flex items-center justify-center gap-1.5 w-full leading-none">
+              {Boolean(generalStatus.compactLabel?.trim()) && (
+                <>
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                  <span
+                    className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusCompactTextClass}`}
+                  >
+                    {generalStatus.compactLabel}
+                  </span>
+                </>
+              )}
+              {totalNotesCount > 0 && (
+                <span
+                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
+                  className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+                >
+                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <span>{totalNotesCount}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -896,41 +919,50 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             {useInterventionBadge ? (
               <span
-                className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[168px] truncate ${statusPillClass}`}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[176px] truncate ${statusPillClass}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                 <span className="truncate">{generalStatus.expandedLabel}</span>
               </span>
             ) : (
-              <div className="flex items-center gap-1 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
                 {renderLocationIcon()}
                 <span
-                  className={`text-[9.5px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
+                  className={`text-[11px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
                 >
                   {locationMeta.shortLabel}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               {!useInterventionBadge && (
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider max-w-[118px] truncate ${statusPillClass}`}
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${statusPillClass}`}
                 >
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
                   <span className="truncate">{generalStatus.expandedLabel}</span>
                 </span>
               )}
 
+              {cardState === 'reposo' && totalNotesCount > 0 && (
+                <span
+                  title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
+                  className={`inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+                >
+                  <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <span>{totalNotesCount}</span>
+                </span>
+              )}
+
               {isPinned && (
                 <span
                   title="Fijada · Hacé clic para soltar"
-                  className={`inline-flex items-center justify-center w-4 h-4 shrink-0 ${toneTheme.pinIconText}`}
+                  className={`inline-flex items-center justify-center w-6 h-6 shrink-0 ${toneTheme.pinIconText}`}
                 >
                   <Pin
-                    size={12}
+                    size={14}
                     strokeWidth={2}
-                    fill="currentColor"
                     aria-hidden="true"
                     focusable="false"
                     className="animate-pin-pop rotate-45"
@@ -954,9 +986,9 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
                   onKeyDown={(e) => e.stopPropagation()}
                   title="Quitar de esta zona"
                   aria-label={`Quitar unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'} de esta zona`}
-                  className={`w-5 h-5 rounded inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 ${toneTheme.undoButton}`}
+                  className={`w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-1 ${toneTheme.undoButton}`}
                 >
-                  <X size={12} strokeWidth={2.25} aria-hidden="true" focusable="false" />
+                  <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
                 </button>
               )}
             </div>
@@ -1018,20 +1050,20 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           ) : (
             <>
               {/* Fila 2: ZONA + BOX en dos bloques flex lado a lado (sin separador |) */}
-              <div className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0">
+              <div className="flex items-baseline gap-2.5 leading-tight w-full min-w-0">
                 <span
-                  className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
+                  className={`inline-flex items-baseline gap-1 min-w-0 flex-1 ${toneTheme.zoneBoxPrefixText}`}
                 >
-                  <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
-                  <span className="font-extrabold truncate text-zinc-950">
+                  <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
+                  <span className="text-[12.5px] font-bold truncate text-[#0F172A]">
                     {lastZone || (isPreasignadoHold ? 'Sin Zona' : card.zone_name || 'Sin Zona')}
                   </span>
                 </span>
                 <span
-                  className={`inline-flex items-baseline gap-1 shrink-0 ${toneTheme.zoneBoxPrefixText}`}
+                  className={`inline-flex items-baseline gap-1 min-w-0 shrink-0 max-w-[45%] ${toneTheme.zoneBoxPrefixText}`}
                 >
-                  <span className="text-[9.5px] font-mono font-bold uppercase shrink-0">BOX</span>
-                  <span className="font-extrabold font-mono truncate text-zinc-950">
+                  <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                  <span className="text-[12.5px] font-bold font-mono truncate text-[#0F172A]">
                     {lastBox || 'Sin Box'}
                   </span>
                 </span>
@@ -1094,35 +1126,44 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
         <div className="overflow-hidden min-h-0">{renderAllComments()}</div>
       </div>
 
-      {/* Estado 2 (Hover) y Estado 3 (Fijada): Stroke inferior full-width para ingreso directo de notas */}
+      {/* Estado 2 (Hover) y Estado 3 (Fijada): Input compacto full-width para ingreso directo de notas */}
       <div
         aria-hidden={!showNoteInput}
         className={`w-full grid transition-[grid-template-rows,opacity,padding] ${SMOOTH_EASE} ${
           showNoteInput
-            ? 'grid-rows-[1fr] opacity-100 pt-1.5'
+            ? 'grid-rows-[1fr] opacity-100 pt-2'
             : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="overflow-hidden min-h-0">
-          <input
-            type="text"
-            tabIndex={showNoteInput ? 0 : -1}
-            draggable={false}
-            onDragStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            value={noteText}
-            disabled={isSubmitting}
-            onChange={(e) => setNoteText(e.target.value)}
-            onFocus={() => setIsInputFocused(true)}
-            onBlur={() => setIsInputFocused(false)}
-            onKeyDown={handleKeyDownNote}
-            placeholder="+ Nota..."
-            aria-label={`Ingresar nota para unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'}`}
-            className={`w-full bg-transparent border-0 border-b ${toneTheme.inputClasses} text-[11px] placeholder:italic placeholder:text-[10px] pb-0.5 outline-none transition-colors disabled:opacity-50`}
-          />
+          <div className="relative flex items-center">
+            <Plus
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className="text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
+            <input
+              type="text"
+              tabIndex={showNoteInput ? 0 : -1}
+              draggable={false}
+              onDragStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              value={noteText}
+              disabled={isSubmitting}
+              onChange={(e) => setNoteText(e.target.value)}
+              onFocus={() => setIsInputFocused(true)}
+              onBlur={() => setIsInputFocused(false)}
+              onKeyDown={handleKeyDownNote}
+              placeholder="Agregar nota..."
+              aria-label={`Ingresar nota para unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'}`}
+              className="w-full h-8 pl-7 pr-2.5 rounded-md border border-slate-500 bg-white text-xs text-[#0F172A] placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 transition-colors disabled:opacity-50"
+            />
+          </div>
         </div>
       </div>
 
@@ -1154,6 +1195,6 @@ export const UnitPlaneacionCard: React.FC<UnitPlaneacionCardProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 };

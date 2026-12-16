@@ -96,8 +96,8 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
 
   const sizeClasses =
     size === 'xs'
-      ? { label: 'text-[9px]', hour: 'text-[10px]', date: 'text-[9.5px]', icon: 10 }
-      : { label: 'text-[9.5px]', hour: 'text-[11px]', date: 'text-[10.5px]', icon: 11 };
+      ? { label: 'text-[10.5px]', hour: 'text-[12px]', date: 'text-[11px]', icon: 14 }
+      : { label: 'text-[11px]', hour: 'text-[13px]', date: 'text-[11.5px]', icon: 14 };
 
   return (
     <span
@@ -106,7 +106,7 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
     >
       {showLabel && (
         <span
-          className={`inline-flex items-center gap-1 font-mono font-extrabold uppercase tracking-wider shrink-0 ${sizeClasses.label} ${resolvedLabelColor}`}
+          className={`inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wide shrink-0 ${sizeClasses.label} ${resolvedLabelColor}`}
         >
           {icon === 'clock' && (
             <Clock
@@ -129,10 +129,10 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
           <span>{label}</span>
         </span>
       )}
-      <span className="inline-flex items-baseline gap-1 font-roboto tabular-nums leading-none shrink-0">
-        <span className={`font-black ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
+      <span className="inline-flex items-baseline gap-1 font-numeric tabular-nums leading-none shrink-0">
+        <span className={`font-bold ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
         {showDate && (
-          <span className={`font-normal ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
+          <span className={`font-medium ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
         )}
       </span>
     </span>

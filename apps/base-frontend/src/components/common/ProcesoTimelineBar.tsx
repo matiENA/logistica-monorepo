@@ -167,9 +167,9 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
   const themeMap = STEP_STYLE_BY_THEME[theme];
   const containerThemeClass =
     theme === 'light'
-      ? 'border-zinc-300/70 bg-black/[0.03]'
-      : 'border-white/10 bg-black/25';
-  const separatorClass = theme === 'light' ? 'text-zinc-400' : 'text-zinc-500';
+      ? 'border-slate-300 bg-slate-100/80'
+      : 'border-slate-700 bg-black/30';
+  const separatorClass = theme === 'light' ? 'text-slate-500' : 'text-slate-400';
   const indexPillClass =
     theme === 'light'
       ? 'bg-black/20 text-white/95'
@@ -186,9 +186,9 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
         aria-label="Recorrido de la unidad en planta"
         data-timeline-mode="expanded"
         onClick={(e) => e.stopPropagation()}
-        className={`w-full border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}
+        className={`w-full border-t ${containerThemeClass} px-2.5 py-2 ${className}`}
       >
-        <div className="flex flex-wrap items-center gap-y-1.5 gap-x-1 w-full">
+        <div className="flex flex-wrap items-center gap-y-2 gap-x-1.5 w-full">
           {steps.map((step, idx) => {
             const isPreasignado = step.status === 'PREASIGNADO';
             const isStepDraggable = canDragPreasignados && isPreasignado;
@@ -208,8 +208,8 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
               <React.Fragment key={step.proceso_id}>
                 {idx > 0 && (
                   <ChevronRight
-                    size={11}
-                    strokeWidth={2.25}
+                    size={14}
+                    strokeWidth={2}
                     aria-hidden="true"
                     focusable="false"
                     className={`shrink-0 ${separatorClass}`}
@@ -274,7 +274,7 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                   }}
                   title={stepTitle}
                   aria-label={ariaLabel}
-                  className={`inline-flex items-center gap-1 min-h-[24px] max-w-full rounded-[4px] px-1.5 py-0.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                  className={`inline-flex items-center gap-1.5 min-h-[28px] max-w-full rounded-md px-2 py-0.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                     themeMap[step.status]
                   } ${
                     isStepDraggable
@@ -286,25 +286,25 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                 >
                   {isStepDraggable && (
                     <GripVertical
-                      size={11}
+                      size={14}
                       strokeWidth={2}
                       aria-hidden="true"
                       focusable="false"
-                      className="opacity-75 shrink-0 -ml-0.5"
+                      className="opacity-80 shrink-0 -ml-0.5"
                     />
                   )}
                   <span
-                    className={`inline-flex items-center justify-center min-w-[14px] h-[14px] px-0.5 rounded-[3px] font-mono text-[9px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                    className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
                     aria-hidden="true"
                   >
                     {idx + 1}
                   </span>
-                  <span className="text-[10.5px] leading-tight whitespace-nowrap">
+                  <span className="text-xs leading-tight whitespace-nowrap">
                     {zoneLabel}
                   </span>
 
                   {isStepDraggable && (
-                    <span className="inline-flex items-center gap-0.5 ml-0.5 pl-1 border-l border-white/25 shrink-0">
+                    <span className="inline-flex items-center gap-2 ml-1 pl-1.5 border-l border-white/25 shrink-0">
                       <button
                         type="button"
                         draggable={false}
@@ -319,11 +319,11 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                         }}
                         aria-label={`Mover ${zoneLabel} antes en el circuito`}
                         title="Mover antes"
-                        className="inline-flex items-center justify-center w-4 h-4 rounded-[3px] text-white/90 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className="inline-flex items-center justify-center w-6 h-6 rounded text-white/95 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                       >
                         <ChevronLeft
-                          size={12}
-                          strokeWidth={2.25}
+                          size={14}
+                          strokeWidth={2}
                           aria-hidden="true"
                           focusable="false"
                         />
@@ -342,11 +342,11 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                         }}
                         aria-label={`Mover ${zoneLabel} después en el circuito`}
                         title="Mover después"
-                        className="inline-flex items-center justify-center w-4 h-4 rounded-[3px] text-white/90 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className="inline-flex items-center justify-center w-6 h-6 rounded text-white/95 hover:bg-white/20 active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                       >
                         <ChevronRight
-                          size={12}
-                          strokeWidth={2.25}
+                          size={14}
+                          strokeWidth={2}
                           aria-hidden="true"
                           focusable="false"
                         />
@@ -402,7 +402,7 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
       aria-label="Recorrido de la unidad en planta"
       data-timeline-mode="compact"
       onClick={(e) => e.stopPropagation()}
-      className={`flex items-center w-full overflow-hidden border-t ${containerThemeClass} px-2 py-1.5 rounded-b-[5px] ${className}`}
+      className={`flex items-center w-full overflow-hidden border-t ${containerThemeClass} px-2.5 py-2 ${className}`}
     >
       <div className="flex items-center gap-1 min-w-0 w-full">
         {hasCollapsedSummary && (
@@ -410,17 +410,17 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
             role="listitem"
             title={collapsedSummaryTitle}
             aria-label={`${collapsedTerminados.length} procesos terminados previos`}
-            className={`inline-flex items-center justify-center gap-0.5 shrink-0 h-[22px] rounded-[4px] px-1.5 select-none cursor-default ${themeMap.TERMINADO}`}
+            className={`inline-flex items-center justify-center gap-1 shrink-0 h-[26px] rounded-md px-2 select-none cursor-default ${themeMap.TERMINADO}`}
           >
             <Check
-              size={10}
-              strokeWidth={2.5}
+              size={14}
+              strokeWidth={2}
               aria-hidden="true"
               focusable="false"
               className="shrink-0"
             />
-            <span className="font-mono text-[10px] leading-none font-bold">
-              ×{collapsedTerminados.length}
+            <span className="font-mono text-[11px] leading-none font-bold">
+              {collapsedTerminados.length}
             </span>
           </div>
         )}
@@ -442,8 +442,8 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
             <React.Fragment key={step.proceso_id}>
               {showLeadingChevron && (
                 <ChevronRight
-                  size={10}
-                  strokeWidth={2.25}
+                  size={14}
+                  strokeWidth={2}
                   aria-hidden="true"
                   focusable="false"
                   className={`shrink-0 ${separatorClass}`}
@@ -504,7 +504,7 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                 }}
                 title={stepTitle}
                 aria-label={ariaLabel}
-                className={`inline-flex items-center justify-center gap-1 flex-1 min-w-0 h-[22px] rounded-[4px] px-1.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                className={`inline-flex items-center justify-center gap-1 flex-1 min-w-0 h-[26px] rounded-md px-1.5 select-none transition-[opacity,transform,filter,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                   themeMap[step.status]
                 } ${
                   isStepDraggable
@@ -515,12 +515,12 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                 }`}
               >
                 <span
-                  className={`inline-flex items-center justify-center min-w-[13px] h-[13px] px-0.5 rounded-[3px] font-mono text-[8.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                  className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
                   aria-hidden="true"
                 >
                   {realStepNumber}
                 </span>
-                <span className="text-[10px] leading-none tracking-tight truncate">
+                <span className="text-[11px] leading-none tracking-tight truncate">
                   {zoneLabel}
                 </span>
               </div>

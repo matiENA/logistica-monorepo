@@ -87,6 +87,13 @@ type ConfirmUnitAction =
   | { type: 'confirmar_entrega'; destinoZoneId: string; destinoZoneName: string }
   | null;
 
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]';
+
+const PRIMARY_BTN = `w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`;
+
+const SECONDARY_BTN = `w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed text-[#0F172A] dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`;
+
 function formatNoteTime(iso: string | null | undefined): string {
   const parts = splitHourAndDate(iso);
   return parts ? `${parts.date} ${parts.hour}` : '';
@@ -136,9 +143,9 @@ const BottomSheetFrame: React.FC<BottomSheetFrameProps> = ({
                 disabled={closeDisabled}
                 onClick={onClose}
                 aria-label="Cerrar"
-                className="w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                className={`w-11 h-11 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 ${FOCUS_RING}`}
               >
-                <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <X className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               </button>
             </div>
           </div>
@@ -317,21 +324,21 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             Notas de la unidad
           </p>
           {notesLoading && (
-            <Loader2 className="w-4 h-4 animate-spin text-slate-500" strokeWidth={2} />
+            <Loader2 className="w-4 h-4 animate-spin text-slate-600 dark:text-slate-300" strokeWidth={2} aria-hidden="true" focusable="false" />
           )}
         </div>
 
         <div className="max-h-40 overflow-y-auto space-y-2">
           {!notesLoading && notes.length === 0 && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">Sin notas registradas.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Sin notas registradas.</p>
           )}
           {notes.map((n, idx) => (
             <div
               key={n.id || `${idx}-${n.timestamp}`}
               className="rounded-lg bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs space-y-0.5"
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                   {n.location || 'Zona'}
                   {n.usuario ? ` · ${n.usuario}` : ''}
                 </span>
@@ -349,18 +356,18 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             onChange={(e) => setNoteText(e.target.value)}
             disabled={noteSending}
             placeholder="Escribir nota..."
-            className="flex-1 min-w-0 h-12 rounded-xl bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-600 px-3 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+            className={`flex-1 min-w-0 h-12 rounded-xl bg-white dark:bg-[#11161F] border border-slate-500 dark:border-slate-500 px-3 text-base text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 ${FOCUS_RING}`}
           />
           <button
             type="submit"
             disabled={noteSending || !noteText.trim()}
             aria-label="Enviar nota"
-            className="w-12 h-12 shrink-0 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-40 text-white flex items-center justify-center"
+            className={`w-12 h-12 shrink-0 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] border border-transparent disabled:opacity-40 text-white flex items-center justify-center ${FOCUS_RING}`}
           >
             {noteSending ? (
-              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
             ) : (
-              <Send className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              <Send className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
             )}
           </button>
         </form>
@@ -404,7 +411,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
               Operarios · {liveBox.box_name}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
               Sincronizado en vivo con el tablero de Taller
             </p>
           </div>
@@ -417,7 +424,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               En {liveBox.box_name} ({assignedHere.length})
             </p>
             {assignedHere.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Sin operarios asignados actualmente.
               </p>
             ) : (
@@ -427,7 +434,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   return (
                     <div
                       key={op.id}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#070A0F] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#070A0F] px-3.5 py-2.5 flex items-center justify-between gap-2"
                     >
                       <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {op.nombre_usuario}
@@ -436,12 +443,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                         type="button"
                         disabled={Boolean(busyOperarioId)}
                         onClick={() => void handleMoveOperario(op, null)}
-                        className="h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#11161F] hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 shrink-0"
+                        className={`h-11 px-3.5 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-[#11161F] hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-[#0F172A] dark:text-slate-100 inline-flex items-center gap-1.5 shrink-0 ${FOCUS_RING}`}
                       >
                         {isOpBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                         ) : (
-                          <UserMinus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                          <UserMinus className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                         )}
                         <span>Quitar</span>
                       </button>
@@ -458,7 +465,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               Disponibles sin box ({availableUnassigned.length})
             </p>
             {availableUnassigned.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 No hay operarios libres sin box.
               </p>
             ) : (
@@ -471,16 +478,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       type="button"
                       disabled={Boolean(busyOperarioId)}
                       onClick={() => void handleMoveOperario(op, liveBox.box_id)}
-                      className="w-full min-h-[48px] rounded-xl border border-emerald-300 dark:border-emerald-700/70 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+                      className={`w-full min-h-[48px] rounded-xl border border-emerald-700/60 dark:border-emerald-400/60 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left ${FOCUS_RING}`}
                     >
                       <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {op.nombre_usuario}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#065F46] dark:text-emerald-300 shrink-0">
                         {isOpBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                         ) : (
-                          <UserPlus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                          <UserPlus className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                         )}
                         <span>Asignar</span>
                       </span>
@@ -494,7 +501,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           {/* 3. En otros boxes (reasignación directa) */}
           {inOtherBoxes.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 En otros boxes ({inOtherBoxes.length})
               </p>
               <div className="space-y-2">
@@ -506,19 +513,19 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       type="button"
                       disabled={Boolean(busyOperarioId)}
                       onClick={() => void handleMoveOperario(op, liveBox.box_id)}
-                      className="w-full min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+                      className={`w-full min-h-[48px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left ${FOCUS_RING}`}
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
                           {op.nombre_usuario}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
                           Actual: {op.currentBoxName}
                         </p>
                       </div>
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0">
                         {isOpBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                         ) : (
                           'Traer aquí'
                         )}
@@ -534,7 +541,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             type="button"
             disabled={Boolean(busyOperarioId)}
             onClick={onClose}
-            className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+            className={SECONDARY_BTN}
           >
             Listo
           </button>
@@ -616,10 +623,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               aria-checked={completeOwnTaskOnFinish}
               disabled={busy}
               onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
-              className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+              className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
                 completeOwnTaskOnFinish
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600/70 dark:border-emerald-400/75'
-                  : 'bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-600'
+                  : 'bg-slate-50 dark:bg-slate-900/60 border-slate-500 dark:border-slate-500'
               }`}
             >
               <span
@@ -627,10 +634,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
                   completeOwnTaskOnFinish
                     ? 'bg-[#047857] border-[#047857] text-white'
-                    : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
                 }`}
               >
-                <Check size={15} strokeWidth={2.5} />
+                <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
               </span>
               <span className="min-w-0 flex-1 space-y-0.5">
                 <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
@@ -647,7 +654,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
           {otherPendingEncargados.length > 0 && (
             <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
-              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" focusable="false" />
               <div className="min-w-0 text-amber-950 dark:text-amber-100">
                 <p className="font-semibold">Se notificará a: {otherPendingEncargados.join(', ')}</p>
                 <p className="text-amber-900/90 dark:text-amber-200/90">
@@ -662,12 +669,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               type="button"
               disabled={busy}
               onClick={() => void handleConfirmSwipeFinish()}
-              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-50 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2"
+              className={PRIMARY_BTN}
             >
               {busy ? (
-                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
               ) : (
-                <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               )}
               <span>
                 {ownOpenTask && completeOwnTaskOnFinish
@@ -680,7 +687,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+              className={SECONDARY_BTN}
             >
               Cancelar
             </button>
@@ -746,9 +753,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 }`}
               >
                 {isEntregado ? (
-                  <Send className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                  <Send size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                 ) : (
-                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                  <ArrowRight size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                 )}
                 <span>{nextDestName}</span>
               </span>
@@ -868,7 +875,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <p className="text-xs font-semibold text-sky-950 dark:text-sky-100">
                 Entregada a {nextDestName || 'siguiente zona'} · {formatNoteTime(card.entregado_at)}
               </p>
-              <p className="text-[11px] text-sky-800 dark:text-sky-300">
+              <p className="text-xs text-sky-800 dark:text-sky-300">
                 Responsable de entrega: {card.entregado_por_nombre || 'Encargado'} · Esperando confirmación de recibido
               </p>
             </div>
@@ -888,16 +895,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void executeTerminadoAction()}
-                  className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                  className={PRIMARY_BTN}
                 >
-                  {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />}
+                  {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
                   <span>Confirmar</span>
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirmAction(null)}
-                  className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+                  className={SECONDARY_BTN}
                 >
                   Cancelar
                 </button>
@@ -905,12 +912,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           ) : showDeliveryZonePicker ? (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Elegir zona destino para entregar
               </p>
               <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
                 {zonasDestino.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     No hay otras zonas disponibles.
                   </p>
                 ) : (
@@ -925,10 +932,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                           destinoZoneName: z.zone_name,
                         })
                       }
-                      className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-left text-base font-semibold text-slate-900 dark:text-white flex items-center justify-between gap-2"
+                      className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-left text-base font-semibold text-[#0F172A] dark:text-white flex items-center justify-between gap-2 ${FOCUS_RING}`}
                     >
                       <span className="truncate">{z.zone_name}</span>
-                      <ArrowRight className="w-4 h-4 shrink-0 text-slate-500" strokeWidth={2} aria-hidden="true" />
+                      <ArrowRight className="w-5 h-5 shrink-0 text-slate-600 dark:text-slate-300" strokeWidth={2} aria-hidden="true" focusable="false" />
                     </button>
                   ))
                 )}
@@ -936,14 +943,14 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDeliveryZonePicker(false)}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className={SECONDARY_BTN}
               >
                 Volver
               </button>
             </div>
           ) : showChangeBoxPicker ? (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Elegir Box para reabrir
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -952,10 +959,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     key={est}
                     type="button"
                     onClick={() => setSelectedEstado(est)}
-                    className={`h-11 rounded-xl border text-sm font-semibold capitalize ${
+                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors ${FOCUS_RING} ${
                       selectedEstado === est
                         ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-200'
+                        : 'border-slate-500 dark:border-slate-500 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {est}
@@ -977,7 +984,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                           nextEstado: selectedEstado,
                         })
                       }
-                      className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                      className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
                     >
                       {formatBoxShortCode(box.box_name)}
                     </button>
@@ -987,7 +994,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setShowChangeBoxPicker(false)}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className={SECONDARY_BTN}
               >
                 Volver
               </button>
@@ -1004,9 +1011,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       destinoZoneName: siguienteDestino.zone_name,
                     })
                   }
-                  className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] border border-transparent text-white font-semibold text-base inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 transition-transform"
+                  className={PRIMARY_BTN}
                 >
-                  <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Confirmar entrega a {siguienteDestino.zone_name}</span>
                 </button>
               )}
@@ -1015,13 +1022,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowDeliveryZonePicker(true)}
-                  className={`w-full h-[52px] rounded-xl border font-semibold text-base inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
-                    !isEntregado && !siguienteDestino
-                      ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white'
-                      : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
-                  }`}
+                  className={!isEntregado && !siguienteDestino ? PRIMARY_BTN : SECONDARY_BTN}
                 >
-                  <Send className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <Send className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>
                     {isEntregado
                       ? 'Reasignar entrega a otra zona...'
@@ -1038,20 +1041,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className={`w-full h-12 rounded-xl border font-medium text-base ${
-                  !isFromMyZone
-                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 border-transparent text-white font-semibold'
-                    : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100'
-                }`}
+                className={!isFromMyZone ? PRIMARY_BTN : SECONDARY_BTN}
               >
                 {isFromMyZone ? 'Reabrir en Box' : 'Ingresar en Box'}
               </button>
               <button
                 type="button"
                 onClick={() => void handleToggleNotes()}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 font-medium text-base inline-flex items-center justify-center gap-2"
+                className={`w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 ${FOCUS_RING}`}
               >
-                <MessageSquare className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                <MessageSquare className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>Notas ({notesCount})</span>
               </button>
               {renderNotesDrawer()}
@@ -1121,12 +1120,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
           {!sheet.presetCard && !sheet.presetHold ? (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 1. Elegir unidad ({unitChoicesCount})
               </p>
 
               {unitChoicesCount === 0 ? (
-                <div className="rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-4 text-center space-y-3">
+                <div className="rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-300 dark:border-slate-700 p-4 text-center space-y-3">
                   <p className="text-sm text-slate-600 dark:text-slate-300">
                     No hay unidades pendientes en esta zona.
                   </p>
@@ -1136,9 +1135,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                       onClose();
                       onGoToScanner();
                     }}
-                    className="w-full h-12 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-base font-semibold inline-flex items-center justify-center gap-2"
+                    className={PRIMARY_BTN}
                   >
-                    <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                    <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                     <span>Escanear QR</span>
                   </button>
                 </div>
@@ -1152,31 +1151,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                         key={key}
                         type="button"
                         onClick={() => setSelectedUnitKey(key)}
-                        className={`w-full rounded-xl border p-2.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                        className={`w-full rounded-xl border p-3 flex flex-col gap-2 text-left transition-colors ${FOCUS_RING} ${
                           active
-                            ? 'border-slate-900 bg-slate-100 dark:border-emerald-400 dark:bg-emerald-950/30'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                            ? 'border-[#047857] bg-emerald-50/70 ring-1 ring-[#047857] dark:border-emerald-400 dark:ring-emerald-400 dark:bg-emerald-950/35'
+                            : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="flex flex-col gap-1 min-w-0">
-                          <div className="flex flex-wrap items-end gap-1.5">
-                            {card.tractor_plate && (
-                              <UnitLicensePlate
-                                plate={card.tractor_plate}
-                                label="Tractor"
-                                size="xs"
-                                numberValue={card.tractor_n}
-                              />
-                            )}
-                            {card.semi_plate && (
-                              <UnitLicensePlate
-                                plate={card.semi_plate}
-                                label="Semi"
-                                size="xs"
-                                numberValue={card.semi_n}
-                              />
-                            )}
-                          </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-[#1E40AF] dark:bg-blue-500/20 dark:text-blue-200 shrink-0">
+                            En zona
+                          </span>
                           {card.llegada_at && (
                             <CardTimestamp
                               iso={card.llegada_at}
@@ -1188,9 +1172,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             />
                           )}
                         </div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200 shrink-0">
-                          En zona
-                        </span>
+                        <div className="flex flex-wrap items-end gap-2">
+                          {card.tractor_plate && (
+                            <UnitLicensePlate
+                              plate={card.tractor_plate}
+                              label="Tractor"
+                              size="sm"
+                              numberValue={card.tractor_n}
+                            />
+                          )}
+                          {card.semi_plate && (
+                            <UnitLicensePlate
+                              plate={card.semi_plate}
+                              label="Semi"
+                              size="sm"
+                              numberValue={card.semi_n}
+                            />
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -1199,14 +1198,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     const key = `hold:${hold.hold_id}`;
                     const active = selectedUnitKey === key;
                     const lockedOtherZone = Boolean(hold.en_proceso_activo);
+                    const isApproaching = hold.ubicacion_actual_estado === 'RESERVADO';
+                    const isFreed = !isApproaching && !lockedOtherZone && Boolean(hold.liberado_circuito);
                     const holdTz = resolveCardTimestampMeta({
                       isHold: true,
-                      isReservado: false,
+                      isReservado: isApproaching,
                       isTrabajando: false,
                       isFinalizado: false,
                       isInterrumpido: Boolean(hold.ubicacion_interrumpida),
                       enProcesoActivo: lockedOtherZone,
-                      liberadoCircuito: !hold.en_proceso_activo && Boolean(hold.liberado_circuito),
+                      liberadoCircuito: isFreed,
                       salidaPreviaAt: hold.salida_previa_at,
                       ubicacionActualAt: hold.ubicacion_actual_at,
                       ubicacionActualEstado: hold.ubicacion_actual_estado,
@@ -1218,31 +1219,26 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                         type="button"
                         disabled={lockedOtherZone}
                         onClick={() => setSelectedUnitKey(key)}
-                        className={`w-full rounded-xl border p-2.5 flex items-center justify-between gap-2 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`w-full rounded-xl border p-3 flex flex-col gap-2 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${FOCUS_RING} ${
                           active
-                            ? 'border-slate-900 bg-slate-100 dark:border-emerald-400 dark:bg-emerald-950/30'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                            ? 'border-[#047857] bg-emerald-50/70 ring-1 ring-[#047857] dark:border-emerald-400 dark:ring-emerald-400 dark:bg-emerald-950/35'
+                            : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/50'
                         }`}
                       >
-                        <div className="flex flex-col gap-1 min-w-0">
-                          <div className="flex flex-wrap items-end gap-1.5">
-                            {hold.tractor_plate && (
-                              <UnitLicensePlate
-                                plate={hold.tractor_plate}
-                                label="Tractor"
-                                size="xs"
-                                numberValue={hold.tractor_n}
-                              />
-                            )}
-                            {hold.semi_plate && (
-                              <UnitLicensePlate
-                                plate={hold.semi_plate}
-                                label="Semi"
-                                size="xs"
-                                numberValue={hold.semi_n}
-                              />
-                            )}
-                          </div>
+                        <div className="flex items-center justify-between gap-2">
+                          {isApproaching ? (
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-[#1E40AF] dark:bg-blue-500/20 dark:text-blue-200 shrink-0">
+                              Acercándose
+                            </span>
+                          ) : isFreed ? (
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-[#065F46] dark:bg-emerald-500/20 dark:text-emerald-200 shrink-0">
+                              Preasignado
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-[#78350F] dark:bg-amber-500/20 dark:text-amber-200 shrink-0">
+                              Preasignado
+                            </span>
+                          )}
                           {holdTz.iso && (
                             <CardTimestamp
                               iso={holdTz.iso}
@@ -1254,15 +1250,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                             />
                           )}
                         </div>
-                        {hold.ubicacion_actual_estado === 'RESERVADO' ? (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200 shrink-0">
-                            Acercándose
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
-                            Pendiente
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-end gap-2">
+                          {hold.tractor_plate && (
+                            <UnitLicensePlate
+                              plate={hold.tractor_plate}
+                              label="Tractor"
+                              size="sm"
+                              numberValue={hold.tractor_n}
+                            />
+                          )}
+                          {hold.semi_plate && (
+                            <UnitLicensePlate
+                              plate={hold.semi_plate}
+                              label="Semi"
+                              size="sm"
+                              numberValue={hold.semi_n}
+                            />
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -1292,7 +1297,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
           {!sheet.presetBoxId && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Elegir Box
               </p>
               <div className="grid grid-cols-3 gap-2">
@@ -1312,24 +1317,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                         setSelectedBoxId(box.box_id);
                         setSelectedEstado((prev) => resolveEstadoForBox(box, prev));
                       }}
-                      className={`min-h-[52px] rounded-xl border px-2 py-2 flex flex-col items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                      className={`min-h-[52px] rounded-xl border px-2 py-2 flex flex-col items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING} ${
                         active
-                          ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-400 dark:bg-emerald-600'
-                          : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#070A0F] text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400 dark:bg-[#047857]'
+                          : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-[#070A0F] text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       <span className="font-numeric font-bold text-base leading-none">
                         {formatBoxShortCode(box.box_name)}
                       </span>
                       <span
-                        className={`text-[10px] mt-1 ${
+                        className={`text-xs mt-1 ${
                           boxDisabled
-                            ? 'text-slate-400'
+                            ? 'text-slate-600 dark:text-slate-300'
                             : active
-                            ? 'text-white/85'
+                            ? 'text-white'
                             : count > 0
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-emerald-700 dark:text-emerald-400'
+                            ? 'text-amber-800 dark:text-amber-300'
+                            : 'text-[#065F46] dark:text-emerald-300'
                         }`}
                       >
                         {physicallyDisabled ? 'No disp.' : boxDisabled ? 'Completo' : count > 0 ? 'Disponible' : 'Libre'}
@@ -1342,7 +1347,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           )}
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
               Posición en Box
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -1354,10 +1359,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     type="button"
                     disabled={estadoDisabled}
                     onClick={() => setSelectedEstado(est)}
-                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed ${
+                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed ${FOCUS_RING} ${
                       selectedEstado === est && !estadoDisabled
                         ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-800 dark:text-slate-200'
+                        : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     <span
@@ -1377,21 +1382,21 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 pt-1">
+          <div className="flex flex-col gap-3 pt-1">
             <button
               type="button"
               disabled={!canSubmitAssign || busy}
               onClick={() => void handleConfirmAssign()}
-              className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-40 border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2"
+              className={PRIMARY_BTN}
             >
               {busy ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>Ingresando...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                  <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>
                     {selectedBox
                       ? `Confirmar ingreso a ${selectedBox.box_name}`
@@ -1405,7 +1410,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+              className={SECONDARY_BTN}
             >
               Cancelar
             </button>
@@ -1448,8 +1453,8 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           <span
             className={`inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full ${
               isApproachingHold
-                ? 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200'
-                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                ? 'bg-blue-100 text-[#1E40AF] dark:bg-blue-500/20 dark:text-blue-200'
+                : 'bg-amber-100 text-[#78350F] dark:bg-amber-500/20 dark:text-amber-200'
             }`}
           >
             {isApproachingHold ? 'Pendiente · Acercándose' : 'Pendiente · Preasignado'}
@@ -1585,7 +1590,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 {hold.entregado_at ? ` · ${formatNoteTime(hold.entregado_at)}` : ''}
               </p>
               {hold.entregado_por_nombre && (
-                <p className="text-[11px] text-sky-800 dark:text-sky-300">
+                <p className="text-xs text-sky-800 dark:text-sky-300">
                   Entregó: {hold.entregado_por_nombre}
                 </p>
               )}
@@ -1599,21 +1604,21 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   ? `¿Confirmás ingresar directo a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
                   : ''}
               </p>
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-3">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void executeHoldAction()}
-                  className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 text-white font-semibold text-base flex items-center justify-center gap-2"
+                  className={PRIMARY_BTN}
                 >
-                  {busy ? <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} /> : null}
+                  {busy ? <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" /> : null}
                   <span>Confirmar</span>
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirmAction(null)}
-                  className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+                  className={SECONDARY_BTN}
                 >
                   Cancelar
                 </button>
@@ -1621,7 +1626,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           ) : showChangeBoxPicker ? (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Elegir Box y posición
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -1630,10 +1635,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     key={est}
                     type="button"
                     onClick={() => setSelectedEstado(est)}
-                    className={`h-11 rounded-xl border text-sm font-semibold capitalize ${
+                    className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors ${FOCUS_RING} ${
                       selectedEstado === est
                         ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-200'
+                        : 'border-slate-500 dark:border-slate-500 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {est}
@@ -1655,7 +1660,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                           nextEstado: selectedEstado,
                         })
                       }
-                      className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                      className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
                     >
                       {formatBoxShortCode(box.box_name)}
                     </button>
@@ -1665,13 +1670,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setShowChangeBoxPicker(false)}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+                className={SECONDARY_BTN}
               >
                 Volver
               </button>
             </div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-3">
               {Boolean(hold.en_proceso_activo) && (
                 <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2.5 text-xs font-medium text-amber-950 dark:text-amber-100">
                   Todavía está trabajando en {hold.ubicacion_actual_zone || 'otra zona'}. Vas a poder recibirla apenas terminen allá.
@@ -1684,16 +1689,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] border border-transparent text-white font-semibold text-base transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                className={PRIMARY_BTN}
               >
                 Asignar Box
               </button>
               <button
                 type="button"
                 onClick={() => void handleToggleNotes()}
-                className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 font-medium text-base inline-flex items-center justify-center gap-2"
+                className={`w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 ${FOCUS_RING}`}
               >
-                <MessageSquare className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                <MessageSquare className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span>Notas ({hold.notes_count ?? hold.notes?.length ?? 0})</span>
               </button>
               {renderNotesDrawer()}
@@ -1883,10 +1888,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 aria-checked={completeOwnTaskOnFinish}
                 disabled={busy}
                 onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
-                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 ${
+                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
                   completeOwnTaskOnFinish
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
-                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600'
+                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500'
                 }`}
               >
                 <span
@@ -1894,10 +1899,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
                     completeOwnTaskOnFinish
                       ? 'bg-[#047857] border-[#047857] text-white'
-                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 text-transparent'
+                      : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
                   }`}
                 >
-                  <Check size={15} strokeWidth={2.5} />
+                  <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
                 </span>
                 <span className="min-w-0 flex-1 space-y-0.5">
                   <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
@@ -1914,7 +1919,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
             {confirmAction.type === 'finalizar' && otherPendingEncargadosCard.length > 0 && (
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-100">
-                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" />
+                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" focusable="false" />
                 <span className="min-w-0">
                   Se notificará a <strong>{otherPendingEncargadosCard.join(', ')}</strong> para que puedan marcar su tarea como hecha.
                 </span>
@@ -1926,13 +1931,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void executeCardAction()}
-                className={`w-full h-[52px] rounded-xl border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 ${
-                  confirmAction.type === 'finalizar'
-                    ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 dark:hover:bg-emerald-700'
-                    : 'bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600'
-                }`}
+                className={PRIMARY_BTN}
               >
-                {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />}
+                {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
                 <span>
                   {confirmAction.type === 'finalizar'
                     ? ownOpenTaskCard && completeOwnTaskOnFinish
@@ -1945,7 +1946,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => setConfirmAction(null)}
-                className="w-full h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent text-slate-900 dark:text-slate-100 font-medium text-base"
+                className={SECONDARY_BTN}
               >
                 Cancelar
               </button>
@@ -1953,7 +1954,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           </div>
         ) : showChangeBoxPicker ? (
           <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
               Seleccionar Box destino
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -1962,10 +1963,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   key={est}
                   type="button"
                   onClick={() => setSelectedEstado(est)}
-                  className={`h-11 rounded-xl border text-sm font-semibold capitalize ${
+                  className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors ${FOCUS_RING} ${
                     selectedEstado === est
                       ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-200'
+                      : 'border-slate-500 dark:border-slate-500 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {est}
@@ -1988,7 +1989,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                         nextEstado: selectedEstado,
                       })
                     }
-                    className="min-h-[52px] rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-slate-900 dark:text-white"
+                    className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
                   >
                     {formatBoxShortCode(box.box_name)}
                   </button>
@@ -1998,22 +1999,22 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <button
               type="button"
               onClick={() => setShowChangeBoxPicker(false)}
-              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-slate-100 font-medium text-base"
+              className={SECONDARY_BTN}
             >
               Volver
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-3">
             {isTrabajando ? (
               <>
                 <button
                   type="button"
                   disabled={!canToggleEstado}
                   onClick={() => setConfirmAction({ type: 'toggle_estado', nextEstado })}
-                  className="w-full h-[52px] rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-base inline-flex items-center justify-center gap-2"
+                  className={`w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`}
                 >
-                  <ArrowRightLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                  <ArrowRightLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
                   <span>
                     {canToggleEstado
                       ? `Cambiar a ${nextEstado === 'afuera' ? 'Afuera' : 'Adentro'}`
@@ -2027,7 +2028,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     setSelectedEstado(currentEstado);
                     setShowChangeBoxPicker(true);
                   }}
-                  className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium text-base"
+                  className={SECONDARY_BTN}
                 >
                   Cambiar de Box
                 </button>
@@ -2039,7 +2040,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   setSelectedEstado('adentro');
                   setShowChangeBoxPicker(true);
                 }}
-                className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-emerald-600 text-white font-semibold text-base"
+                className={PRIMARY_BTN}
               >
                 Ingresar a Box
               </button>
@@ -2048,9 +2049,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             <button
               type="button"
               onClick={() => void handleToggleNotes()}
-              className="w-full h-12 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 font-medium text-base inline-flex items-center justify-center gap-2"
+              className={`w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 ${FOCUS_RING}`}
             >
-              <MessageSquare className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              <MessageSquare className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               <span>Notas ({notesCount})</span>
             </button>
 
@@ -2089,7 +2090,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 setCompleteOwnTaskOnFinish(true);
                 setConfirmAction({ type: 'finalizar' });
               }}
-              className="w-full h-[52px] rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] border border-transparent text-white font-semibold text-base mt-1"
+              className={`w-full h-12 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base mt-1 inline-flex items-center justify-center transition-transform ${FOCUS_RING}`}
             >
               Finalizar / Salida de Zona
             </button>

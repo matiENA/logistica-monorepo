@@ -40,8 +40,8 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
     <AnimatedModalShell
       open={open}
       onClose={onCancel}
-      backdropClassName="z-[70] bg-zinc-950/35 backdrop-blur-[2px]"
-      panelClassName="w-full max-w-[360px] bg-white border border-[#CBD5E1] rounded-xl p-5 shadow-lg text-[#0F172A]"
+      backdropClassName="z-[70] bg-slate-950/40 backdrop-blur-[2px]"
+      panelClassName="w-full max-w-[360px] bg-white border border-slate-400 rounded-xl p-5 shadow-xl text-[#0F172A]"
       ariaLabelledBy="coord-undo-confirm-title"
     >
         <h2
@@ -56,7 +56,7 @@ export const CoordinacionConfirmUndoModal: React.FC<CoordinacionConfirmUndoModal
             ref={cancelBtnRef}
             type="button"
             onClick={onCancel}
-            className="h-11 sm:h-10 px-4 rounded-lg border border-[#CBD5E1] bg-transparent hover:bg-zinc-100 active:scale-[0.98] text-[#0F172A] text-base sm:text-sm font-semibold inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+            className="h-11 sm:h-10 px-4 rounded-lg border border-slate-500 bg-transparent hover:bg-slate-100 active:scale-[0.98] text-[#0F172A] text-base sm:text-sm font-semibold inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             Cancelar
           </button>

@@ -44,8 +44,8 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
   if (!loading && pendientes.length === 0) {
     return (
       <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center space-y-4 shadow-xs">
-        <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200">
-          <Clock className="w-6 h-6" strokeWidth={2} aria-hidden="true" />
+        <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-700 dark:text-slate-200">
+          <Clock className="w-6 h-6" strokeWidth={2} aria-hidden="true" focusable="false" />
         </div>
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -58,9 +58,9 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
         <button
           type="button"
           onClick={onGoToScanner}
-          className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+          className="w-full h-12 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
         >
-          <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+          <QrCode className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
           <span>Ir al Escáner QR</span>
         </button>
       </div>
@@ -135,12 +135,18 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
             <article
               key={hold.hold_id}
               data-qr-card-id={hold.hold_id}
-              className={`rounded-2xl bg-white dark:bg-[#11161F] border p-3.5 shadow-xs space-y-3 ${
+              className={`rounded-2xl border p-3.5 shadow-xs space-y-3 ${
                 isFocused
-                  ? 'border-emerald-500 ring-2 ring-emerald-500/35 dark:border-emerald-400'
-                  : isApproaching || isEnCamino
-                  ? 'border-sky-400 dark:border-sky-600'
-                  : 'border-amber-300/80 dark:border-amber-700/60'
+                  ? 'bg-white dark:bg-[#11161F] border-[#047857] ring-2 ring-emerald-500/35 dark:border-emerald-400'
+                  : isApproaching
+                  ? 'border-[#2563EB] dark:border-blue-400/70 bg-blue-50/70 dark:bg-[#101C33]'
+                  : isEnOtraZona
+                  ? 'bg-white dark:bg-[#11161F] border-amber-600/80 dark:border-amber-400/70'
+                  : isEnCamino
+                  ? 'bg-white dark:bg-[#11161F] border-sky-700/70 dark:border-sky-400/70'
+                  : isFreed
+                  ? 'border-[#047857] dark:border-emerald-400/70 bg-emerald-50/60 dark:bg-[#072E24]'
+                  : 'bg-white dark:bg-[#11161F] border-slate-400 dark:border-slate-600 border-l-[3px] border-l-amber-600 dark:border-l-amber-400'
               }`}
             >
               <div className="min-w-0 space-y-2">
@@ -189,7 +195,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     userName={hold.ubicacion_responsable}
                   />
                 ) : (
-                  <div className="flex items-center justify-end text-[11px] leading-tight">
+                  <div className="flex items-center justify-end text-xs leading-tight">
                     <CardTimestamp
                       iso={tzMeta.iso}
                       theme="auto"
@@ -202,19 +208,25 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {isApproaching ? (
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-800 dark:text-sky-300">
+                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1E40AF] dark:text-blue-300">
                       Acercándose
                     </span>
                   ) : isEnCamino ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
-                      <Send className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300">
+                      <Send size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
                       <span>
                         En camino desde {hold.entregado_desde_zone_name || 'zona previa'}
                         {hold.entregado_at ? ` · ${formatHandoverTime(hold.entregado_at)}` : ''}
                       </span>
                     </span>
                   ) : (
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <span
+                      className={`font-mono text-xs font-semibold uppercase tracking-wider ${
+                        isFreed
+                          ? 'text-[#065F46] dark:text-emerald-300'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
                       Preasignado
                     </span>
                   )}
@@ -252,9 +264,9 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       : null) || hold.nota_planificacion;
                   if (!notePreview) return null;
                   return (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                    <div className="rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-[13px] leading-snug line-clamp-2 text-slate-800 dark:text-slate-200">
                       {notePreview}
-                    </p>
+                    </div>
                   );
                 })()}
 
@@ -278,7 +290,11 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                       type="button"
                       disabled={isOtherEncargado}
                       onClick={() => onOpenPendienteActions(hold)}
-                      className="w-full h-12 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] text-white font-semibold text-base inline-flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400"
+                      className={`w-full h-12 px-4 rounded-xl font-semibold text-base inline-flex items-center justify-center transition-all active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] ${
+                        isFocused && !isOtherEncargado
+                          ? 'bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] text-white border border-transparent'
+                          : 'border border-slate-500 dark:border-slate-500 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F172A] dark:text-white'
+                      }`}
                     >
                       {isOtherEncargado
                         ? `Asignada a ${hold.encargado_nombre || 'otro encargado'}`
@@ -302,7 +318,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 </h2>
               </div>
               {misAsignaciones.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                <div className="rounded-xl ui-stroke-dashed-subtle border-slate-400 dark:border-slate-600 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
                   Sin preasignaciones asignadas a tu usuario.
                 </div>
               ) : (
@@ -317,7 +333,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                 </h2>
               </div>
               {zonaPendientes.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+                <div className="rounded-xl ui-stroke-dashed-subtle border-slate-400 dark:border-slate-600 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
                   Sin otras preasignaciones en {resolvedZoneLabel}.
                 </div>
               ) : (

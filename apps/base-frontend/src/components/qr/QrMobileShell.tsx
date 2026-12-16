@@ -81,7 +81,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {onSelectMyTask && (
             <MisTareasDropdown
               items={myTaskItems}
@@ -96,7 +96,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
             onClick={onToggleTheme}
             aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
             title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
-            className="w-11 h-11 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-700 dark:text-slate-200 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="w-11 h-11 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-700 dark:text-slate-200 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
             {theme === 'light' ? (
               <Moon className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
@@ -109,9 +109,9 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
             type="button"
             onClick={onLogout}
             aria-label="Cerrar sesión"
-            className="h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-900 dark:text-slate-100 text-sm font-medium inline-flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
+            className="h-11 px-3 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] dark:text-slate-100 text-base font-medium inline-flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            <LogOut className="w-4 h-4" strokeWidth={2} aria-hidden="true" focusable="false" />
+            <LogOut className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
             <span className="hidden min-[420px]:inline">Salir</span>
           </button>
         </div>
@@ -131,7 +131,7 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
         aria-label="Navegación principal de campo"
         className="fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#11161F] border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_10px_rgba(15,23,42,0.05)] dark:shadow-none"
       >
-        <div className="max-w-md mx-auto grid grid-cols-4 h-16 px-1.5 py-1.5 gap-1.5">
+        <div className="max-w-md mx-auto grid grid-cols-4 h-16 px-2 py-1.5 gap-2">
           {TAB_ITEMS.map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
             const badgeText =
@@ -149,17 +149,17 @@ export const QrMobileShell: React.FC<QrMobileShellProps> = ({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-emerald-400 focus-visible:ring-inset ${
+                className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11.5px] font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-inset ${
                   isActive
                     ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/70'
                 }`}
               >
                 <div className="relative flex items-center gap-1">
-                  <Icon className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden={true} />
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" focusable="false" />
                   {badgeText && (
                     <span
-                      className={`px-1.5 py-[1px] rounded-full text-[10px] font-numeric font-bold leading-tight ${
+                      className={`px-1.5 py-[1px] rounded-full text-[11px] font-numeric font-bold leading-tight ${
                         isActive
                           ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-950'
                           : 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100'

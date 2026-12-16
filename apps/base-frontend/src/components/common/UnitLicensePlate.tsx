@@ -89,20 +89,20 @@ export const UnitLicensePlate: React.FC<UnitLicensePlateProps> = ({
   const formattedPlate = hasPlate ? formatPlateDisplay(plate) : '---';
 
   const widthClass =
-    size === 'xs' ? 'w-[80px]' : size === 'sm' ? 'w-[104px]' : 'w-[118px]';
+    size === 'xs' ? 'w-[88px]' : size === 'sm' ? 'w-[108px]' : 'w-[122px]';
   const textClass =
     size === 'xs'
-      ? 'text-[10.5px] py-[1px]'
+      ? 'text-[11.5px] py-0.5'
       : size === 'sm'
-      ? 'text-[12px] py-0.5'
-      : 'text-[13px] py-1';
+      ? 'text-[12.5px] py-0.5'
+      : 'text-[13.5px] py-1';
 
   const badgeSizeClass =
     size === 'xs'
-      ? 'w-[44px] h-[14px] text-[9px] px-1'
+      ? 'w-[50px] h-[18px] text-[10.5px] px-1'
       : size === 'sm'
-      ? 'w-[52px] h-[16px] text-[10px] px-1.5'
-      : 'w-[60px] h-[19px] text-[11px] px-2';
+      ? 'w-[56px] h-[19px] text-[11px] px-1.5'
+      : 'w-[64px] h-[21px] text-[11.5px] px-2';
 
   const shouldShowBadge = hasNumber || isEditing || showEmptyBadge;
 
@@ -195,7 +195,7 @@ export const UnitLicensePlate: React.FC<UnitLicensePlateProps> = ({
               onChange={(e) => setDraft(sanitizeCircuitoNumeroInput(e.target.value))}
               onKeyDown={handleInputKeyDown}
               onBlur={() => void commitDraft()}
-              className={`${badgeSizeClass} font-slashed-zero font-semibold tracking-[0.04em] text-center bg-[#E4E4E7] text-zinc-950 placeholder:text-zinc-500/70 border-x border-t border-zinc-800 rounded-t-[3px] leading-none outline-none ring-1 ring-zinc-900/40 select-text`}
+              className={`${badgeSizeClass} font-slashed-zero font-semibold tracking-[0.04em] text-center bg-slate-200 text-[#0F172A] placeholder:text-slate-600 border-x border-t border-slate-700 rounded-t-[4px] leading-none outline-none ring-2 ring-[#2563EB] select-text`}
             />
           ) : canEdit ? (
             <button
@@ -222,18 +222,18 @@ export const UnitLicensePlate: React.FC<UnitLicensePlateProps> = ({
                   ? `Editar OT de ${label} ${formattedPlate}: ${cleanNumber}`
                   : `Ingresar OT de ${label} ${formattedPlate}`
               }
-              className={`${badgeSizeClass} inline-flex items-center justify-center font-slashed-zero font-semibold tracking-[0.04em] leading-none rounded-t-[3px] bg-[#DCDCDC] hover:bg-[#D1D5DB] transition-colors cursor-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 ${
+              className={`${badgeSizeClass} relative after:content-[''] after:absolute after:-inset-y-1.5 after:-inset-x-1 inline-flex items-center justify-center font-slashed-zero font-semibold tracking-[0.04em] leading-none rounded-t-[4px] border-x border-t border-slate-700 bg-slate-200 hover:bg-slate-300 transition-colors cursor-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ${
                 hasNumber
-                  ? 'text-zinc-950'
-                  : 'text-zinc-600/65 hover:text-zinc-800'
+                  ? 'text-[#0F172A]'
+                  : 'text-slate-700 hover:text-[#0F172A]'
               } ${isSaving ? 'opacity-60 cursor-wait' : ''}`}
             >
               {hasNumber ? cleanNumber : '00000'}
             </button>
           ) : (
             <span
-              className={`${badgeSizeClass} inline-flex items-center justify-center font-slashed-zero font-semibold tracking-[0.04em] leading-none rounded-t-[3px] bg-[#DCDCDC] select-none ${
-                hasNumber ? 'text-zinc-950' : 'text-zinc-600/65'
+              className={`${badgeSizeClass} inline-flex items-center justify-center font-slashed-zero font-semibold tracking-[0.04em] leading-none rounded-t-[4px] border-x border-t border-slate-700 bg-slate-200 select-none ${
+                hasNumber ? 'text-[#0F172A]' : 'text-slate-700'
               }`}
             >
               {hasNumber ? cleanNumber : '00000'}
@@ -243,11 +243,11 @@ export const UnitLicensePlate: React.FC<UnitLicensePlateProps> = ({
       </div>
 
       {/* Chapa patente */}
-      <div className="w-full bg-white border-[1.5px] border-zinc-800 rounded-[5px] overflow-hidden shadow-xs">
+      <div className="w-full bg-white border-[1.5px] border-slate-800 rounded-[5px] overflow-hidden shadow-xs">
         <div className="w-full h-[5px] bg-[#0046B8]" />
         <div
           className={`w-full text-center px-1 leading-tight font-extrabold tracking-tight whitespace-nowrap font-plate ${textClass} ${
-            hasPlate ? 'text-zinc-950' : 'text-zinc-400'
+            hasPlate ? 'text-[#0F172A]' : 'text-slate-500'
           }`}
         >
           {formattedPlate}

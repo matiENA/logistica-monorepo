@@ -75,12 +75,12 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Acceso de Coordinación"
-      className="fixed inset-0 z-[60] bg-[#EDEDED]/75 backdrop-blur-[3px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] bg-slate-950/40 backdrop-blur-[3px] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[360px] bg-white border border-zinc-400 rounded-2xl p-6 shadow-xl flex flex-col gap-4"
+        className="w-full max-w-[360px] bg-white border border-slate-400 rounded-xl p-6 shadow-xl flex flex-col gap-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -88,10 +88,10 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
               <KeyRound size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold tracking-wide text-zinc-950 uppercase font-mono">
+              <h3 className="text-sm font-extrabold tracking-wide text-[#0F172A] uppercase font-mono">
                 Coordinación · Acceso
               </h3>
-              <p className="text-[11px] text-zinc-600">
+              <p className="text-xs text-slate-600">
                 Requerido para altas y bajas de circuito
               </p>
             </div>
@@ -101,7 +101,7 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar acceso de coordinación"
-            className="w-8 h-8 rounded-full border border-transparent hover:border-zinc-300 hover:bg-zinc-100 text-zinc-600 hover:text-zinc-950 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+            className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg border border-transparent hover:border-slate-300 hover:bg-slate-100 text-slate-600 hover:text-[#0F172A] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
           </button>
@@ -127,7 +127,7 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
           <div className="flex flex-col gap-1">
             <label
               htmlFor="coord-username"
-              className="text-[11px] font-bold uppercase tracking-wider text-zinc-700 font-mono"
+              className="text-xs font-bold uppercase tracking-wider text-slate-700 font-mono"
             >
               Usuario
             </label>
@@ -139,14 +139,14 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Usuario"
               autoComplete="username"
-              className="w-full h-11 px-3.5 bg-white border border-zinc-400 rounded-lg text-zinc-950 text-base sm:text-sm font-mono font-semibold outline-none focus:border-zinc-950 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1 placeholder:text-zinc-400"
+              className="w-full h-11 px-3.5 bg-white border border-slate-500 rounded-lg text-[#0F172A] text-base sm:text-sm font-mono font-semibold outline-none focus:border-[#0F172A] focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 placeholder:text-slate-500"
             />
           </div>
 
           <div className="flex flex-col gap-1">
             <label
               htmlFor="coord-password"
-              className="text-[11px] font-bold uppercase tracking-wider text-zinc-700 font-mono"
+              className="text-xs font-bold uppercase tracking-wider text-slate-700 font-mono"
             >
               Contraseña
             </label>
@@ -158,35 +158,35 @@ export const CoordinacionLoginModal: React.FC<CoordinacionLoginModalProps> = ({
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 autoComplete="current-password"
-                className="w-full h-11 px-3.5 pr-11 bg-white border border-zinc-400 rounded-lg text-zinc-950 text-base sm:text-sm font-mono font-semibold outline-none focus:border-zinc-950 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1 placeholder:text-zinc-400"
+                className="w-full h-11 px-3.5 pr-12 bg-white border border-slate-500 rounded-lg text-[#0F172A] text-base sm:text-sm font-mono font-semibold outline-none focus:border-[#0F172A] focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 placeholder:text-slate-500"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((p) => !p)}
                 aria-label="Mostrar u ocultar contraseña"
-                className="w-8 h-8 rounded-md absolute right-1.5 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-950 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-lg absolute right-0.5 sm:right-1 top-1/2 -translate-y-1/2 text-slate-600 hover:text-[#0F172A] inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
                 {showPassword ? (
-                  <EyeOff size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <EyeOff size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
                 ) : (
-                  <Eye size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <Eye size={18} strokeWidth={2} aria-hidden="true" focusable="false" />
                 )}
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-3 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 h-11 px-4 rounded-lg border border-zinc-400 bg-transparent hover:bg-zinc-100 text-zinc-900 text-sm font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+              className="flex-1 h-11 sm:h-10 px-4 rounded-lg border border-slate-500 bg-transparent hover:bg-slate-100 active:scale-[0.98] text-[#0F172A] text-base sm:text-sm font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={loading || !username.trim() || !password}
-              className="flex-1 h-11 px-4 rounded-lg border border-transparent bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
+              className="flex-1 h-11 sm:h-10 px-4 rounded-lg border border-transparent bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] disabled:opacity-50 text-white text-base sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
             >
               {loading ? (
                 <span>Ingresando...</span>

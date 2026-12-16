@@ -185,7 +185,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
         key={`${variant}-${isEncargadoChip ? 'enc' : 'op'}-${name}`}
         className={`inline-flex items-center gap-1 max-w-full text-[11px] px-2 py-0.5 rounded border ${toneClasses}`}
       >
-        <Icon size={11} strokeWidth={2} aria-hidden="true" focusable="false" className={iconClass} />
+        <Icon size={14} strokeWidth={2} aria-hidden="true" focusable="false" className={iconClass} />
         <span className="truncate">{name}</span>
       </span>
     );
@@ -232,7 +232,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
       onClose={onCancel}
       closeDisabled={isSubmitting}
       backdropClassName="z-50 bg-black/75 backdrop-blur-[2px]"
-      panelClassName="w-full max-w-[460px] bg-[#0E131E] border border-[#334155] rounded-2xl p-5 shadow-2xl text-[#F3F4F6]"
+      panelClassName="w-full max-w-[460px] bg-[#0E131E] border border-slate-600 rounded-xl p-5 shadow-2xl text-[#F3F4F6]"
       ariaLabelledBy="taller-confirm-title"
       ariaDescribedBy="taller-confirm-desc"
     >
@@ -256,7 +256,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
             aria-label="Cerrar confirmación"
             className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg border border-transparent bg-transparent hover:bg-white/5 text-zinc-300 hover:text-white inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E]"
           >
-            <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
+            <X size={20} strokeWidth={2} aria-hidden="true" focusable="false" />
           </button>
         </div>
 
@@ -385,8 +385,8 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                 onClick={() => onToggleCompleteOwnTask?.(!completeOwnTaskChecked)}
                 className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E] ${
                   completeOwnTaskChecked
-                    ? 'bg-emerald-500/12 border-emerald-400/65 hover:bg-emerald-500/18'
-                    : 'bg-[#141A26] border-[#475569] hover:border-zinc-400'
+                    ? 'bg-emerald-500/15 border-emerald-400/65 hover:bg-emerald-500/20'
+                    : 'bg-[#141A26] border-slate-500 hover:border-slate-400'
                 }`}
               >
                 <span
@@ -397,7 +397,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                       : 'bg-[#0A0F1A] border-[#64748B] text-transparent'
                   }`}
                 >
-                  <Check size={14} strokeWidth={2.5} />
+                  <Check size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                 </span>
                 <span className="min-w-0 flex-1 space-y-0.5">
                   <span className="block text-sm font-semibold text-white leading-snug">
@@ -416,7 +416,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
           {kind === 'TERMINADO' && otherPendingEncargados.length > 0 && (
             <div className="mt-3 bg-[#141A26] border border-amber-500/40 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-100">
               <Bell
-                size={15}
+                size={18}
                 strokeWidth={2}
                 aria-hidden="true"
                 focusable="false"
@@ -459,7 +459,7 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
             type="button"
             disabled={isSubmitting}
             onClick={onConfirm}
-            className="h-11 sm:h-10 px-4 rounded-lg border border-transparent bg-[#047857] hover:bg-[#065F46] active:scale-[0.98] text-white text-base sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E]"
+            className="h-11 sm:h-10 px-4 rounded-lg border border-transparent bg-[#047857] hover:bg-[#065F46] active:scale-[0.98] text-white text-base sm:text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E131E]"
           >
             {isSubmitting ? (
               <>

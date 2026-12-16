@@ -136,6 +136,40 @@ html.dark .badge-vtv.S_D {
   border-color: #334155;
 }
 
+/* Badge TERMINADO (Último circuito egresado en schema base — WCAG 2.2 AA) */
+.flota-tractor-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.badge-base-terminado {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 22px;
+  padding: 0 0.45rem;
+  border-radius: 6px;
+  background-color: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html.dark .badge-base-terminado {
+  background-color: #064e3b;
+  color: #a7f3d0;
+  border-color: #059669;
+}
+
 .badge-flota-diag-btn {
   display: inline-flex;
   align-items: center;

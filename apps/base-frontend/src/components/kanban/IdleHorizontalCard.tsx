@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GripVertical, History, Loader2, MapPin, Navigation, Pin, User } from 'lucide-react';
+import {
+  GripVertical,
+  History,
+  Loader2,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Pin,
+  Plus,
+  User,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   CircuitoTimelineStep,
@@ -37,7 +47,7 @@ interface IdleHorizontalCardProps {
   onReorderTimeline?: (circuitoId: string, orderedPreasignadoIds: string[]) => void;
   isHiddenForFlight?: boolean;
   isJustLanded?: boolean;
-  registerCardRef?: (item: IdleDockItem, el: HTMLDivElement | null) => void;
+  registerCardRef?: (item: IdleDockItem, el: HTMLElement | null) => void;
   onPinChange?: (cardKey: string, isPinned: boolean) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
   onDragStateChange?: (isDragging: boolean) => void;
@@ -61,15 +71,106 @@ const TIER_META: Record<
   },
   TERMINADO: {
     label: 'FINALIZÓ',
-    badgeTextClass: 'text-zinc-800',
+    badgeTextClass: 'text-slate-800',
   },
   ESPERANDO_BOX: {
     label: 'EN ZONA · SIN BOX',
-    badgeTextClass: 'text-blue-900',
+    badgeTextClass: 'text-[#1E40AF]',
   },
   PREASIGNADO: {
     label: 'PREASIGNADO',
-    badgeTextClass: 'text-amber-800',
+    badgeTextClass: 'text-[#78350F]',
+  },
+};
+
+type IdleVisualTone = 'standard' | 'reservado' | 'yellow' | 'freed';
+
+interface IdleToneTheme {
+  noteLocationText: string;
+  noteAuthorText: string;
+  noteAuthorIcon: string;
+  noteTimestampText: string;
+  noteBodyText: string;
+  loadingNotesText: string;
+  emptyNotesText: string;
+  notesDividerBorder: string;
+  previewDividerBorder: string;
+  metaDividerBorder: string;
+  noteFrame: string;
+  noteCountBadge: string;
+  pinIconText: string;
+  gripIconText: string;
+  zoneBoxPrefixText: string;
+}
+
+const IDLE_TONE_THEME: Record<IdleVisualTone, IdleToneTheme> = {
+  standard: {
+    noteLocationText: 'text-[#B45309]',
+    noteAuthorText: 'text-slate-700',
+    noteAuthorIcon: 'text-slate-600',
+    noteTimestampText: 'text-[#0F172A]',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-slate-600',
+    emptyNotesText: 'text-slate-600',
+    notesDividerBorder: 'border-slate-300',
+    previewDividerBorder: 'border-slate-300',
+    metaDividerBorder: 'border-slate-300/90',
+    noteFrame: 'bg-slate-50/90 border border-slate-300/90 rounded-lg p-2',
+    noteCountBadge: 'text-slate-600',
+    pinIconText: 'text-slate-700',
+    gripIconText: 'text-slate-500',
+    zoneBoxPrefixText: 'text-slate-600',
+  },
+  reservado: {
+    noteLocationText: 'text-[#1E40AF]',
+    noteAuthorText: 'text-[#0F172A]',
+    noteAuthorIcon: 'text-[#1E40AF]',
+    noteTimestampText: 'text-[#0F172A]',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-[#1E40AF]',
+    emptyNotesText: 'text-[#1E40AF]',
+    notesDividerBorder: 'border-blue-600/35',
+    previewDividerBorder: 'border-blue-600/30',
+    metaDividerBorder: 'border-blue-600/30',
+    noteFrame: 'bg-white/75 border border-blue-600/30 rounded-lg p-2',
+    noteCountBadge: 'text-[#1E40AF]',
+    pinIconText: 'text-[#1E40AF]',
+    gripIconText: 'text-[#1E40AF]/80',
+    zoneBoxPrefixText: 'text-[#1E40AF]',
+  },
+  yellow: {
+    noteLocationText: 'text-[#78350F]',
+    noteAuthorText: 'text-[#0F172A]',
+    noteAuthorIcon: 'text-amber-900',
+    noteTimestampText: 'text-[#0F172A]',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-amber-950',
+    emptyNotesText: 'text-amber-900',
+    notesDividerBorder: 'border-amber-600/40',
+    previewDividerBorder: 'border-amber-600/35',
+    metaDividerBorder: 'border-amber-600/35',
+    noteFrame: 'bg-white/75 border border-amber-600/35 rounded-lg p-2',
+    noteCountBadge: 'text-[#78350F]',
+    pinIconText: 'text-amber-900',
+    gripIconText: 'text-amber-900/80',
+    zoneBoxPrefixText: 'text-[#78350F]',
+  },
+  freed: {
+    noteLocationText: 'text-[#065F46]',
+    noteAuthorText: 'text-[#0F172A]',
+    noteAuthorIcon: 'text-[#065F46]',
+    noteTimestampText: 'text-[#0F172A]',
+    noteBodyText: 'text-[#0F172A]',
+    loadingNotesText: 'text-[#065F46]',
+    emptyNotesText: 'text-[#065F46]',
+    notesDividerBorder: 'border-emerald-700/35',
+    previewDividerBorder: 'border-emerald-700/30',
+    metaDividerBorder: 'border-emerald-700/30',
+    noteFrame: 'bg-white/75 border border-emerald-700/30 rounded-lg p-2',
+    noteCountBadge: 'text-[#065F46]',
+    pinIconText: 'text-[#065F46]',
+    gripIconText: 'text-[#065F46]/80',
+    zoneBoxPrefixText: 'text-[#065F46]',
   },
 };
 
@@ -112,13 +213,14 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     item.tier === 'PREASIGNADO' &&
     !isUnfinalizedPreasignado &&
     Boolean(item.liberado_circuito);
-  const cardTone = isReservado
+  const cardTone: IdleVisualTone = isReservado
     ? 'reservado'
     : isUnfinalizedPreasignado
     ? 'yellow'
     : isFreedPreasignado
     ? 'freed'
     : 'standard';
+  const toneTheme = IDLE_TONE_THEME[cardTone];
 
   const isEstacionado =
     !isReservado &&
@@ -224,7 +326,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       ? 'bg-amber-700'
       : generalStatus.status === 'PREASIGNADO_LIBRE' || generalStatus.status === 'SIN_ASIGNACION'
       ? 'bg-emerald-700'
-      : 'bg-zinc-700';
+      : 'bg-slate-600';
 
   const statusTextClass =
     generalStatus.status === 'INTERRUMPIDO'
@@ -232,22 +334,23 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
       : generalStatus.status === 'ESTACIONADO'
       ? 'text-[#075985]'
       : generalStatus.status === 'RESERVADO_EN_ZONA'
-      ? 'text-blue-900'
+      ? 'text-[#1E40AF]'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'text-[#78350F]'
       : generalStatus.status === 'PREASIGNADO_LIBRE'
       ? 'text-[#065F46]'
       : generalStatus.status === 'SIN_ASIGNACION'
       ? 'text-emerald-800'
-      : 'text-zinc-700';
+      : 'text-slate-700';
 
-  const renderLocationIcon = (size = 10) => {
+  const renderLocationIcon = (size = 14) => {
     if (locationMeta.mode === 'ACTIVA_OTRA_ZONA') {
       return (
         <Navigation
           size={size}
           strokeWidth={2}
           aria-hidden="true"
+          focusable="false"
           className="text-[#78350F] shrink-0"
         />
       );
@@ -258,7 +361,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           size={size}
           strokeWidth={2}
           aria-hidden="true"
-          className={isReservado ? 'text-blue-700 shrink-0' : 'text-emerald-700 shrink-0'}
+          focusable="false"
+          className={isReservado ? 'text-[#1E40AF] shrink-0' : 'text-emerald-700 shrink-0'}
         />
       );
     }
@@ -267,7 +371,8 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         size={size}
         strokeWidth={2}
         aria-hidden="true"
-        className={isFreedPreasignado ? 'text-[#065F46] shrink-0' : 'text-zinc-600 shrink-0'}
+        focusable="false"
+        className={isFreedPreasignado ? 'text-[#065F46] shrink-0' : 'text-slate-600 shrink-0'}
       />
     );
   };
@@ -346,7 +451,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     onPinChangeRef.current?.(item.key, next);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -354,7 +459,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     }
   };
 
-  const handleDragStartInternal = (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDragStartInternal = (e: React.DragEvent<HTMLElement>) => {
     e.stopPropagation();
     isDraggingRef.current = true;
     setIsDragging(true);
@@ -561,7 +666,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         />
       )}
       {!item.tractor_plate && !item.semi_plate && (
-        <span className="font-mono text-xs font-bold text-zinc-900">
+        <span className="font-mono text-xs font-bold text-[#0F172A]">
           UTE {item.n_ute || 'S/N'}
         </span>
       )}
@@ -571,23 +676,29 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   const renderAllComments = () => {
     if (isLoadingNotes && effectiveNotes.length <= 1) {
       return (
-        <div className="flex items-center gap-1.5 py-2 text-[11px] text-zinc-600">
-          <Loader2 size={13} strokeWidth={2} className="animate-spin shrink-0" />
+        <div className={`flex items-center gap-1.5 py-2 text-xs ${toneTheme.loadingNotesText}`}>
+          <Loader2
+            size={14}
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+            className="animate-spin shrink-0"
+          />
           <span>Cargando notas...</span>
         </div>
       );
     }
     if (effectiveNotes.length === 0) {
       return (
-        <p className="text-[11px] italic py-1 text-zinc-500">Sin notas registradas</p>
+        <p className={`text-xs italic py-1 ${toneTheme.emptyNotesText}`}>
+          Sin notas registradas
+        </p>
       );
     }
     return (
       <div
         ref={notesListRef}
-        className={`max-h-[104px] overflow-y-auto space-y-2 pr-0.5 pt-1 border-t no-scrollbar ${
-          isFreedPreasignado ? 'border-emerald-600/35' : 'border-zinc-300/80'
-        }`}
+        className={`max-h-[124px] overflow-y-auto space-y-2 pr-0.5 pt-2 border-t no-scrollbar ${toneTheme.notesDividerBorder}`}
       >
         {effectiveNotes.map((note, idx) => {
           const isCoord =
@@ -600,34 +711,44 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             : note.location || item.salida_origen_box || item.box_name || 'Box';
           const noteAuthor = isCoord ? null : note.usuario || null;
           return (
-            <div key={note.id || `${note.timestamp}-${idx}`} className="space-y-0.5">
+            <div
+              key={note.id || `${note.timestamp}-${idx}`}
+              className={`space-y-1 font-sans ${toneTheme.noteFrame}`}
+            >
               <div className="flex items-center justify-between gap-2 leading-tight">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
-                    className={`text-[11px] font-bold tracking-wide shrink-0 ${
-                      isFreedPreasignado ? 'text-[#065F46]' : 'text-[#B45309]'
-                    }`}
+                    className={`text-xs font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
                   >
                     {noteLoc}
                   </span>
                   {noteAuthor && (
-                    <span className="inline-flex items-center gap-1 font-roboto text-[10.5px] font-semibold text-zinc-700 truncate">
+                    <span
+                      className={`inline-flex items-center gap-1 font-sans text-xs font-semibold truncate ${toneTheme.noteAuthorText}`}
+                    >
                       <User
-                        size={11}
+                        size={14}
                         strokeWidth={2}
                         aria-hidden="true"
                         focusable="false"
-                        className="text-zinc-600 shrink-0"
+                        className={`shrink-0 ${toneTheme.noteAuthorIcon}`}
                       />
                       <span className="truncate">{noteAuthor}</span>
                     </span>
                   )}
                 </div>
                 {note.timestamp && (
-                  <CardTimestamp iso={note.timestamp} theme="light" size="xs" />
+                  <CardTimestamp
+                    iso={note.timestamp}
+                    theme="light"
+                    size="xs"
+                    className={toneTheme.noteTimestampText}
+                  />
                 )}
               </div>
-              <p className="font-notes text-[11.5px] font-medium leading-snug text-zinc-800 whitespace-pre-wrap">
+              <p
+                className={`font-sans text-[12.5px] font-medium leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${toneTheme.noteBodyText}`}
+              >
                 {note.texto}
               </p>
             </div>
@@ -638,22 +759,19 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
   };
 
   return (
-    <div
+    <article
       ref={(el) => registerCardRef?.(item, el)}
       data-drag-card="true"
       data-card-state={cardState}
       data-card-tone={cardTone}
-      role="button"
       tabIndex={0}
-      aria-expanded={isPinned}
-      aria-pressed={isPinned}
-      aria-label={`Unidad ${tierMeta.label}: ${item.tractor_plate || ''} ${item.semi_plate || ''}${isFreedPreasignado ? ' · Unidad libre' : ''}. Arrastrar a una zona o clic para ${isPinned ? 'soltar' : 'fijar y ver notas'}.`}
+      aria-label={`Unidad ${tierMeta.label}: ${item.tractor_plate || ''} ${item.semi_plate || ''}${isFreedPreasignado ? ' · Unidad libre' : ''}${totalNotesCount > 0 ? ` · ${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}` : ''}. Arrastrar a una zona o clic para ${isPinned ? 'soltar' : 'fijar y ver notas'}.`}
       draggable={!isHiddenForFlight}
       onClick={togglePin}
       onKeyDown={handleKeyDown}
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
-      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDEDED] ${stateSpec.sizeClass} ${
+      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[width,height,padding,border-color,background-color,box-shadow,opacity,transform] ${IDLE_SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${stateSpec.sizeClass} ${
         isReservado
           ? stateSpec.surfaceReservadoClass
           : isUnfinalizedPreasignado
@@ -673,7 +791,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
     >
       <div className="flex flex-col w-full min-h-0 flex-1">
         {/* Micro-indicador de estado general en reposo (zoom-out) con acordeón suave */}
-        {Boolean(generalStatus.compactLabel?.trim()) && (
+        {(Boolean(generalStatus.compactLabel?.trim()) || totalNotesCount > 0) && (
           <div
             aria-hidden={cardState !== 'zoom-out'}
             className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
@@ -683,11 +801,24 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             }`}
           >
             <div className="overflow-hidden min-h-0">
-              <div className="flex items-center justify-center gap-1 w-full leading-none">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                <span className={`text-[8.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
-                  {generalStatus.compactLabel}
-                </span>
+              <div className="flex items-center justify-center gap-1.5 w-full leading-none">
+                {Boolean(generalStatus.compactLabel?.trim()) && (
+                  <>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                    <span className={`text-[10.5px] font-mono font-extrabold uppercase tracking-wider truncate ${statusTextClass}`}>
+                      {generalStatus.compactLabel}
+                    </span>
+                  </>
+                )}
+                {totalNotesCount > 0 && (
+                  <span
+                    title={`${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}`}
+                    className={`inline-flex items-center gap-0.5 text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${toneTheme.noteCountBadge}`}
+                  >
+                    <MessageSquare size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                    <span>{totalNotesCount}</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -711,7 +842,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                 strokeWidth={2}
                 aria-hidden="true"
                 focusable="false"
-                className="text-zinc-500 shrink-0 cursor-grab active:cursor-grabbing"
+                className={`shrink-0 cursor-grab active:cursor-grabbing ${toneTheme.gripIconText}`}
               />
             </span>
             {renderPlates()}
@@ -722,7 +853,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             aria-hidden={!slots.showMetadata}
             className={`flex flex-col justify-between min-w-0 gap-1 transition-[max-width,opacity,padding,transform] ${IDLE_SMOOTH_EASE} overflow-hidden ${
               slots.showMetadata
-                ? 'flex-1 py-0.5 opacity-100 translate-x-0 border-l border-zinc-200/80 pl-2.5'
+                ? `flex-1 py-0.5 opacity-100 translate-x-0 border-l ${toneTheme.metaDividerBorder} pl-2.5`
                 : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
             }`}
           >
@@ -730,13 +861,13 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
             <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
               {useInterventionBadge ? (
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[138px] truncate ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-slate-400/80 bg-white/80 text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[156px] truncate ${
                     generalStatus.status === 'INTERRUMPIDO'
-                      ? 'text-[#B91C1C] border-[#DC2626]/40 bg-[#FEE2E2]/80'
+                      ? 'text-[#B91C1C] border-[#DC2626]/50 bg-[#FEE2E2]/85'
                       : isFreedPreasignado
-                      ? 'text-[#166534]'
+                      ? 'text-[#065F46] border-emerald-700/45'
                       : isReservado
-                      ? 'text-[#1E40AF]'
+                      ? 'text-[#1E40AF] border-blue-700/45'
                       : tierMeta.badgeTextClass
                   }`}
                 >
@@ -744,22 +875,22 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                   <span className="truncate">{generalStatus.expandedLabel}</span>
                 </span>
               ) : (
-                <div className={`flex items-center gap-1 text-[9.5px] font-mono font-extrabold uppercase tracking-wider leading-none min-w-0 ${locationHeaderColorClass}`}>
-                  {renderLocationIcon(10)}
+                <div className={`flex items-center gap-1.5 text-[11px] font-mono font-extrabold uppercase tracking-wider leading-none min-w-0 ${locationHeaderColorClass}`}>
+                  {renderLocationIcon(14)}
                   <span className="truncate">{locationMeta.shortLabel}</span>
                 </div>
               )}
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {!useInterventionBadge && (
                   <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-zinc-300/70 bg-white/70 text-[8.5px] font-mono font-extrabold uppercase tracking-wider max-w-[116px] truncate ${
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-slate-400/80 bg-white/80 text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${
                       generalStatus.status === 'INTERRUMPIDO'
-                        ? 'text-[#B91C1C] border-[#DC2626]/40 bg-[#FEE2E2]/80'
+                        ? 'text-[#B91C1C] border-[#DC2626]/50 bg-[#FEE2E2]/85'
                         : isFreedPreasignado
-                        ? 'text-[#166534]'
+                        ? 'text-[#065F46] border-emerald-700/45'
                         : isReservado
-                        ? 'text-[#1E40AF]'
+                        ? 'text-[#1E40AF] border-blue-700/45'
                         : tierMeta.badgeTextClass
                     }`}
                   >
@@ -771,9 +902,9 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
                 {slots.showPinnedHeaderMeta && (
                   <span
                     title="Fijada · Hacé clic para soltar"
-                    className="inline-flex items-center justify-center w-4 h-4 text-zinc-700 shrink-0"
+                    className={`inline-flex items-center justify-center w-6 h-6 shrink-0 ${toneTheme.pinIconText}`}
                   >
-                    <Pin size={12} strokeWidth={2} fill="currentColor" aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
+                    <Pin size={14} strokeWidth={2} aria-hidden="true" focusable="false" className="animate-pin-pop rotate-45" />
                   </span>
                 )}
               </div>
@@ -815,22 +946,26 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
               <>
                 {/* Fila 2: ZONA + BOX en dos bloques flex */}
                 <div
-                  className="flex items-baseline gap-2.5 text-[11.5px] leading-tight w-full min-w-0"
+                  className="flex items-baseline gap-2.5 leading-tight w-full min-w-0"
                   title={
                     item.ubicacion_responsable
                       ? `${displayZone} · ${displayBox} · Resp.: ${item.ubicacion_responsable}`
                       : `${displayZone} · ${displayBox}`
                   }
                 >
-                  <span className="inline-flex items-baseline gap-1 min-w-0">
-                    <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">ZONA</span>
-                    <span className="font-extrabold text-zinc-950 truncate" title={displayZone}>
+                  <span
+                    className={`inline-flex items-baseline gap-1 min-w-0 flex-1 ${toneTheme.zoneBoxPrefixText}`}
+                  >
+                    <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
+                    <span className="text-[12.5px] font-bold text-[#0F172A] truncate" title={displayZone}>
                       {displayZone}
                     </span>
                   </span>
-                  <span className="inline-flex items-baseline gap-1 shrink-0">
-                    <span className="text-[9.5px] font-mono font-bold uppercase text-zinc-600 shrink-0">BOX</span>
-                    <span className="font-bold font-mono text-zinc-800 truncate" title={displayBox}>
+                  <span
+                    className={`inline-flex items-baseline gap-1 min-w-0 shrink-0 max-w-[45%] ${toneTheme.zoneBoxPrefixText}`}
+                  >
+                    <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                    <span className="text-[12.5px] font-bold font-mono text-[#0F172A] truncate" title={displayBox}>
                       {displayBox}
                     </span>
                   </span>
@@ -858,42 +993,51 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           aria-hidden={!slots.showHoverNotePreview}
           className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} ${
             slots.showHoverNotePreview && previewNote
-              ? 'grid-rows-[1fr] opacity-100 mt-1'
+              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
               : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
         >
           <div className="overflow-hidden min-h-0">
             {previewNote && (
-              <div className="mt-1 pt-1.5 border-t border-zinc-200/80 space-y-0.5">
-                <div className="flex items-center justify-between gap-2 leading-tight">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`text-[10.5px] font-bold tracking-wide shrink-0 ${
-                        isFreedPreasignado ? 'text-[#065F46]' : 'text-[#B45309]'
-                      }`}
-                    >
-                      {previewLocation}
-                    </span>
-                    {previewAuthor && (
-                      <span className="inline-flex items-center gap-1 font-roboto text-[10px] font-semibold text-zinc-700 truncate">
-                        <User
-                          size={10}
-                          strokeWidth={2}
-                          aria-hidden="true"
-                          focusable="false"
-                          className="text-zinc-600 shrink-0"
-                        />
-                        <span className="truncate">{previewAuthor}</span>
+              <div className={`pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
+                <div className={`space-y-1 font-sans ${toneTheme.noteFrame}`}>
+                  <div className="flex items-center justify-between gap-2 leading-tight">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-xs font-bold tracking-wide shrink-0 ${toneTheme.noteLocationText}`}
+                      >
+                        {previewLocation}
                       </span>
+                      {previewAuthor && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-sans text-xs font-semibold truncate ${toneTheme.noteAuthorText}`}
+                        >
+                          <User
+                            size={14}
+                            strokeWidth={2}
+                            aria-hidden="true"
+                            focusable="false"
+                            className={`shrink-0 ${toneTheme.noteAuthorIcon}`}
+                          />
+                          <span className="truncate">{previewAuthor}</span>
+                        </span>
+                      )}
+                    </div>
+                    {previewTimestamp && (
+                      <CardTimestamp
+                        iso={previewTimestamp}
+                        theme="light"
+                        size="xs"
+                        className={toneTheme.noteTimestampText}
+                      />
                     )}
                   </div>
-                  {previewTimestamp && (
-                    <CardTimestamp iso={previewTimestamp} theme="light" size="xs" />
-                  )}
+                  <p
+                    className={`font-sans text-[12.5px] font-medium leading-relaxed line-clamp-2 [overflow-wrap:anywhere] ${toneTheme.noteBodyText}`}
+                  >
+                    {previewNote}
+                  </p>
                 </div>
-                <p className="font-notes text-[11.5px] font-medium leading-snug text-zinc-800 line-clamp-2">
-                  {previewNote}
-                </p>
               </div>
             )}
           </div>
@@ -904,7 +1048,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           aria-hidden={!slots.showPinnedComments}
           className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} min-h-0 ${
             slots.showPinnedComments
-              ? 'grid-rows-[1fr] opacity-100 mt-1'
+              ? 'grid-rows-[1fr] opacity-100 mt-1.5'
               : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
         >
@@ -916,37 +1060,42 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
         </div>
       </div>
 
-      {/* Footer Pinned: Input + Nota... */}
+      {/* Footer Pinned: Input compacto Agregar nota */}
       <div
         aria-hidden={!slots.showPinnedNoteInput}
         className={`grid transition-[grid-template-rows,opacity,padding] ${IDLE_SMOOTH_EASE} shrink-0 ${
           slots.showPinnedNoteInput
-            ? 'grid-rows-[1fr] opacity-100 pt-1'
+            ? 'grid-rows-[1fr] opacity-100 pt-2'
             : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="overflow-hidden min-h-0">
-          <input
-            type="text"
-            tabIndex={dataDependencies.allowNoteInputFocus ? 0 : -1}
-            draggable={false}
-            onDragStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            value={noteText}
-            disabled={isSubmitting || item.is_temp}
-            onChange={(e) => setNoteText(e.target.value)}
-            onKeyDown={handleKeyDownNote}
-            placeholder="+ Nota..."
-            aria-label={`Ingresar nota para unidad ${item.tractor_plate || item.semi_plate || 'seleccionada'}`}
-            className={`w-full bg-transparent border-0 border-b ${
-              isFreedPreasignado
-                ? 'border-[#047857]/60 hover:border-[#065F46] focus:border-zinc-950 text-zinc-950 placeholder:text-[#065F46]/75'
-                : 'border-zinc-300 hover:border-zinc-500 focus:border-zinc-950 text-zinc-900 placeholder:text-zinc-500'
-            } text-[11px] placeholder:italic placeholder:text-[10px] pb-0.5 outline-none transition-colors disabled:opacity-50`}
-          />
+          <div className="relative flex items-center">
+            <Plus
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className="text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
+            <input
+              type="text"
+              tabIndex={dataDependencies.allowNoteInputFocus ? 0 : -1}
+              draggable={false}
+              onDragStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              value={noteText}
+              disabled={isSubmitting || item.is_temp}
+              onChange={(e) => setNoteText(e.target.value)}
+              onKeyDown={handleKeyDownNote}
+              placeholder="Agregar nota..."
+              aria-label={`Ingresar nota para unidad ${item.tractor_plate || item.semi_plate || 'seleccionada'}`}
+              className="w-full h-8 pl-7 pr-2.5 rounded-md border border-slate-500 bg-white text-xs text-[#0F172A] placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 transition-colors disabled:opacity-50"
+            />
+          </div>
         </div>
       </div>
 
@@ -956,7 +1105,7 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           aria-hidden={cardState === 'zoom-out'}
           className={`grid transition-[grid-template-rows,opacity,margin] ${IDLE_SMOOTH_EASE} shrink-0 ${
             cardState !== 'zoom-out'
-              ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2 grid-rows-[1fr] opacity-100 mt-1'
+              ? 'w-[calc(100%+1.25rem)] -mx-2.5 -mb-2.5 grid-rows-[1fr] opacity-100 mt-1.5'
               : 'w-full mx-0 mb-0 grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
           }`}
           onClick={(e) => e.stopPropagation()}
@@ -977,6 +1126,6 @@ export const IdleHorizontalCard: React.FC<IdleHorizontalCardProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </article>
   );
 };

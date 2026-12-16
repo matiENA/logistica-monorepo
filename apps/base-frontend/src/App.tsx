@@ -39,7 +39,11 @@ export const App: React.FC = () => {
   if (isQrRoute) {
     return (
       <>
-        <Toaster position="top-center" richColors />
+        <Toaster
+          position="top-center"
+          richColors
+          toastOptions={{ className: 'qr-toast' }}
+        />
         <Suspense
           fallback={
             <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070A0F] dark:text-[#F8FAFC] flex items-center justify-center text-sm">
@@ -68,7 +72,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="h-screen w-full flex flex-col bg-[#EDEDED] text-zinc-950 overflow-hidden">
+    <div className="h-screen w-full flex flex-col bg-[#EDEDED] text-[#0F172A] overflow-hidden">
       <Toaster position="top-right" richColors />
       <Routes>
         <Route path="/coordinacion/*" element={<PlaneacionKanbanPage />} />

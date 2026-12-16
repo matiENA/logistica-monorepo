@@ -10,6 +10,7 @@ interface ZoneAsignacionesChecklistProps {
   busyProcesoId?: string | null;
   theme?: 'dark' | 'light' | 'auto';
   compact?: boolean;
+  showHeader?: boolean;
   onCompleteOwn?: (procesoId: string) => void;
 }
 
@@ -21,6 +22,7 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
   busyProcesoId = null,
   theme = 'dark',
   compact = false,
+  showHeader = true,
   onCompleteOwn,
 }) => {
   const validAsignaciones = (asignaciones || []).filter((a) => Boolean(a.encargado_id));
@@ -33,17 +35,17 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
 
   const containerCls =
     theme === 'light'
-      ? 'rounded-lg border border-slate-300 bg-slate-50/90 px-2 py-1.5 space-y-1'
+      ? 'rounded-lg border border-slate-400 bg-slate-50 px-2.5 py-2 space-y-1.5'
       : isMobileTheme
-      ? 'rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/60 px-2.5 py-2 space-y-1.5'
-      : 'rounded-lg border border-[#334155] bg-[#0A0F1A]/90 px-2 py-1.5 space-y-1';
+      ? 'rounded-xl border border-slate-400 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/75 px-3 py-2.5 space-y-2'
+      : 'rounded-lg border border-slate-600 bg-[#0B111E] px-2.5 py-2 space-y-1.5';
 
   const headerTextCls =
     theme === 'light'
-      ? 'text-[10px] font-semibold uppercase tracking-wider text-slate-700'
+      ? 'text-[11px] font-semibold uppercase tracking-wide text-slate-700'
       : isMobileTheme
-      ? 'text-[10.5px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300'
-      : 'text-[10px] font-semibold uppercase tracking-wider text-zinc-300';
+      ? 'text-[11px] font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300'
+      : 'text-[11px] font-semibold uppercase tracking-wide text-slate-300';
 
   const stopBubble = (e: React.SyntheticEvent) => {
     e.stopPropagation();
@@ -60,29 +62,31 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
         e.stopPropagation();
       }}
     >
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className={headerTextCls}>Asignaciones zona</span>
-        <span
-          key={`check-count-${doneCount}-${validAsignaciones.length}`}
-          className={`animate-counter-bump font-numeric tabular-nums text-[10.5px] font-bold ${
-            openCount === 0
-              ? theme === 'light'
-                ? 'text-emerald-700'
+      {showHeader && (
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <span className={headerTextCls}>Asignaciones zona</span>
+          <span
+            key={`check-count-${doneCount}-${validAsignaciones.length}`}
+            className={`animate-counter-bump font-numeric tabular-nums text-[11px] font-bold ${
+              openCount === 0
+                ? theme === 'light'
+                  ? 'text-emerald-700'
+                  : isMobileTheme
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-emerald-300'
+                : theme === 'light'
+                ? 'text-slate-700'
                 : isMobileTheme
-                ? 'text-emerald-700 dark:text-emerald-300'
-                : 'text-emerald-300'
-              : theme === 'light'
-              ? 'text-slate-700'
-              : isMobileTheme
-              ? 'text-slate-700 dark:text-slate-200'
-              : 'text-zinc-200'
-          }`}
-        >
-          {doneCount}/{validAsignaciones.length}
-        </span>
-      </div>
+                ? 'text-slate-700 dark:text-slate-200'
+                : 'text-slate-200'
+            }`}
+          >
+            {doneCount}/{validAsignaciones.length}
+          </span>
+        </div>
+      )}
 
-      <ul className={compact ? 'space-y-1' : 'space-y-1.5'}>
+      <ul className={isMobileTheme ? 'space-y-2' : compact ? 'space-y-1.5' : 'space-y-2'}>
         {validAsignaciones.map((item) => {
           const isDone = item.estado === 'TERMINADO' || Boolean(item.termino_at);
           const itemId = item.intervencion_id || item.proceso_id;
@@ -112,12 +116,12 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                       onCompleteOwn(itemId);
                     }
                   }}
-                  className={`w-full flex items-center justify-between gap-2 rounded-lg border transition-[background-color,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] active:scale-[0.975] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 ${
+                  className={`w-full flex items-center justify-between gap-2 rounded-lg border transition-[background-color,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${
                     isMobileTheme
-                      ? 'min-h-[44px] px-2.5 py-2 text-sm font-semibold bg-white dark:bg-slate-800/90 border-emerald-600/70 dark:border-emerald-400/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-900 dark:text-white focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900'
+                      ? 'min-h-[44px] px-3 py-2 text-base font-semibold bg-white dark:bg-slate-800/90 border-emerald-700 dark:border-emerald-400/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-slate-900 dark:text-white focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900'
                       : theme === 'light'
-                      ? 'min-h-[32px] px-2 py-1 text-xs font-semibold bg-white border-emerald-600/70 hover:bg-emerald-50 text-slate-900 focus-visible:ring-offset-white'
-                      : 'min-h-[32px] px-2 py-1 text-xs font-semibold bg-[#111827] border-emerald-400/75 hover:bg-emerald-500/15 text-zinc-100 focus-visible:ring-offset-[#0A0F1A]'
+                      ? 'min-h-[32px] px-2.5 py-1 text-xs font-semibold bg-white border-emerald-700 hover:bg-emerald-50 text-slate-900 focus-visible:ring-offset-white'
+                      : 'min-h-[32px] px-2.5 py-1 text-xs font-semibold bg-[#111827] border-emerald-400/80 hover:bg-emerald-500/15 text-slate-100 focus-visible:ring-offset-[#0B111E]'
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0 flex-1">
@@ -127,15 +131,19 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                         isMobileTheme ? 'w-[22px] h-[22px]' : 'w-[18px] h-[18px]'
                       } ${
                         isMobileTheme
-                          ? 'border-emerald-600 dark:border-emerald-400 bg-white dark:bg-slate-900'
-                          : 'border-emerald-400 bg-[#0A0F1A]'
+                          ? 'border-emerald-700 dark:border-emerald-400 bg-white dark:bg-slate-900'
+                          : theme === 'light'
+                          ? 'border-emerald-700 bg-white'
+                          : 'border-emerald-400 bg-[#0B111E]'
                       }`}
                     >
                       {isBusy ? (
                         <Loader2
-                          size={isMobileTheme ? 14 : 12}
+                          size={14}
                           strokeWidth={2}
-                          className="animate-spin text-emerald-500 dark:text-emerald-300"
+                          aria-hidden="true"
+                          focusable="false"
+                          className="animate-spin text-emerald-700 dark:text-emerald-300"
                         />
                       ) : null}
                     </span>
@@ -143,13 +151,15 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                   </span>
 
                   <span
-                    className={`shrink-0 text-[10px] font-mono font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                    className={`shrink-0 text-[11px] font-mono font-bold uppercase tracking-wide px-2 py-0.5 rounded ${
                       isMobileTheme
                         ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
+                        : theme === 'light'
+                        ? 'bg-emerald-100 text-emerald-900'
                         : 'bg-emerald-500/20 text-emerald-200'
                     }`}
                   >
-                    {isBusy ? '...' : 'Marcar'}
+                    {isBusy ? 'Guardando' : 'Marcar'}
                   </span>
                 </button>
               </li>
@@ -160,25 +170,25 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
             ? theme === 'light'
               ? 'text-slate-600'
               : isMobileTheme
-              ? 'text-slate-600 dark:text-slate-400'
-              : 'text-zinc-400'
+              ? 'text-slate-600 dark:text-slate-300'
+              : 'text-slate-400'
             : item.es_titular_box
             ? theme === 'light'
               ? 'text-slate-900 font-semibold'
               : isMobileTheme
               ? 'text-slate-900 dark:text-white font-semibold'
-              : 'text-zinc-100 font-semibold'
+              : 'text-slate-100 font-semibold'
             : theme === 'light'
             ? 'text-slate-800'
             : isMobileTheme
             ? 'text-slate-800 dark:text-slate-200'
-            : 'text-zinc-200';
+            : 'text-slate-200';
 
           return (
             <li
               key={itemId}
               className={`flex items-center justify-between gap-2 px-1.5 py-1 rounded-md ${
-                isMobileTheme ? 'text-xs min-h-[32px]' : 'text-[11px] min-h-[24px]'
+                isMobileTheme ? 'text-[13px] min-h-[34px]' : 'text-xs min-h-[26px]'
               } leading-tight ${rowToneCls}`}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -191,17 +201,27 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                       ? 'animate-check-pop bg-[#047857] text-white'
                       : interactive
                       ? isMobileTheme
-                        ? 'border border-slate-400 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/70'
-                        : 'border border-[#475569] bg-[#0D131F]'
+                        ? 'border border-slate-500 dark:border-slate-500 bg-slate-100 dark:bg-slate-800/70'
+                        : theme === 'light'
+                        ? 'border border-slate-500 bg-white'
+                        : 'border border-slate-500 bg-[#0D131F]'
                       : item.es_titular_box
-                      ? 'bg-sky-500/20 text-sky-400 rounded-full'
-                      : 'bg-amber-500/20 text-amber-400 rounded-full'
+                      ? theme === 'light'
+                        ? 'bg-sky-100 text-[#075985] rounded-full'
+                        : isMobileTheme
+                        ? 'bg-sky-100 text-[#075985] dark:bg-sky-500/20 dark:text-sky-300 rounded-full'
+                        : 'bg-sky-500/20 text-sky-300 rounded-full'
+                      : theme === 'light'
+                      ? 'bg-amber-100 text-[#78350F] rounded-full'
+                      : isMobileTheme
+                      ? 'bg-amber-100 text-[#78350F] dark:bg-amber-500/20 dark:text-amber-300 rounded-full'
+                      : 'bg-amber-500/20 text-amber-300 rounded-full'
                   }`}
                 >
                   {isDone ? (
-                    <Check size={isMobileTheme ? 13 : 11} strokeWidth={2.5} />
+                    <Check size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                   ) : !interactive && item.es_titular_box ? (
-                    <ShieldCheck size={11} strokeWidth={2} />
+                    <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
                   ) : !interactive ? (
                     <span className="w-1.5 h-1.5 rounded-full bg-current" />
                   ) : null}
@@ -212,7 +232,7 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
                 </span>
               </div>
 
-              <span className="shrink-0 text-[10px] font-mono font-semibold uppercase tracking-wide">
+              <span className="shrink-0 text-[11px] font-mono font-semibold uppercase tracking-wide">
                 {isDone ? (
                   <span
                     className={

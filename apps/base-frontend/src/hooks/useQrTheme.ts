@@ -42,6 +42,14 @@ export function useQrTheme() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('dark');
+      }
+    };
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
