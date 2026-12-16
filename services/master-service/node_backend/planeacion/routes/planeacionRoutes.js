@@ -731,7 +731,11 @@ function createPlaneacionRouter(io) {
             }
             const tallerZoneMap = validZoneId ? snapshot.tallerZoneMaps.get(validZoneId) ?? null : null;
             if (includeCatalog) {
-                const coordPayload = hotRamBaseService_js_1.hotRamBaseService.buildCoordinacionBoardPayload(snapshot);
+                if (snapshot.coordPayloadEtag !== snapshot.coordEtag) {
+                    snapshot.coordPayload = hotRamBaseService_js_1.hotRamBaseService.buildCoordinacionBoardPayload(snapshot);
+                    snapshot.coordPayloadEtag = snapshot.coordEtag;
+                }
+                const coordPayload = snapshot.coordPayload;
                 res.json({
                     success: true,
                     activos: coordPayload.activos,

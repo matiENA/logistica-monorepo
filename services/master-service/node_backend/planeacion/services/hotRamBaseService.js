@@ -1905,7 +1905,7 @@ class HotRamBaseService {
     }
     async getBoardSnapshot() {
         if (!this.cache) {
-            return this.hydrateBoard(true);
+            return this.hydrateBoard();
         }
         return this.cache;
     }

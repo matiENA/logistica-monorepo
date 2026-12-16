@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -136,7 +136,9 @@ export const PlaneacionKanbanPage: React.FC = () => {
     optimisticReorderCircuitoTimeline,
     optimisticUpdateCircuitoNumeros,
     rollbackBoard,
-  } = usePlaneacionKanban(authStatus === 'authenticated');
+  } = usePlaneacionKanban(
+    authStatus === 'authenticated' || (authStatus === 'checking' && Boolean(coordUser))
+  );
 
   const [hoveredColId, setHoveredColId] = useState<string | null>(null);
   const [focusedColId, setFocusedColId] = useState<string | null>(null);
@@ -356,9 +358,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
       boardError instanceof PlaneacionApiError &&
       (boardError.status === 401 || boardError.status === 403)
     ) {
-      forceAuthLogout(boardError.message || 'Sesión inválida o sin acceso de Coordinación.');
+      forceAuthLogout(
+        authStatus === 'authenticated'
+          ? boardError.message || 'Sesión inválida o sin acceso de Coordinación.'
+          : undefined
+      );
     }
-  }, [boardError, forceAuthLogout]);
+  }, [authStatus, boardError, forceAuthLogout]);
 
   useEffect(() => {
     return () => {
@@ -1089,8 +1095,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
             />
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              defaultValue={searchQuery}
+              onChange={(e) => {
+                const value = e.target.value;
+                startTransition(() => setSearchQuery(value));
+              }}
               placeholder="Patente, box o zona..."
               aria-label="Buscar unidad por patente, box o zona"
               className="h-9 sm:h-8 pl-8 pr-3 bg-white border border-slate-500 rounded-lg text-[13px] text-[#0F172A] placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 w-48 sm:w-56 md:w-64 transition-all"
