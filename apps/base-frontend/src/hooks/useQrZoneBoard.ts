@@ -12,16 +12,8 @@ import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import type {
   PlaneacionCard,
   PlaneacionHold,
-  TallerBoxOperario,
   TallerBoxSlot,
 } from '../types/planeacion';
-
-export interface ZoneOperarioOption {
-  id: string;
-  nombre_usuario: string;
-  currentBoxId: string | null;
-  currentBoxName: string | null;
-}
 
 function compareBoxNames(a: TallerBoxSlot, b: TallerBoxSlot): number {
   return a.box_name.localeCompare(b.box_name, 'es', { numeric: true, sensitivity: 'base' });
@@ -226,7 +218,6 @@ export function useQrZoneBoard(
       mapped.push({
         box_id: '__SIN_BOX__',
         box_name: 'SIN BOX',
-        operarios: board?.taller_zone_map?.sin_box?.operarios || [],
         adentro: unmappedItems.filter((c) => c.estado !== 'afuera'),
         afuera: unmappedItems.filter((c) => c.estado === 'afuera'),
       });
@@ -274,45 +265,6 @@ export function useQrZoneBoard(
       });
   }, [board, zoneId]);
 
-  const unassignedOperarios = useMemo<TallerBoxOperario[]>(() => {
-    const raw = board?.taller_zone_map?.sin_box?.operarios || [];
-    return [...raw].sort((a, b) =>
-      a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' })
-    );
-  }, [board]);
-
-  const allZoneOperarios = useMemo<ZoneOperarioOption[]>(() => {
-    const seen = new Set<string>();
-    const list: ZoneOperarioOption[] = [];
-
-    for (const op of unassignedOperarios) {
-      if (seen.has(op.id)) continue;
-      seen.add(op.id);
-      list.push({
-        id: op.id,
-        nombre_usuario: op.nombre_usuario,
-        currentBoxId: null,
-        currentBoxName: null,
-      });
-    }
-
-    for (const box of boxes) {
-      if (box.box_id === '__SIN_BOX__') continue;
-      for (const op of box.operarios || []) {
-        if (seen.has(op.id)) continue;
-        seen.add(op.id);
-        list.push({
-          id: op.id,
-          nombre_usuario: op.nombre_usuario,
-          currentBoxId: box.box_id,
-          currentBoxName: box.box_name,
-        });
-      }
-    }
-
-    return list;
-  }, [unassignedOperarios, boxes]);
-
   const counts = useMemo(() => {
     const physical = boxes.filter((b) => b.box_id !== '__SIN_BOX__');
     const boxesOcupados = physical.filter(
@@ -334,8 +286,6 @@ export function useQrZoneBoard(
     reservados,
     pendientes,
     terminados,
-    unassignedOperarios,
-    allZoneOperarios,
     zonasDestino: board?.zonas_destino ?? [],
     counts,
     loading,

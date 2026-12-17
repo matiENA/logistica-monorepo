@@ -139,19 +139,13 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
   const cleanSemiPlate = semiPlate?.trim() || '';
   const hasPlates = Boolean(cleanTractorPlate || cleanSemiPlate);
 
-  const normalizedSourceUsers = normalizeUserNames(sourceUsers);
-  const normalizedTargetUsers = normalizeUserNames(targetUsers);
-  const operariosChanged = !areUserListsEqual(normalizedSourceUsers, normalizedTargetUsers);
-
   const normSourceEncargado = sourceEncargado?.trim() || null;
   const normTargetEncargado = targetEncargado?.trim() || null;
   const encargadoChanged =
     (normSourceEncargado?.toLowerCase() ?? null) !== (normTargetEncargado?.toLowerCase() ?? null);
 
-  const hasAnyUserChange = operariosChanged || encargadoChanged;
-  const isReassignmentOrClear =
-    (operariosChanged && normalizedSourceUsers.length > 0) ||
-    (encargadoChanged && Boolean(normSourceEncargado));
+  const hasAnyUserChange = encargadoChanged;
+  const isReassignmentOrClear = encargadoChanged && Boolean(normSourceEncargado);
 
   const changeArrowClass = isReassignmentOrClear
     ? 'text-amber-300 shrink-0'
@@ -325,17 +319,11 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
               </span>
             </div>
 
-            {!operariosChanged &&
-              (normalizedSourceUsers.length > 0 || (!encargadoChanged && normSourceEncargado)) && (
+            {!encargadoChanged && normSourceEncargado && (
                 <div className="pt-2.5 border-t border-[#263042] flex items-start justify-between gap-3">
-                  <span className="text-zinc-300 shrink-0">
-                    {encargadoChanged ? 'Operarios' : 'Usuarios'}
-                  </span>
+                  <span className="text-zinc-300 shrink-0">Encargado</span>
                   <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-                    {normalizedSourceUsers.map((uname) => renderUserChip(uname, 'keep'))}
-                    {!encargadoChanged &&
-                      normSourceEncargado &&
-                      renderUserChip(normSourceEncargado, 'encargado-static', true)}
+                    {renderUserChip(normSourceEncargado, 'encargado-static', true)}
                   </div>
                 </div>
               )}
@@ -353,16 +341,8 @@ export const TallerConfirmMoveModal: React.FC<TallerConfirmMoveModalProps> = ({
                 }`}
               >
                 <Users size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>Cambio en el equipo</span>
+                <span>Cambio de encargado</span>
               </div>
-
-              {operariosChanged &&
-                renderUserTransitionRow({
-                  label: 'Operarios',
-                  beforeNames: normalizedSourceUsers,
-                  afterNames: normalizedTargetUsers,
-                  emptyAfterLabel: 'Sin usuarios',
-                })}
 
               {encargadoChanged &&
                 renderUserTransitionRow({

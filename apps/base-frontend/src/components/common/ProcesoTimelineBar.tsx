@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
 import type { CircuitoTimelineStep, ProcesoTimelineStatus } from '../../types/planeacion';
+import { splitHourAndDate } from './CardTimestamp';
 
 export type ProcesoTimelineMode = 'compact' | 'expanded';
 
@@ -22,12 +23,14 @@ const STEP_STYLE_BY_THEME: Record<
 > = {
   light: {
     TERMINADO: 'bg-emerald-700 text-white font-bold',
+    TERMINADO_OTRA_ZONA: 'bg-emerald-100 text-[#065F46] border border-[#047857] font-bold',
     INTERRUMPIDO: 'bg-[#DC2626] text-white font-bold',
     EN_CURSO: 'bg-blue-700 text-white font-semibold',
     PREASIGNADO: 'bg-zinc-700 text-white font-medium',
   },
   dark: {
     TERMINADO: 'bg-emerald-800 text-emerald-50 font-bold ring-1 ring-inset ring-emerald-400/30',
+    TERMINADO_OTRA_ZONA: 'bg-emerald-950/85 text-emerald-200 border border-emerald-400/80 font-bold',
     INTERRUMPIDO: 'bg-[#991B1B] text-red-50 font-bold ring-1 ring-inset ring-red-400/35',
     EN_CURSO: 'bg-blue-800 text-blue-50 font-semibold ring-1 ring-inset ring-blue-400/35',
     PREASIGNADO: 'bg-zinc-700 text-zinc-100 font-medium ring-1 ring-inset ring-white/15',
@@ -36,13 +39,25 @@ const STEP_STYLE_BY_THEME: Record<
 
 const STATUS_LABEL: Record<ProcesoTimelineStatus, string> = {
   TERMINADO: 'Terminado',
+  TERMINADO_OTRA_ZONA: 'Terminado en otra zona',
   INTERRUMPIDO: 'Interrumpido',
   EN_CURSO: 'En curso',
   PREASIGNADO: 'Preasignado',
 };
 
+function resolveIndexPillClass(theme: 'light' | 'dark', status: ProcesoTimelineStatus): string {
+  if (status === 'TERMINADO_OTRA_ZONA') {
+    return theme === 'light'
+      ? 'bg-[#047857] text-white'
+      : 'bg-emerald-400/20 text-emerald-100';
+  }
+  return theme === 'light' ? 'bg-black/20 text-white/95' : 'bg-black/30 text-white/95';
+}
+
 function buildStepMeta(step: CircuitoTimelineStep, isStepDraggable: boolean) {
-  const interruptedDetails =
+  const remoteTime =
+    step.status === 'TERMINADO_OTRA_ZONA' ? splitHourAndDate(step.termino_at) : null;
+  const extraDetails =
     step.status === 'INTERRUMPIDO'
       ? [
           step.cerrado_por_coordinacion ? 'Cerrado por Coordinación' : null,
@@ -51,17 +66,24 @@ function buildStepMeta(step: CircuitoTimelineStep, isStepDraggable: boolean) {
         ]
           .filter(Boolean)
           .join(' · ')
+      : step.status === 'TERMINADO_OTRA_ZONA'
+      ? [
+          step.encargado_nombre ? `Resp.: ${step.encargado_nombre}` : null,
+          remoteTime ? `${remoteTime.hour} ${remoteTime.date}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : '';
 
   const zoneLabel = step.zone_name || 'Zona';
   const stepTitle = isStepDraggable
     ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (Arrastrar o ←/→ para reordenar)`
-    : interruptedDetails
-    ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (${interruptedDetails})`
+    : extraDetails
+    ? `${zoneLabel} · ${STATUS_LABEL[step.status]} (${extraDetails})`
     : `${zoneLabel} · ${STATUS_LABEL[step.status]}`;
 
   const ariaLabel = `${zoneLabel} (${STATUS_LABEL[step.status]})${
-    interruptedDetails ? ` · ${interruptedDetails}` : ''
+    extraDetails ? ` · ${extraDetails}` : ''
   }${isStepDraggable ? ' · Reordenable con flechas o arrastrando' : ''}`;
 
   return { zoneLabel, stepTitle, ariaLabel };
@@ -170,10 +192,6 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
       ? 'border-slate-300 bg-slate-100/80'
       : 'border-slate-700 bg-black/30';
   const separatorClass = theme === 'light' ? 'text-slate-500' : 'text-slate-400';
-  const indexPillClass =
-    theme === 'light'
-      ? 'bg-black/20 text-white/95'
-      : 'bg-black/30 text-white/95';
 
   // ============================================================================
   // MODO EXPANDED (Estado 3 · Fijada): Flex-wrap multilínea con lectura completa
@@ -294,7 +312,10 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                     />
                   )}
                   <span
-                    className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                    className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${resolveIndexPillClass(
+                      theme,
+                      step.status
+                    )}`}
                     aria-hidden="true"
                   >
                     {idx + 1}
@@ -302,6 +323,15 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                   <span className="text-xs leading-tight whitespace-nowrap">
                     {zoneLabel}
                   </span>
+                  {step.status === 'TERMINADO_OTRA_ZONA' && (
+                    <Check
+                      size={13}
+                      strokeWidth={2.25}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="shrink-0"
+                    />
+                  )}
 
                   {isStepDraggable && (
                     <span className="inline-flex items-center gap-2 ml-1 pl-1.5 border-l border-white/25 shrink-0">
@@ -372,7 +402,8 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
     let leadingTerminados = 0;
     while (
       leadingTerminados < steps.length &&
-      steps[leadingTerminados].status === 'TERMINADO'
+      (steps[leadingTerminados].status === 'TERMINADO' ||
+        steps[leadingTerminados].status === 'TERMINADO_OTRA_ZONA')
     ) {
       leadingTerminados++;
     }
@@ -391,7 +422,11 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
   const hasCollapsedSummary = collapsedTerminados.length > 0;
   const collapsedSummaryTitle = hasCollapsedSummary
     ? `${collapsedTerminados.length} terminados: ${collapsedTerminados
-        .map((s) => s.zone_name || 'Zona')
+        .map((s) =>
+          s.status === 'TERMINADO_OTRA_ZONA'
+            ? `${s.zone_name || 'Zona'} (otra zona)`
+            : s.zone_name || 'Zona'
+        )
         .join(' → ')} (Hacé clic en la unidad para ver todo el recorrido)`
     : '';
   const collapsedOffset = collapsedTerminados.length;
@@ -515,7 +550,10 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                 }`}
               >
                 <span
-                  className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${indexPillClass}`}
+                  className={`inline-flex items-center justify-center min-w-[16px] h-[16px] px-0.5 rounded font-mono text-[10.5px] font-bold leading-none shrink-0 ${resolveIndexPillClass(
+                    theme,
+                    step.status
+                  )}`}
                   aria-hidden="true"
                 >
                   {realStepNumber}
@@ -523,6 +561,15 @@ export const ProcesoTimelineBar: React.FC<ProcesoTimelineBarProps> = ({
                 <span className="text-[11px] leading-none tracking-tight truncate">
                   {zoneLabel}
                 </span>
+                {step.status === 'TERMINADO_OTRA_ZONA' && (
+                  <Check
+                    size={12}
+                    strokeWidth={2.25}
+                    aria-hidden="true"
+                    focusable="false"
+                    className="shrink-0"
+                  />
+                )}
               </div>
             </React.Fragment>
           );

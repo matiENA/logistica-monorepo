@@ -361,10 +361,15 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const isEntregaEnCamino = isPreasignadoHold && Boolean(card.entrega_en_camino);
   const isFinalizadoEntregado = isFinalizado && Boolean(card.entregado_at);
 
+  const isDifferentLastZone = Boolean(
+    lastZone &&
+      lastZone.trim().toLowerCase() !== (card.zone_name || '').trim().toLowerCase()
+  );
+  // Badge ancho con ligero gutter reservado exclusivamente como identificatorio de otra zona o estacionamiento externo
   const hasPriorOrOtherIntervention =
     isPreasignadoHold &&
-    (isUnfinalizedPreasignado || isEstacionado || Boolean(lastZone || card.salida_previa_at));
-  const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizado || isApproaching;
+    (isUnfinalizedPreasignado || isEstacionado || isDifferentLastZone);
+  const useInterventionBadge = hasPriorOrOtherIntervention;
   const interventionAccent: InterventionBadgeAccent = isFinalizado
     ? resolveFinalizadoBadgeAccent({
         isEntregado: isFinalizadoEntregado,
@@ -777,11 +782,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
     }
 
     if (effectiveNotes.length === 0) {
-      return (
-        <p className={`text-xs italic py-1 ${toneTheme.emptyNotesText}`}>
-          Sin notas registradas
-        </p>
-      );
+      return null;
     }
 
     return (
@@ -910,37 +911,117 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
 
         {/* Columna Derecha 1:1 (solo montada cuando la columna está expandida -> 0 DOM oculto) */}
         {isHorizontallyExpanded && (
-        <div className="flex flex-col justify-between min-w-0 gap-1 overflow-hidden flex-1 py-0.5 pl-2.5">
-          {/* Fila 1: Ubicación (izq) + Badge Estado + Controles Top-Right [Pin] [X] (der) */}
-          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-            {useInterventionBadge ? (
-              <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[176px] truncate ${statusPillClass}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                <span className="truncate">{generalStatus.expandedLabel}</span>
-              </span>
-            ) : (
-              <div className="flex items-center gap-1.5 min-w-0">
-                {renderLocationIcon()}
-                <span
-                  className={`text-[11px] font-mono font-extrabold uppercase tracking-wider truncate ${locationHeaderColorClass}`}
-                >
-                  {locationMeta.shortLabel}
-                </span>
+        <div className="flex flex-col justify-between min-w-0 gap-1.5 overflow-hidden flex-1 py-0.5 pl-2.5">
+          {isTrabajando ? (
+            <>
+              {/* Grupo superior cohesivo: BOX (izq) + [● ADENTRO/AFUERA] + Pin/X (der) y 🕒 DESDE debajo */}
+              <div className="flex flex-col gap-1 w-full min-w-0">
+                <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+                  <span
+                    className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
+                  >
+                    <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                    <span
+                      className="text-[12.5px] font-bold font-mono truncate text-[#0F172A]"
+                      title={lastBox || 'Sin Box'}
+                    >
+                      {lastBox || 'Sin Box'}
+                    </span>
+                  </span>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${statusPillClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                      <span className="truncate">{generalStatus.expandedLabel}</span>
+                    </span>
+
+                    {isPinned && (
+                      <span
+                        title="Fijada · Hacé clic para soltar"
+                        className={`inline-flex items-center justify-center w-6 h-6 shrink-0 ${toneTheme.pinIconText}`}
+                      >
+                        <Pin
+                          size={14}
+                          strokeWidth={2}
+                          aria-hidden="true"
+                          focusable="false"
+                          className="animate-pin-pop rotate-45"
+                        />
+                      </span>
+                    )}
+
+                    {showUndoButton && (
+                      <button
+                        type="button"
+                        tabIndex={showUndoButton ? 0 : -1}
+                        draggable={false}
+                        onDragStart={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUndoCard?.(card);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        title="Quitar de esta zona"
+                        aria-label={`Quitar unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'} de esta zona`}
+                        className={`w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-1 ${toneTheme.undoButton}`}
+                      >
+                        <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-baseline min-w-0">
+                  <CardTimestamp
+                    iso={timestampMeta.iso}
+                    theme="light"
+                    size="sm"
+                    label={timestampMeta.label}
+                    labelTone={timestampMeta.tone}
+                    icon={timestampMeta.icon}
+                    title={timestampMeta.tooltip}
+                  />
+                </div>
               </div>
-            )}
 
-            <div className="flex items-center gap-2 shrink-0">
-              {!useInterventionBadge && (
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${statusPillClass}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                  <span className="truncate">{generalStatus.expandedLabel}</span>
-                </span>
+              {/* Bloque inferior separado: Asignaciones de la zona / Encargado */}
+              {card.asignaciones_zona && card.asignaciones_zona.length > 0 ? (
+                <ZoneAsignacionesChecklist
+                  asignaciones={card.asignaciones_zona}
+                  interactive={false}
+                  theme="light"
+                  compact
+                />
+              ) : (
+                card.encargado_nombre && (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <CardEncargadoBadge
+                      name={card.encargado_nombre}
+                      confirmed={encargadoConfirmed}
+                      theme="light"
+                      size="xs"
+                    />
+                  </div>
+                )
               )}
+            </>
+          ) : (
+            <>
+          {/* Fila 1: Badge Estado (izq) + Controles Top-Right [Pin] [X] (der) — sin labels redundantes 'UBIC. ACTUAL' ni 'S.' */}
+          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[176px] truncate ${statusPillClass}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+              <span className="truncate">{generalStatus.expandedLabel}</span>
+            </span>
 
+            <div className="flex items-center gap-1.5 shrink-0">
               {isPinned && (
                 <span
                   title="Fijada · Hacé clic para soltar"
@@ -1006,54 +1087,44 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
             <CardInterventionBadge
               theme="light"
               accent={interventionAccent}
+              hideHeader={isEstacionado}
               locationLabel={locationMeta.shortLabel}
               locationKind={
-                isApproaching
-                  ? 'approaching'
-                  : isUnfinalizedPreasignado
+                isUnfinalizedPreasignado
                   ? 'other_zone'
                   : isEstacionado
                   ? 'parked'
                   : 'last_intervention'
               }
-              zoneName={
-                isApproaching
-                  ? card.acercandose_zone_name || lastZone || card.zone_name || 'Sin Zona'
-                  : isFinalizado
-                  ? card.zone_name || 'Sin Zona'
-                  : lastZone || 'Sin Zona'
-              }
-              boxName={
-                isApproaching || isEstacionado
-                  ? ''
-                  : isFinalizado
-                  ? card.box_name || ''
-                  : lastBox || 'Sin Box'
-              }
+              zoneName={lastZone || card.estacionamiento_nombre || ''}
+              boxName={isEstacionado ? '' : lastBox}
               timestampMeta={timestampMeta}
               userName={interventionResponsable}
             />
           ) : (
             <>
-              {/* Fila 2: ZONA + BOX en dos bloques flex lado a lado (sin separador |) */}
-              <div className="flex items-baseline gap-2.5 leading-tight w-full min-w-0">
-                <span
-                  className={`inline-flex items-baseline gap-1 min-w-0 flex-1 ${toneTheme.zoneBoxPrefixText}`}
-                >
-                  <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">ZONA</span>
-                  <span className="text-[12.5px] font-bold truncate text-[#0F172A]">
-                    {lastZone || (isPreasignadoHold ? 'Sin Zona' : card.zone_name || 'Sin Zona')}
+              {/* Sin placeholders "ZONA Sin Zona" / "BOX Sin Box" ni repetir la propia zona */}
+              {Boolean(lastBox && lastBox.toLowerCase() !== 'sin box') && (
+                <div className="flex items-baseline gap-1 leading-tight min-w-0">
+                  <span className={`text-[10.5px] font-mono font-bold uppercase shrink-0 ${toneTheme.zoneBoxPrefixText}`}>
+                    BOX
                   </span>
-                </span>
-                <span
-                  className={`inline-flex items-baseline gap-1 min-w-0 shrink-0 max-w-[45%] ${toneTheme.zoneBoxPrefixText}`}
-                >
-                  <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
                   <span className="text-[12.5px] font-bold font-mono truncate text-[#0F172A]">
-                    {lastBox || 'Sin Box'}
+                    {lastBox}
                   </span>
-                </span>
-              </div>
+                </div>
+              )}
+
+              {isFinalizado && interventionResponsable && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CardEncargadoBadge
+                    name={interventionResponsable}
+                    confirmed
+                    theme="light"
+                    size="xs"
+                  />
+                </div>
+              )}
 
               {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
               <div className="flex items-baseline min-w-0">
@@ -1067,6 +1138,8 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
                   title={timestampMeta.tooltip}
                 />
               </div>
+            </>
+          )}
             </>
           )}
 

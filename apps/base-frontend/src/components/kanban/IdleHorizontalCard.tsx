@@ -39,10 +39,12 @@ import {
   resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
+import { useHorizontalDockOverlayAnchor } from '../../hooks/useHorizontalDockOverlayAnchor';
 
 interface IdleHorizontalCardProps {
   item: IdleDockItem;
   dockState: IdleDockState;
+  isPinnedProp?: boolean;
   timelineSteps?: CircuitoTimelineStep[];
   onReorderTimeline?: (circuitoId: string, orderedPreasignadoIds: string[]) => void;
   isHiddenForFlight?: boolean;
@@ -177,6 +179,7 @@ const IDLE_TONE_THEME: Record<IdleVisualTone, IdleToneTheme> = {
 const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   item,
   dockState: _dockState,
+  isPinnedProp,
   timelineSteps,
   onReorderTimeline,
   isHiddenForFlight = false,
@@ -188,9 +191,9 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   onUpdateCircuitoNumeros,
   onBadgeEditStateChange,
 }) => {
-  const [isPinned, setIsPinned] = useState(false);
+  const [localPinned, setLocalPinned] = useState(false);
+  const isPinned = isPinnedProp !== undefined ? isPinnedProp : localPinned;
   const [isSelfHovered, setIsSelfHovered] = useState(false);
-  const [anchorRect, setAnchorRect] = useState<{ left: number; bottom: number } | null>(null);
   const [noteText, setNoteText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -210,18 +213,22 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   const onDragStateChangeRef = useRef(onDragStateChange);
   onDragStateChangeRef.current = onDragStateChange;
 
+  const cardState = isPinned ? 'pinned' : isSelfHovered ? 'hover' : 'zoom-out';
+  const wantsOverlay = (isSelfHovered || isPinned) && !isDragging && !isHiddenForFlight;
+  const keepPortalAnchorActive = wantsOverlay || (isDragging && dragFromPortalRef.current);
+  const {
+    anchor: overlayAnchor,
+    syncNow: syncOverlayAnchor,
+    scrollSlotIntoViewNearest,
+  } = useHorizontalDockOverlayAnchor(slotRef, keepPortalAnchorActive, `${cardState}|${isDragging}`);
+
   const openFloatingOverlay = () => {
     if (hoverLeaveTimerRef.current) {
       clearTimeout(hoverLeaveTimerRef.current);
       hoverLeaveTimerRef.current = null;
     }
-    if (slotRef.current) {
-      const r = slotRef.current.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        setAnchorRect({ left: r.left, bottom: r.bottom });
-      }
-    }
     setIsSelfHovered(true);
+    syncOverlayAnchor();
   };
 
   const scheduleCloseFloatingOverlay = () => {
@@ -403,7 +410,6 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     );
   };
 
-  const cardState = isPinned ? 'pinned' : isSelfHovered ? 'hover' : 'zoom-out';
   const stateSpec = IDLE_CARD_STATE_SPEC[cardState];
   const compactSpec = IDLE_CARD_STATE_SPEC['zoom-out'];
   const { slots, dataDependencies } = stateSpec;
@@ -475,8 +481,13 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     if (isDraggingRef.current || isHiddenForFlight) return;
     const next = !isPinned;
     isPinnedRef.current = next;
-    setIsPinned(next);
+    if (isPinnedProp === undefined) {
+      setLocalPinned(next);
+    }
     onPinChangeRef.current?.(item.key, next);
+    if (next) {
+      scrollSlotIntoViewNearest();
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -685,7 +696,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
   const showEmptyNumberBadge =
     canEditBadges && (cardState === 'hover' || cardState === 'pinned');
 
-  const renderPlates = () => (
+  const renderPlates = (allowEmptyBadge = false) => (
     <div className="flex flex-col items-center justify-center gap-1 shrink-0">
       {(item.tractor_plate || !item.semi_plate) && item.tractor_plate && (
         <UnitLicensePlate
@@ -693,7 +704,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
           label="Tractor"
           size={stateSpec.plateSize}
           numberValue={item.tractor_n}
-          showEmptyBadge={showEmptyNumberBadge}
+          showEmptyBadge={allowEmptyBadge && showEmptyNumberBadge}
           editableNumber={canEditBadges}
           onEditStateChange={(editing) => onBadgeEditStateChange?.(item.key, editing)}
           onCommitNumber={
@@ -710,7 +721,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
           label="Semi"
           size={stateSpec.plateSize}
           numberValue={item.semi_n}
-          showEmptyBadge={showEmptyNumberBadge}
+          showEmptyBadge={allowEmptyBadge && showEmptyNumberBadge}
           editableNumber={canEditBadges}
           onEditStateChange={(editing) => onBadgeEditStateChange?.(item.key, editing)}
           onCommitNumber={
@@ -745,11 +756,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
       );
     }
     if (effectiveNotes.length === 0) {
-      return (
-        <p className={`text-xs italic py-1 ${toneTheme.emptyNotesText}`}>
-          Sin notas registradas
-        </p>
-      );
+      return null;
     }
     return (
       <div
@@ -830,15 +837,13 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     ? stateSpec.surfaceFreedClass
     : stateSpec.surfaceStandardClass;
 
-  const isOverlayOpen = (isSelfHovered || isPinned) && Boolean(anchorRect) && !isDragging && !isHiddenForFlight;
-  const keepPortalMounted =
-    isOverlayOpen || (isDragging && dragFromPortalRef.current && Boolean(anchorRect));
-  const overlayLeft = anchorRect
-    ? Math.min(Math.max(8, anchorRect.left), Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 348))
-    : 8;
-  const overlayBottom = anchorRect
-    ? Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 800) - anchorRect.bottom)
-    : 8;
+  const isOverlayOpen = wantsOverlay && Boolean(overlayAnchor);
+  const keepPortalMounted = keepPortalAnchorActive && Boolean(overlayAnchor);
+  const slotWidthClass = wantsOverlay
+    ? isPinned
+      ? 'w-[348px]'
+      : 'w-[320px]'
+    : 'w-[126px]';
 
   return (
     <>
@@ -865,7 +870,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
         handleDragStartInternal(e);
       }}
       onDragEnd={handleDragEndInternal}
-      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,opacity,transform] duration-150 select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${compactSpec.sizeClass} ${compactSurface} ${
+      className={`shrink-0 rounded-lg border flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,opacity,transform] duration-150 select-none outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F5F9] ${slotWidthClass} h-auto px-[7px] py-1.5 ${compactSurface} ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${isHiddenForFlight || isOverlayOpen ? 'opacity-0 pointer-events-none' : ''} ${
         isDragging
@@ -888,19 +893,25 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
         )}
         <div className={`flex min-w-0 w-full shrink-0 ${compactSpec.headerLayoutClass}`}>
           <div className={`flex items-center shrink-0 ${compactSpec.platesGroupGapClass}`}>
-            {renderPlates()}
+            {renderPlates(false)}
           </div>
         </div>
       </div>
     </article>
 
-    {keepPortalMounted && typeof document !== 'undefined' && createPortal(
+    {keepPortalMounted && overlayAnchor && typeof document !== 'undefined' && createPortal(
       <article
         data-drag-card="true"
         data-card-state={cardState}
         data-card-tone={cardTone}
         draggable
-        style={{ position: 'fixed', left: `${overlayLeft}px`, bottom: `${overlayBottom}px`, zIndex: 40 }}
+        style={{
+          position: 'fixed',
+          left: `${overlayAnchor.left}px`,
+          bottom: `${overlayAnchor.bottom}px`,
+          zIndex: isPinned ? 41 : 42,
+          clipPath: overlayAnchor.clipPath,
+        }}
         onMouseEnter={openFloatingOverlay}
         onMouseLeave={scheduleCloseFloatingOverlay}
         onClick={togglePin}
@@ -912,7 +923,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
         }}
         onDragEnd={handleDragEndInternal}
         className={`rounded-lg border flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${
-          isDragging ? 'opacity-0 pointer-events-none' : ''
+          isDragging || !overlayAnchor.isHorizontallyVisible ? 'opacity-0 pointer-events-none' : ''
         } ${stateSpec.sizeClass} ${expandedSurface}`}
       >
         <div className="flex flex-col w-full min-h-0 flex-1">
@@ -929,7 +940,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
                   />
                 </span>
               )}
-              {renderPlates()}
+              {renderPlates(true)}
             </div>
 
             <div
@@ -992,6 +1003,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
               <CardInterventionBadge
                 theme="light"
                 accent={interventionAccent}
+                hideHeader={isEstacionado}
                 locationLabel={locationMeta.shortLabel}
                 locationKind={
                   isApproaching

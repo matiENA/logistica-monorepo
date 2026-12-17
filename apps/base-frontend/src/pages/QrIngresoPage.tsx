@@ -53,6 +53,7 @@ const TAB_TITLES: Record<FieldTab, string> = {
   boxes: 'Boxes',
   terminados: 'Terminados',
 };
+void TAB_TITLES;
 
 function formatShortTime(iso: string | null | undefined): string {
   const parts = splitHourAndDate(iso);
@@ -60,7 +61,7 @@ function formatShortTime(iso: string | null | undefined): string {
 }
 
 export const QrIngresoPage: React.FC = () => {
-  const { theme, toggleTheme } = useQrTheme();
+  const { theme, setTheme, toggleTheme } = useQrTheme();
 
   const [authChecking, setAuthChecking] = useState(true);
   const [sessionUser, setSessionUser] = useState<EncargadoZonaSession | null>(() =>
@@ -241,8 +242,6 @@ export const QrIngresoPage: React.FC = () => {
     reservados,
     pendientes,
     terminados,
-    unassignedOperarios,
-    allZoneOperarios,
     zonasDestino,
     counts,
     loading: boardLoading,
@@ -785,7 +784,6 @@ export const QrIngresoPage: React.FC = () => {
   return (
     <QrMobileShell
       activeTab={activeTab}
-      title={TAB_TITLES[activeTab]}
       user={sessionUser}
       theme={theme}
       pendientesCount={counts.pendientesReservados}
@@ -795,7 +793,7 @@ export const QrIngresoPage: React.FC = () => {
       myTaskItems={myZoneTasks}
       onSelectMyTask={handleLocateMyTask}
       onSelectTab={handleSelectTab}
-      onToggleTheme={toggleTheme}
+      onSelectTheme={setTheme}
       onLogout={handleLogout}
     >
       {/* TAB 1: ESCÁNER QR (pantalla inicial por defecto) */}
@@ -804,7 +802,6 @@ export const QrIngresoPage: React.FC = () => {
           {scanPhase === 'scan' && (
             <QrScannerPanel
               active={activeTab === 'scanner' && scanPhase === 'scan'}
-              helperText={`Apuntá al QR del tractor para operar en ${zoneLabel}.`}
               externalError={scanError}
               onDominioDetected={(dom) => void lookupDominio(dom)}
             />
@@ -869,6 +866,13 @@ export const QrIngresoPage: React.FC = () => {
               loading={boardLoading}
               onCompleteAsignacion={handleCompleteAsignacion}
               onOpenPendienteActions={(hold) => setSheet({ kind: 'unit_hold', hold })}
+              onAssignHoldToBox={(hold) =>
+                setSheet({
+                  kind: 'assign_box',
+                  presetHold: hold,
+                  presetEstado: 'adentro',
+                })
+              }
               onGoToScanner={() => {
                 resetScannerFlow();
                 setActiveTab('scanner');
@@ -897,7 +901,6 @@ export const QrIngresoPage: React.FC = () => {
           ) : (
             <QrBoxesTab
               boxes={boxes}
-              unassignedOperarios={unassignedOperarios}
               currentUserId={sessionUser.id}
               focusProcesoId={focusHoldId}
               busyAsignacionProcesoId={busyAsignacionProcesoId}
@@ -916,7 +919,6 @@ export const QrIngresoPage: React.FC = () => {
                   presetEstado: 'adentro',
                 })
               }
-              onManageBoxOperarios={(box) => setSheet({ kind: 'manage_operarios', box })}
               onPressQuickAdd={() =>
                 setSheet({
                   kind: 'assign_box',
@@ -959,14 +961,13 @@ export const QrIngresoPage: React.FC = () => {
         </div>
       )}
 
-      {/* Bottom Sheet unificado de acciones, operarios, swipe a terminados, asignación y Notas C2 */}
+      {/* Bottom Sheet unificado de acciones, swipe a terminados, asignación y Notas C2 */}
       <QrActionBottomSheet
         sheet={sheet}
         user={sessionUser}
         boxes={boxes}
         reservados={reservados}
         pendientes={pendientes}
-        allZoneOperarios={allZoneOperarios}
         zonasDestino={zonasDestino}
         onClose={() => setSheet(null)}
         onMutationSuccess={async () => {

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.pushTokensRelations = exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.estacionamientosRelations = exports.zonesRelations = exports.pushTokens = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.estacionamientos = exports.zones = exports.baseSchema = void 0;
+exports.pushTokensRelations = exports.circuitosIntervencionesRelations = exports.procesosNotasRelations = exports.ubicacionRelations = exports.circuitosRelations = exports.unidadesRelations = exports.usuariosTallerRelations = exports.boxesRelations = exports.estacionamientosRelations = exports.zonesRelations = exports.circuitosCold = exports.pushTokens = exports.circuitosIntervenciones = exports.procesosNotas = exports.ubicacion = exports.circuitos = exports.unidades = exports.semis = exports.tractores = exports.userCoordinacion = exports.usuariosTaller = exports.boxes = exports.estacionamientos = exports.zones = exports.baseSchema = void 0;
 const pg_core_1 = require("drizzle-orm/pg-core");
 const drizzle_orm_1 = require("drizzle-orm");
 exports.baseSchema = (0, pg_core_1.pgSchema)('base');
@@ -175,6 +175,35 @@ exports.pushTokens = exports.baseSchema.table('push_tokens', {
     platform: (0, pg_core_1.text)('platform').notNull().default('android'),
     appVersion: (0, pg_core_1.text)('app_version'),
     updatedAt: (0, pg_core_1.timestamp)('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+// Cold Storage de Terminados (base.circuitos_cold — Capa C2/G4):
+// 1 fila autosuficiente por circuito cerrado y archivado, sin FKs hacia tablas calientes.
+exports.circuitosCold = exports.baseSchema.table('circuitos_cold', {
+    id: (0, pg_core_1.uuid)('id').primaryKey(),
+    parentCircuitoId: (0, pg_core_1.uuid)('parent_circuito_id'),
+    unidadId: (0, pg_core_1.uuid)('unidad_id'),
+    nUte: (0, pg_core_1.text)('n_ute').notNull().default(''),
+    tractorId: (0, pg_core_1.uuid)('tractor_id'),
+    tractorPatente: (0, pg_core_1.text)('tractor_patente').notNull().default(''),
+    tractorN: (0, pg_core_1.text)('tractor_n'),
+    semiId: (0, pg_core_1.uuid)('semi_id'),
+    semiPatente: (0, pg_core_1.text)('semi_patente').notNull().default(''),
+    semiN: (0, pg_core_1.text)('semi_n'),
+    modalidadTracking: (0, pg_core_1.text)('modalidad_tracking').notNull().default('CONJUNTO'),
+    desenganchado: (0, pg_core_1.boolean)('desenganchado').notNull().default(false),
+    ingresoAt: (0, pg_core_1.timestamp)('ingreso_at', { withTimezone: true }).notNull(),
+    desunionAt: (0, pg_core_1.timestamp)('desunion_at', { withTimezone: true }),
+    reengancheAt: (0, pg_core_1.timestamp)('reenganche_at', { withTimezone: true }),
+    egresoAt: (0, pg_core_1.timestamp)('egreso_at', { withTimezone: true }).notNull(),
+    salidaTerminadosAt: (0, pg_core_1.timestamp)('salida_terminados_at', { withTimezone: true }),
+    cierreMotivo: (0, pg_core_1.text)('cierre_motivo'),
+    altaActorNombre: (0, pg_core_1.text)('alta_actor_nombre').notNull().default(''),
+    bajaCoordNombre: (0, pg_core_1.text)('baja_coord_nombre').notNull().default(''),
+    ubicacionesSnapshot: (0, pg_core_1.jsonb)('ubicaciones_snapshot').notNull().default([]),
+    intervencionesSnapshot: (0, pg_core_1.jsonb)('intervenciones_snapshot').notNull().default([]),
+    notasSnapshot: (0, pg_core_1.jsonb)('notas_snapshot').notNull().default([]),
+    periodoMes: (0, pg_core_1.text)('periodo_mes').notNull(),
+    coldArchivedAt: (0, pg_core_1.timestamp)('cold_archived_at', { withTimezone: true }).notNull().defaultNow(),
 });
 // Relaciones Drizzle
 exports.zonesRelations = (0, drizzle_orm_1.relations)(exports.zones, ({ many }) => ({

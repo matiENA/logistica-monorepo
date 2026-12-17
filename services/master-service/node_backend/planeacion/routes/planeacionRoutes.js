@@ -7,6 +7,8 @@ const zod_1 = require("zod");
 const hotRamBaseService_js_1 = require("../services/hotRamBaseService.js");
 const sessionTokenService_js_1 = require("../services/sessionTokenService.js");
 const pushNotificationService = require("../services/pushNotificationService.js");
+const terminadosColdService = require("../services/terminadosColdService.js");
+const reactivityHub = require("../../utils/reactivityHub");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOGIN_MAX_ATTEMPTS = 10;
 const LOGIN_ACCOUNT_MAX_ATTEMPTS = 25;
@@ -365,13 +367,6 @@ const loginTallerSchema = zod_1.z.object({
     nombre_usuario: zod_1.z.string().trim().min(1, 'El nombre de usuario es requerido'),
     password: zod_1.z.string().min(1, 'La contraseña es requerida'),
 });
-const patchOperarioBoxSchema = zod_1.z
-    .object({
-    boxId: zod_1.z.string().uuid().nullable().optional(),
-    zoneId: zod_1.z.string().uuid().nullable().optional(),
-    boxIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
-})
-    .refine((d) => d.boxId !== undefined || d.zoneId !== undefined || d.boxIds !== undefined, 'Debe indicar boxId, zoneId o boxIds.');
 const qrAltaCircuitoSchema = zod_1.z
     .object({
     dominioTractor: zod_1.z
@@ -703,13 +698,13 @@ function createPlaneacionRouter(io) {
                 : null;
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v15-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v15"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v16-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v16"`
                 : lite
                     ? includeTimelines
-                        ? `${lite.etag.slice(0, -1)}-taller-v17-${sectorZoneId}"`
-                        : `${lite.etag.slice(0, -1)}-qr-v17-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v16"`;
+                        ? `${lite.etag.slice(0, -1)}-taller-v18-${sectorZoneId}"`
+                        : `${lite.etag.slice(0, -1)}-qr-v18-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v17"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -950,11 +945,15 @@ function createPlaneacionRouter(io) {
         }
         try {
             const result = await hotRamBaseService_js_1.hotRamBaseService.reservarEnZonaPorDominioQr(parsed.data.dominioTractor, actor.zone_id, actor.userId);
+            const affectedZoneIds = result.autoClosedOriginZoneId
+                ? [result.zone_id, result.autoClosedOriginZoneId]
+                : [result.zone_id];
             io.emit('planeacion_board_updated', {
                 action: 'QR_LLEGADA_ZONA',
                 procesoId: result.proceso_id,
                 circuitoId: result.circuito_id,
                 zoneId: result.zone_id,
+                zoneIds: affectedZoneIds,
                 updatedAt: Date.now(),
             });
             res.status(201).json({
@@ -1080,10 +1079,35 @@ function createPlaneacionRouter(io) {
                 circuitoId,
                 updatedAt: Date.now(),
             });
+            reactivityHub.emitInvalidation({ scope: 'flota', circuitoId, action: 'CIRCUITO_BAJA' });
             res.json({ success: true, ...result });
         }
         catch (err) {
             sendRouteError(res, err, 'Error dando de baja el circuito');
+        }
+    });
+    router.post('/circuitos/:id/salida-terminados', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'dar salida de terminados a un circuito');
+        if (!coordId)
+            return;
+        const circuitoId = String(req.params.id || '').trim();
+        if (!UUID_REGEX.test(circuitoId)) {
+            res.status(400).json({ success: false, error: 'ID de circuito inválido.' });
+            return;
+        }
+        try {
+            const result = await hotRamBaseService_js_1.hotRamBaseService.salidaCircuitoTerminado(circuitoId, coordId);
+            io.emit('planeacion_board_updated', {
+                action: 'CIRCUITO_SALIDA_TERMINADOS',
+                circuitoId,
+                ...result,
+                updatedAt: Date.now(),
+            });
+            reactivityHub.emitInvalidation({ scope: 'flota', circuitoId, action: 'CIRCUITO_SALIDA_TERMINADOS' });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error dando salida de terminados al circuito');
         }
     });
     router.post('/circuitos/:id/desenganchar', async (req, res) => {
@@ -1154,6 +1178,7 @@ function createPlaneacionRouter(io) {
                 ...result,
                 updatedAt: Date.now(),
             });
+            reactivityHub.emitInvalidation({ scope: 'flota', circuitoId, action: 'CIRCUITO_CERRADO_COLD' });
             res.json({ success: true, ...result });
         }
         catch (err) {
@@ -1263,6 +1288,50 @@ function createPlaneacionRouter(io) {
                 success: false,
                 error: err instanceof Error ? err.message : 'Error cargando finalizados',
             });
+        }
+    });
+    // C2 On-Demand: Archivo histórico Cold Storage de circuitos terminados (base.circuitos_cold)
+    router.get('/terminados-cold', async (req, res) => {
+        if (!(await requireTallerOrCoordinacionAuth(req, res, 'consultar histórico cold de terminados')))
+            return;
+        try {
+            const data = await terminadosColdService.listarTerminadosCold({
+                periodoMes: req.query.periodo_mes ? String(req.query.periodo_mes) : null,
+                search: req.query.search ? String(req.query.search) : null,
+                tractorId: req.query.tractor_id ? String(req.query.tractor_id) : null,
+                semiId: req.query.semi_id ? String(req.query.semi_id) : null,
+                limit: req.query.limit ? Number(req.query.limit) : 50,
+                offset: req.query.offset ? Number(req.query.offset) : 0,
+            });
+            res.json({ success: true, ...data });
+        }
+        catch (err) {
+            res.status(500).json({
+                success: false,
+                error: err instanceof Error ? err.message : 'Error consultando histórico cold de terminados',
+            });
+        }
+    });
+    router.post('/board/archive-cold', async (req, res) => {
+        const coordId = await requireCoordinacionAuth(req, res, 'ejecutar archivado cold de terminados');
+        if (!coordId)
+            return;
+        try {
+            const retencionArchivados = typeof req.body?.retencion_archivados === 'string'
+                ? req.body.retencion_archivados
+                : '7 days';
+            const retencionColgados = typeof req.body?.retencion_colgados === 'string'
+                ? req.body.retencion_colgados
+                : '14 days';
+            const result = await terminadosColdService.ejecutarArchivadoTerminadosCold({
+                retencionArchivados,
+                retencionColgados,
+                ioPlaneacion: io,
+            });
+            res.json({ success: true, ...result });
+        }
+        catch (err) {
+            sendRouteError(res, err, 'Error archivando circuitos terminados a cold storage');
         }
     });
     // C2 On-Demand: Trayectoria cronológica completa de una unidad/tractor/semi (cold -> hot -> hold)
@@ -1766,93 +1835,6 @@ function createPlaneacionRouter(io) {
         }
         catch (err) {
             sendRouteError(res, err, 'Error activando preasignación');
-        }
-    });
-    // Jerarquía j1 (encargado_zona) o Coordinación: Cambiar zona/box(es) de operarios (y encargados si es Coordinación)
-    router.patch('/taller/operarios/:id/box', async (req, res) => {
-        const auth = await requireTallerOrCoordinacionAuth(req, res, 'reasignar usuario de zona/box');
-        if (!auth)
-            return;
-        const operarioId = String(req.params.id || '').trim();
-        if (!UUID_REGEX.test(operarioId)) {
-            res.status(400).json({
-                success: false,
-                error: 'Identificador de usuario inválido.',
-            });
-            return;
-        }
-        const parsed = patchOperarioBoxSchema.safeParse(req.body);
-        if (!parsed.success) {
-            res.status(400).json({
-                success: false,
-                error: formatZodError(parsed.error, 'Datos inválidos para reasignar zona/box.'),
-            });
-            return;
-        }
-        try {
-            const targetBoxId = parsed.data.boxId !== undefined
-                ? parsed.data.boxId
-                : parsed.data.boxIds && parsed.data.boxIds.length > 0
-                    ? parsed.data.boxIds[0]
-                    : null;
-            const result = await hotRamBaseService_js_1.hotRamBaseService.reasignarBoxOperario(operarioId, targetBoxId, auth.userId, {
-                actorRole: auth.role,
-                targetZoneId: parsed.data.zoneId,
-                targetBoxIds: parsed.data.boxIds,
-            });
-            if (result.changed) {
-                io.emit('planeacion_board_updated', {
-                    action: 'OPERARIO_BOX_UPDATED',
-                    operarioId: result.operario.id,
-                    previousBoxId: result.previousBoxId,
-                    boxId: result.operario.box_id,
-                    zoneId: result.operario.zone_id,
-                    assignedProcesosIds: result.assignedProcesosIds,
-                    updatedAt: Date.now(),
-                });
-            }
-            res.json({ success: true, ...result });
-        }
-        catch (err) {
-            sendRouteError(res, err, 'Error reasignando box de operario');
-        }
-    });
-    // Jerarquía j1 (encargado_zona): Quitar un operario de base.procesos.usuarios_ids en un proceso activo de su zona
-    router.delete('/procesos/:id/usuarios/:operarioId', async (req, res) => {
-        const auth = await requireTallerOrCoordinacionAuth(req, res, 'quitar operario de proceso');
-        if (!auth)
-            return;
-        if (auth.role !== 'taller') {
-            res.status(403).json({
-                success: false,
-                error: 'Permiso denegado: operación reservada al rol encargado_zona (j1) en /taller.',
-            });
-            return;
-        }
-        const procesoId = String(req.params.id || '').trim();
-        const operarioId = String(req.params.operarioId || '').trim();
-        if (!UUID_REGEX.test(procesoId) || !UUID_REGEX.test(operarioId)) {
-            res.status(400).json({
-                success: false,
-                error: 'Identificador de proceso u operario inválido.',
-            });
-            return;
-        }
-        try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.quitarOperarioDeProceso(procesoId, operarioId, auth.userId);
-            if (result.changed) {
-                io.emit('planeacion_board_updated', {
-                    action: 'PROCESO_OPERARIO_REMOVED',
-                    procesoId: result.procesoId,
-                    operarioId: result.operarioId,
-                    zoneId: result.zoneId,
-                    updatedAt: Date.now(),
-                });
-            }
-            res.json({ success: true, ...result });
-        }
-        catch (err) {
-            sendRouteError(res, err, 'Error quitando operario del proceso');
         }
     });
     // Ruta oculta de auditoría y seguimiento (100% Read-Only · exclusiva Coordinación / Supervisión)

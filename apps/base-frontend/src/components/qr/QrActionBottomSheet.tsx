@@ -10,8 +10,6 @@ import {
   MessageSquare,
   QrCode,
   Send,
-  UserMinus,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,7 +20,6 @@ import {
   completarAsignacionProcesoQr,
   confirmarEntregaProcesoQr,
   fetchProcesoNotasQr,
-  reasignarBoxOperarioQr,
   type EncargadoZonaSession,
 } from '../../services/qrApi';
 import type {
@@ -32,10 +29,7 @@ import type {
   ProcesoNota,
   TallerBoxSlot,
 } from '../../types/planeacion';
-import {
-  formatBoxShortCode,
-  type ZoneOperarioOption,
-} from '../../hooks/useQrZoneBoard';
+import { formatBoxShortCode } from '../../hooks/useQrZoneBoard';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
@@ -43,10 +37,9 @@ import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import { CardInterventionBadge } from '../common/CardInterventionBadge';
 import {
+  areAllZoneAsignacionesCompleted,
   isCardEncargadoConfirmed,
-  resolveCardResponsable,
   resolveCardTimestampMeta,
-  resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
 import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
@@ -56,7 +49,6 @@ export type QrBottomSheetState =
   | { kind: 'unit_hold'; hold: PlaneacionHold }
   | { kind: 'unit_terminado'; card: PlaneacionCard }
   | { kind: 'confirm_swipe_finish'; card: PlaneacionCard; boxName: string }
-  | { kind: 'manage_operarios'; box: TallerBoxSlot }
   | {
       kind: 'assign_box';
       presetBoxId?: string | null;
@@ -72,7 +64,6 @@ interface QrActionBottomSheetProps {
   boxes: TallerBoxSlot[];
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
-  allZoneOperarios: ZoneOperarioOption[];
   zonasDestino: Array<{ id: string; zone_name: string }>;
   onClose: () => void;
   onMutationSuccess: () => Promise<void>;
@@ -104,6 +95,7 @@ interface BottomSheetFrameProps {
   closeDisabled?: boolean;
   onClose: () => void;
   header?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -112,6 +104,7 @@ const BottomSheetFrame: React.FC<BottomSheetFrameProps> = ({
   closeDisabled = false,
   onClose,
   header,
+  footer,
   children,
 }) => {
   if (typeof document === 'undefined') return null;
@@ -157,9 +150,18 @@ const BottomSheetFrame: React.FC<BottomSheetFrameProps> = ({
             />
           </div>
         )}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4 ${
+            footer ? '' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           {children}
         </div>
+        {footer && (
+          <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] space-y-2">
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body
@@ -172,19 +174,19 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   boxes,
   reservados,
   pendientes,
-  allZoneOperarios,
   zonasDestino,
   onClose,
   onMutationSuccess,
   onGoToScanner,
 }) => {
   const [busy, setBusy] = useState(false);
-  const [busyOperarioId, setBusyOperarioId] = useState<string | null>(null);
   const [busyAsignacionId, setBusyAsignacionId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmUnitAction>(null);
   const [completeOwnTaskOnFinish, setCompleteOwnTaskOnFinish] = useState(true);
   const [showChangeBoxPicker, setShowChangeBoxPicker] = useState(false);
   const [showDeliveryZonePicker, setShowDeliveryZonePicker] = useState(false);
+  const [selectedDeliveryZoneId, setSelectedDeliveryZoneId] = useState<string>('');
+  const [selectedPickerBoxId, setSelectedPickerBoxId] = useState<string>('');
 
   // Assign box state
   const [selectedUnitKey, setSelectedUnitKey] = useState<string>('');
@@ -200,11 +202,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
 
   useEffect(() => {
     setBusy(false);
-    setBusyOperarioId(null);
     setConfirmAction(null);
     setCompleteOwnTaskOnFinish(true);
     setShowChangeBoxPicker(false);
     setShowDeliveryZonePicker(false);
+    setSelectedDeliveryZoneId('');
+    setSelectedPickerBoxId('');
     setNotesOpen(false);
     setNotes([]);
     setNoteText('');
@@ -237,7 +240,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy && !busyOperarioId) {
+      if (e.key === 'Escape' && !busy) {
         onClose();
       }
     };
@@ -246,7 +249,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [sheet, busy, busyOperarioId, onClose]);
+  }, [sheet, busy, onClose]);
 
   if (!sheet) return null;
 
@@ -258,6 +261,16 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       : null;
 
   const physicalBoxes = boxes.filter((b) => b.box_id !== '__SIN_BOX__');
+
+  const findLiveCardByProcesoId = (procesoId: string, fallback: PlaneacionCard): PlaneacionCard => {
+    for (const b of boxes) {
+      const found =
+        b.adentro.find((c) => c.proceso_id === procesoId) ||
+        b.afuera.find((c) => c.proceso_id === procesoId);
+      if (found) return found;
+    }
+    return reservados.find((c) => c.proceso_id === procesoId) || fallback;
+  };
 
   const boxAllowsEstado = (box: TallerBoxSlot | null | undefined, est: EstadoBox): boolean => {
     if (!box) return true;
@@ -276,9 +289,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     const fallback: EstadoBox = preferred === 'adentro' ? 'afuera' : 'adentro';
     return boxAllowsEstado(box, fallback) ? fallback : preferred;
   };
-
-  const getBoxOperarioIds = (box: TallerBoxSlot): string[] =>
-    (box.operarios || []).map((o) => o.id);
 
   const handleToggleNotes = async () => {
     if (!activeProcesoId) return;
@@ -328,26 +338,25 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           )}
         </div>
 
-        <div className="max-h-40 overflow-y-auto space-y-2">
-          {!notesLoading && notes.length === 0 && (
-            <p className="text-xs text-slate-600 dark:text-slate-300">Sin notas registradas.</p>
-          )}
-          {notes.map((n, idx) => (
-            <div
-              key={n.id || `${idx}-${n.timestamp}`}
-              className="rounded-lg bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs space-y-0.5"
-            >
-              <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                  {n.location || 'Zona'}
-                  {n.usuario ? ` · ${n.usuario}` : ''}
-                </span>
-                <span className="font-numeric shrink-0">{formatNoteTime(n.timestamp)}</span>
+        {notes.length > 0 && (
+          <div className="max-h-40 overflow-y-auto space-y-2">
+            {notes.map((n, idx) => (
+              <div
+                key={n.id || `${idx}-${n.timestamp}`}
+                className="rounded-lg bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {n.location || 'Zona'}
+                    {n.usuario ? ` · ${n.usuario}` : ''}
+                  </span>
+                  <span className="font-numeric shrink-0">{formatNoteTime(n.timestamp)}</span>
+                </div>
+                <p className="text-slate-900 dark:text-slate-100 whitespace-pre-wrap">{n.texto}</p>
               </div>
-              <p className="text-slate-900 dark:text-slate-100 whitespace-pre-wrap">{n.texto}</p>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         <form onSubmit={handleSendNote} className="flex items-center gap-2">
           <input
@@ -375,183 +384,10 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     );
   };
 
-  // MODO 0: Gestión de Operarios disponibles por Box (flujo compartido con /taller)
-  if (sheet.kind === 'manage_operarios') {
-    const liveBox = boxes.find((b) => b.box_id === sheet.box.box_id) || sheet.box;
-    const assignedHere = allZoneOperarios.filter((op) => op.currentBoxId === liveBox.box_id);
-    const availableUnassigned = allZoneOperarios.filter((op) => op.currentBoxId === null);
-    const inOtherBoxes = allZoneOperarios.filter(
-      (op) => op.currentBoxId !== null && op.currentBoxId !== liveBox.box_id
-    );
-
-    const handleMoveOperario = async (op: ZoneOperarioOption, targetBoxId: string | null) => {
-      setBusyOperarioId(op.id);
-      try {
-        await reasignarBoxOperarioQr(op.id, targetBoxId);
-        await onMutationSuccess();
-        toast.success(
-          targetBoxId
-            ? `${op.nombre_usuario} asignado a ${liveBox.box_name}`
-            : `${op.nombre_usuario} movido a disponibles (Sin box)`
-        );
-      } catch (err) {
-        toast.error(toFriendlyErrorMessage(err, 'No pudimos cambiar el box del operario.'));
-      } finally {
-        setBusyOperarioId(null);
-      }
-    };
-
-    return (
-      <BottomSheetFrame
-        ariaLabel={`Operarios de ${liveBox.box_name}`}
-        closeDisabled={Boolean(busyOperarioId)}
-        onClose={onClose}
-        header={
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
-              Operarios · {liveBox.box_name}
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-              Sincronizado en vivo con el tablero de Taller
-            </p>
-          </div>
-        }
-      >
-
-          {/* 1. Asignados en este box */}
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              En {liveBox.box_name} ({assignedHere.length})
-            </p>
-            {assignedHere.length === 0 ? (
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Sin operarios asignados actualmente.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {assignedHere.map((op) => {
-                  const isOpBusy = busyOperarioId === op.id;
-                  return (
-                    <div
-                      key={op.id}
-                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#070A0F] px-3.5 py-2.5 flex items-center justify-between gap-2"
-                    >
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {op.nombre_usuario}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={Boolean(busyOperarioId)}
-                        onClick={() => void handleMoveOperario(op, null)}
-                        className={`h-11 px-3.5 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-[#11161F] hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold text-[#0F172A] dark:text-slate-100 inline-flex items-center gap-1.5 shrink-0 ${FOCUS_RING}`}
-                      >
-                        {isOpBusy ? (
-                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-                        ) : (
-                          <UserMinus className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-                        )}
-                        <span>Quitar</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 2. Operarios disponibles (Sin box) */}
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
-              Disponibles sin box ({availableUnassigned.length})
-            </p>
-            {availableUnassigned.length === 0 ? (
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                No hay operarios libres sin box.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {availableUnassigned.map((op) => {
-                  const isOpBusy = busyOperarioId === op.id;
-                  return (
-                    <button
-                      key={op.id}
-                      type="button"
-                      disabled={Boolean(busyOperarioId)}
-                      onClick={() => void handleMoveOperario(op, liveBox.box_id)}
-                      className={`w-full min-h-[48px] rounded-xl border border-emerald-700/60 dark:border-emerald-400/60 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left ${FOCUS_RING}`}
-                    >
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {op.nombre_usuario}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#065F46] dark:text-emerald-300 shrink-0">
-                        {isOpBusy ? (
-                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-                        ) : (
-                          <UserPlus className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-                        )}
-                        <span>Asignar</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 3. En otros boxes (reasignación directa) */}
-          {inOtherBoxes.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                En otros boxes ({inOtherBoxes.length})
-              </p>
-              <div className="space-y-2">
-                {inOtherBoxes.map((op) => {
-                  const isOpBusy = busyOperarioId === op.id;
-                  return (
-                    <button
-                      key={op.id}
-                      type="button"
-                      disabled={Boolean(busyOperarioId)}
-                      onClick={() => void handleMoveOperario(op, liveBox.box_id)}
-                      className={`w-full min-h-[48px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left ${FOCUS_RING}`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                          {op.nombre_usuario}
-                        </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                          Actual: {op.currentBoxName}
-                        </p>
-                      </div>
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0">
-                        {isOpBusy ? (
-                          <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-                        ) : (
-                          'Traer aquí'
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={Boolean(busyOperarioId)}
-            onClick={onClose}
-            className={SECONDARY_BTN}
-          >
-            Listo
-          </button>
-      </BottomSheetFrame>
-    );
-  }
-
   // MODO 0b: Confirmación rápida tras deslizar unidad fuera del Box -> Terminados
   if (sheet.kind === 'confirm_swipe_finish') {
-    const { card, boxName } = sheet;
+    const { boxName } = sheet;
+    const card = findLiveCardByProcesoId(sheet.card.proceso_id, sheet.card);
     const openAsignaciones = (card.asignaciones_zona || []).filter(
       (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
     );
@@ -559,6 +395,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     const otherPendingEncargados = openAsignaciones
       .filter((a) => a.encargado_id !== user.id)
       .map((a) => a.encargado_nombre?.trim() || 'Encargado');
+    const showSwipeDeliveryQr =
+      Boolean(card.tractor_plate) &&
+      otherPendingEncargados.length === 0 &&
+      (!ownOpenTask || completeOwnTaskOnFinish);
+    const swipeNextDestName =
+      card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
 
     const handleConfirmSwipeFinish = async () => {
       setBusy(true);
@@ -587,84 +429,13 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         ariaLabel="Confirmar paso a Terminados"
         closeDisabled={busy}
         onClose={onClose}
-      >
-          <div className="text-center space-y-1">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Sacar de {boxName} y pasar a Terminados
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Se registrará que terminó el trabajo en tu zona.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-end justify-center gap-2.5">
-            {card.tractor_plate && (
-              <UnitLicensePlate
-                plate={card.tractor_plate}
-                label="Tractor"
-                size="md"
-                numberValue={card.tractor_n}
-              />
-            )}
-            {card.semi_plate && (
-              <UnitLicensePlate
-                plate={card.semi_plate}
-                label="Semi"
-                size="md"
-                numberValue={card.semi_n}
-              />
-            )}
-          </div>
-
-          {ownOpenTask && (
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={completeOwnTaskOnFinish}
-              disabled={busy}
-              onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
-              className={`w-full min-h-[48px] text-left rounded-xl p-3.5 border flex items-start gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
-                completeOwnTaskOnFinish
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600/70 dark:border-emerald-400/75'
-                  : 'bg-slate-50 dark:bg-slate-900/60 border-slate-500 dark:border-slate-500'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
-                  completeOwnTaskOnFinish
-                    ? 'bg-[#047857] border-[#047857] text-white'
-                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
-                }`}
-              >
-                <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
-              </span>
-              <span className="min-w-0 flex-1 space-y-0.5">
-                <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
-                  Marcar mi tarea asignada como hecha
-                </span>
-                <span className="block text-xs text-slate-600 dark:text-slate-300">
-                  {completeOwnTaskOnFinish
-                    ? 'Cierra tu tarea junto con Terminados en 1 solo paso.'
-                    : 'Tu tarea seguirá pendiente en esta zona.'}
-                </span>
-              </span>
-            </button>
-          )}
-
-          {otherPendingEncargados.length > 0 && (
-            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
-              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" focusable="false" />
-              <div className="min-w-0 text-amber-950 dark:text-amber-100">
-                <p className="font-semibold">Se notificará a: {otherPendingEncargados.join(', ')}</p>
-                <p className="text-amber-900/90 dark:text-amber-200/90">
-                  Podrán marcar su tarea como hecha desde la alerta o en Terminados.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-3">
+        header={
+          <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
+            {boxName} → Terminados
+          </span>
+        }
+        footer={
+          <>
             <button
               type="button"
               disabled={busy}
@@ -676,22 +447,80 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               ) : (
                 <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
               )}
-              <span>
-                {ownOpenTask && completeOwnTaskOnFinish
-                  ? 'Confirmar y marcar tarea'
-                  : 'Confirmar paso a Terminados'}
-              </span>
+              <span>Confirmar</span>
             </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className={SECONDARY_BTN}
-            >
+            <button type="button" disabled={busy} onClick={onClose} className={SECONDARY_BTN}>
               Cancelar
             </button>
+          </>
+        }
+      >
+        <div className="flex flex-row flex-wrap items-end justify-center gap-2">
+          {card.tractor_plate && (
+            <UnitLicensePlate
+              plate={card.tractor_plate}
+              label="Tractor"
+              size="sm"
+              numberValue={card.tractor_n}
+            />
+          )}
+          {card.semi_plate && (
+            <UnitLicensePlate
+              plate={card.semi_plate}
+              label="Semi"
+              size="sm"
+              numberValue={card.semi_n}
+            />
+          )}
+        </div>
+
+        {ownOpenTask && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={completeOwnTaskOnFinish}
+            disabled={busy}
+            onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
+            className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-center gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
+              completeOwnTaskOnFinish
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600/70 dark:border-emerald-400/75'
+                : 'bg-slate-50 dark:bg-slate-900/60 border-slate-500 dark:border-slate-500'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
+                completeOwnTaskOnFinish
+                  ? 'bg-[#047857] border-[#047857] text-white'
+                  : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
+              }`}
+            >
+              <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
+            </span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+              {ownOpenTask.encargado_nombre || 'Marcar mi tarea'}
+            </span>
+          </button>
+        )}
+
+        {otherPendingEncargados.length > 0 && (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
+            <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
+            <span className="truncate">Pendiente: <strong>{otherPendingEncargados.join(', ')}</strong></span>
           </div>
+        )}
+
+        {showSwipeDeliveryQr && card.tractor_plate && (
+          <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col items-center text-center gap-2">
+            <UnitQrCode dominioTractor={card.tractor_plate} size={168} />
+            {swipeNextDestName && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
+                <span>{swipeNextDestName}</span>
+              </span>
+            )}
+          </div>
+        )}
       </BottomSheetFrame>
     );
   }
@@ -719,7 +548,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             targetEstado: 'INICIO',
             boxId: confirmAction.targetBox.box_id,
             estado: confirmAction.nextEstado,
-            usuariosIds: getBoxOperarioIds(confirmAction.targetBox),
           });
           toast.success(
             `Unidad reabierta en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})`
@@ -734,15 +562,82 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       }
     };
 
+    const selectedZoneObj = zonasDestino.find((z) => z.id === selectedDeliveryZoneId) || null;
+    const selectedReopenBox = physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
+
+    const terminadoFooter = showDeliveryZonePicker ? (
+      <>
+        <button
+          type="button"
+          disabled={!selectedZoneObj || busy}
+          onClick={async () => {
+            if (!selectedZoneObj) return;
+            setBusy(true);
+            try {
+              await confirmarEntregaProcesoQr(card.proceso_id, selectedZoneObj.id);
+              toast.success(`Entrega confirmada hacia ${selectedZoneObj.zone_name}`);
+              await onMutationSuccess();
+              onClose();
+            } catch (err) {
+              toast.error(toFriendlyErrorMessage(err, 'No pudimos completar la entrega.'));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className={PRIMARY_BTN}
+        >
+          {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
+          <span>Confirmar</span>
+        </button>
+        <button type="button" disabled={busy} onClick={() => setShowDeliveryZonePicker(false)} className={SECONDARY_BTN}>
+          Volver
+        </button>
+      </>
+    ) : showChangeBoxPicker ? (
+      <>
+        <button
+          type="button"
+          disabled={!selectedReopenBox || !boxAllowsEstado(selectedReopenBox, selectedEstado) || busy}
+          onClick={async () => {
+            if (!selectedReopenBox) return;
+            setBusy(true);
+            try {
+              await actualizarProcesoQr(card.proceso_id, {
+                action: 'REABRIR',
+                targetEstado: 'INICIO',
+                boxId: selectedReopenBox.box_id,
+                estado: selectedEstado,
+              });
+              toast.success(`Unidad reabierta en ${selectedReopenBox.box_name} (${selectedEstado})`);
+              await onMutationSuccess();
+              onClose();
+            } catch (err) {
+              toast.error(toFriendlyErrorMessage(err, 'No pudimos reabrir la unidad.'));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className={PRIMARY_BTN}
+        >
+          {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
+          <span>Confirmar</span>
+        </button>
+        <button type="button" disabled={busy} onClick={() => setShowChangeBoxPicker(false)} className={SECONDARY_BTN}>
+          Volver
+        </button>
+      </>
+    ) : undefined;
+
     return (
       <BottomSheetFrame
         ariaLabel="Acciones de unidad terminada"
         closeDisabled={busy}
         onClose={onClose}
+        footer={terminadoFooter}
         header={
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-              Terminado · {card.box_name || 'Zona'}
+              {card.box_name || 'Terminado'}
             </span>
             {nextDestName && (
               <span
@@ -764,12 +659,12 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         }
       >
 
-          <div className="flex flex-wrap items-end justify-center gap-2.5">
+          <div className="flex flex-row flex-wrap items-end justify-center gap-2">
             {card.tractor_plate && (
               <UnitLicensePlate
                 plate={card.tractor_plate}
                 label="Tractor"
-                size="md"
+                size="sm"
                 numberValue={card.tractor_n}
               />
             )}
@@ -777,46 +672,22 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <UnitLicensePlate
                 plate={card.semi_plate}
                 label="Semi"
-                size="md"
+                size="sm"
                 numberValue={card.semi_n}
               />
             )}
           </div>
 
-          {(() => {
-            const locMeta = resolveLocationMeta({
-              isHold: false,
-              isFinalizado: true,
-              isReservado: false,
-              isTrabajando: false,
-              currentZone: card.zone_name,
-            });
-            const tzMeta = resolveCardTimestampMeta({
-              isHold: false,
-              isReservado: false,
-              isTrabajando: false,
-              isFinalizado: true,
-              salidaAt: card.salida_at,
-            });
-            const responsable = resolveCardResponsable({
-              encargadoNombre: card.encargado_nombre,
-              usuariosNombres: card.usuarios_nombres,
-              ubicacionResponsable: card.ubicacion_responsable,
-            });
-            return (
-              <CardInterventionBadge
+          {card.salida_at && (
+            <div className="flex items-center justify-center">
+              <CardTimestamp
+                iso={card.salida_at}
                 theme="auto"
-                accent={resolveFinalizadoBadgeAccent({ isEntregado })}
-                density="comfortable"
-                locationLabel={locMeta.shortLabel}
-                locationKind="last_intervention"
-                zoneName={card.zone_name || 'Sin Zona'}
-                boxName={card.box_name}
-                timestampMeta={tzMeta}
-                userName={responsable}
+                size="sm"
+                minimalRepose
               />
-            );
-          })()}
+            </div>
+          )}
 
           {isFromMyZone && card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
             <ZoneAsignacionesChecklist
@@ -826,6 +697,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               isZoneActive={false}
               busyProcesoId={busyAsignacionId}
               theme="auto"
+              showHeader={false}
               onCompleteOwn={async (intervencionId) => {
                 if (busyAsignacionId) return;
                 setBusyAsignacionId(intervencionId);
@@ -911,48 +783,37 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               </div>
             </div>
           ) : showDeliveryZonePicker ? (
-            <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Elegir zona destino para entregar
-              </p>
-              <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
-                {zonasDestino.length === 0 ? (
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    No hay otras zonas disponibles.
-                  </p>
-                ) : (
-                  zonasDestino.map((z) => (
+            <div className="space-y-2">
+              {zonasDestino.length === 0 ? (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  No hay otras zonas disponibles.
+                </p>
+              ) : (
+                zonasDestino.map((z) => {
+                  const isSelected = selectedDeliveryZoneId === z.id;
+                  return (
                     <button
                       key={z.id}
                       type="button"
-                      onClick={() =>
-                        setConfirmAction({
-                          type: 'confirmar_entrega',
-                          destinoZoneId: z.id,
-                          destinoZoneName: z.zone_name,
-                        })
-                      }
-                      className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-left text-base font-semibold text-[#0F172A] dark:text-white flex items-center justify-between gap-2 ${FOCUS_RING}`}
+                      onClick={() => setSelectedDeliveryZoneId(z.id)}
+                      aria-pressed={isSelected}
+                      className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left text-base font-semibold flex items-center justify-between gap-2 transition-colors ${FOCUS_RING} ${
+                        isSelected
+                          ? 'border-[#047857] bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-400 text-[#065F46] dark:text-emerald-200 ring-1 ring-[#047857] dark:ring-emerald-400'
+                          : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                      }`}
                     >
                       <span className="truncate">{z.zone_name}</span>
-                      <ArrowRight className="w-5 h-5 shrink-0 text-slate-600 dark:text-slate-300" strokeWidth={2} aria-hidden="true" focusable="false" />
+                      {isSelected && (
+                        <Check className="w-5 h-5 shrink-0 text-[#047857] dark:text-emerald-400" strokeWidth={2.25} aria-hidden="true" focusable="false" />
+                      )}
                     </button>
-                  ))
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDeliveryZonePicker(false)}
-                className={SECONDARY_BTN}
-              >
-                Volver
-              </button>
+                  );
+                })
+              )}
             </div>
           ) : showChangeBoxPicker ? (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Elegir Box para reabrir
-              </p>
               <div className="grid grid-cols-2 gap-2">
                 {(['adentro', 'afuera'] as const).map((est) => (
                   <button
@@ -972,32 +833,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {physicalBoxes.map((box) => {
                   const allowed = boxAllowsEstado(box, selectedEstado);
+                  const active = selectedPickerBoxId === box.box_id;
                   return (
                     <button
                       key={box.box_id}
                       type="button"
                       disabled={!allowed}
-                      onClick={() =>
-                        setConfirmAction({
-                          type: 'reabrir_box',
-                          targetBox: box,
-                          nextEstado: selectedEstado,
-                        })
-                      }
-                      className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
+                      onClick={() => setSelectedPickerBoxId(box.box_id)}
+                      className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
+                        active
+                          ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
+                          : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                      }`}
                     >
                       {formatBoxShortCode(box.box_name)}
                     </button>
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowChangeBoxPicker(false)}
-                className={SECONDARY_BTN}
-              >
-                Volver
-              </button>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -1085,7 +938,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             action: 'INICIAR',
             boxId: selectedBox.box_id,
             estado: selectedEstado,
-            usuariosIds: getBoxOperarioIds(selectedBox),
           });
         } else if (targetHold) {
           await activarHoldQr(targetHold.hold_id, {
@@ -1112,9 +964,34 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
         closeDisabled={busy}
         onClose={onClose}
         header={
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
-            {selectedBox ? `Asignar a ${selectedBox.box_name}` : 'Asignar unidad a Box'}
-          </h2>
+          <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
+            {selectedBox ? `Asignar a ${selectedBox.box_name}` : 'Asignar a Box'}
+          </span>
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={!canSubmitAssign || busy}
+              onClick={() => void handleConfirmAssign()}
+              className={PRIMARY_BTN}
+            >
+              {busy ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <span>Ingresando...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
+                  <span>{selectedBox ? `Confirmar · ${selectedBox.box_name}` : 'Confirmar'}</span>
+                </>
+              )}
+            </button>
+            <button type="button" disabled={busy} onClick={onClose} className={SECONDARY_BTN}>
+              Cancelar
+            </button>
+          </>
         }
       >
 
@@ -1382,39 +1259,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 pt-1">
-            <button
-              type="button"
-              disabled={!canSubmitAssign || busy}
-              onClick={() => void handleConfirmAssign()}
-              className={PRIMARY_BTN}
-            >
-              {busy ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>Ingresando...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>
-                    {selectedBox
-                      ? `Confirmar ingreso a ${selectedBox.box_name}`
-                      : 'Confirmar ingreso a Box'}
-                  </span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className={SECONDARY_BTN}
-            >
-              Cancelar
-            </button>
-          </div>
       </BottomSheetFrame>
     );
   }
@@ -1444,11 +1288,47 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       }
     };
 
+    const selectedHoldBox = physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
+    const holdPickerFooter = showChangeBoxPicker ? (
+      <>
+        <button
+          type="button"
+          disabled={!selectedHoldBox || !boxAllowsEstado(selectedHoldBox, selectedEstado) || busy}
+          onClick={async () => {
+            if (!selectedHoldBox) return;
+            setBusy(true);
+            try {
+              await activarHoldQr(hold.hold_id, {
+                boxId: selectedHoldBox.box_id,
+                iniciarInmediato: true,
+                estado: selectedEstado,
+              });
+              toast.success(`Unidad ingresada a ${selectedHoldBox.box_name}`);
+              await onMutationSuccess();
+              onClose();
+            } catch (err) {
+              toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className={PRIMARY_BTN}
+        >
+          {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
+          <span>{selectedHoldBox ? `Confirmar · ${selectedHoldBox.box_name}` : 'Confirmar'}</span>
+        </button>
+        <button type="button" disabled={busy} onClick={() => setShowChangeBoxPicker(false)} className={SECONDARY_BTN}>
+          Volver
+        </button>
+      </>
+    ) : undefined;
+
     return (
       <BottomSheetFrame
         ariaLabel="Acciones de unidad pendiente"
         closeDisabled={busy}
         onClose={onClose}
+        footer={holdPickerFooter}
         header={
           <span
             className={`inline-block text-xs font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full ${
@@ -1559,8 +1439,8 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                   }
                   zoneName={
                     isApproachingHold
-                      ? hold.acercandose_zone_name || originZone || hold.zone_name || 'Sin Zona'
-                      : originZone || hold.zone_name || 'Sin Zona'
+                      ? hold.acercandose_zone_name || originZone || hold.zone_name || null
+                      : originZone || hold.zone_name || null
                   }
                   boxName={isApproachingHold || isEstacionado ? '' : originBox}
                   timestampMeta={tzMeta}
@@ -1626,9 +1506,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           ) : showChangeBoxPicker ? (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                Elegir Box y posición
-              </p>
               <div className="grid grid-cols-2 gap-2">
                 {(['adentro', 'afuera'] as const).map((est) => (
                   <button
@@ -1648,32 +1525,24 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {physicalBoxes.map((box) => {
                   const allowed = boxAllowsEstado(box, selectedEstado);
+                  const active = selectedPickerBoxId === box.box_id;
                   return (
                     <button
                       key={box.box_id}
                       type="button"
                       disabled={!allowed}
-                      onClick={() =>
-                        setConfirmAction({
-                          type: 'change_box',
-                          targetBox: box,
-                          nextEstado: selectedEstado,
-                        })
-                      }
-                      className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
+                      onClick={() => setSelectedPickerBoxId(box.box_id)}
+                      className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
+                        active
+                          ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
+                          : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                      }`}
                     >
                       {formatBoxShortCode(box.box_name)}
                     </button>
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowChangeBoxPicker(false)}
-                className={SECONDARY_BTN}
-              >
-                Volver
-              </button>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -1709,7 +1578,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   }
 
   // MODO 3: Acciones sobre unidad activa (Trabajando en Box o Reservado)
-  const { card } = sheet;
+  const card = findLiveCardByProcesoId(sheet.card.proceso_id, sheet.card);
   const isTrabajando = Boolean(card.inicio_at);
   const currentEstado: EstadoBox = sheet.estadoActual || card.estado || 'adentro';
   const nextEstado: EstadoBox = currentEstado === 'adentro' ? 'afuera' : 'adentro';
@@ -1723,6 +1592,9 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const otherPendingEncargadosCard = openAsignacionesCard
     .filter((a) => a.encargado_id !== user.id)
     .map((a) => a.encargado_nombre?.trim() || 'Encargado');
+  const allCardTasksCompleted = areAllZoneAsignacionesCompleted(card.asignaciones_zona);
+  const cardNextDestName =
+    card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
 
   const executeCardAction = async () => {
     if (!confirmAction) return;
@@ -1736,7 +1608,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           action: isTrabajando ? undefined : 'INICIAR',
           boxId: confirmAction.targetBox.box_id,
           estado: confirmAction.nextEstado,
-          usuariosIds: getBoxOperarioIds(confirmAction.targetBox),
         });
         toast.success(`Unidad en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})`);
       } else if (confirmAction.type === 'finalizar') {
@@ -1760,11 +1631,52 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     }
   };
 
+  const selectedCardTargetBox = physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
+  const cardPickerFooter = showChangeBoxPicker ? (
+    <>
+      <button
+        type="button"
+        disabled={
+          !selectedCardTargetBox ||
+          (isTrabajando && selectedCardTargetBox.box_id === card.box_id) ||
+          !boxAllowsEstado(selectedCardTargetBox, selectedEstado) ||
+          busy
+        }
+        onClick={async () => {
+          if (!selectedCardTargetBox) return;
+          setBusy(true);
+          try {
+            await actualizarProcesoQr(card.proceso_id, {
+              action: isTrabajando ? undefined : 'INICIAR',
+              boxId: selectedCardTargetBox.box_id,
+              estado: selectedEstado,
+            });
+            toast.success(`Unidad en ${selectedCardTargetBox.box_name} (${selectedEstado})`);
+            await onMutationSuccess();
+            onClose();
+          } catch (err) {
+            toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className={PRIMARY_BTN}
+      >
+        {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
+        <span>{selectedCardTargetBox ? `Confirmar · ${selectedCardTargetBox.box_name}` : 'Confirmar'}</span>
+      </button>
+      <button type="button" disabled={busy} onClick={() => setShowChangeBoxPicker(false)} className={SECONDARY_BTN}>
+        Volver
+      </button>
+    </>
+  ) : undefined;
+
   return (
     <BottomSheetFrame
       ariaLabel="Acciones de unidad"
       closeDisabled={busy}
       onClose={onClose}
+      footer={cardPickerFooter}
       header={
         <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
           {isTrabajando ? `${card.box_name} · ${currentEstado.toUpperCase()}` : 'Reservado en zona'}
@@ -1858,6 +1770,18 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           );
         })()}
 
+        {allCardTasksCompleted && card.tractor_plate && !showChangeBoxPicker && !confirmAction && (
+          <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col items-center text-center gap-2">
+            <UnitQrCode dominioTractor={card.tractor_plate} size={168} />
+            {cardNextDestName && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
+                <span>{cardNextDestName}</span>
+              </span>
+            )}
+          </div>
+        )}
+
         {confirmAction ? (
           <div
             className={`rounded-xl border p-4 space-y-3 ${
@@ -1926,6 +1850,21 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               </div>
             )}
 
+            {confirmAction.type === 'finalizar' &&
+              card.tractor_plate &&
+              otherPendingEncargadosCard.length === 0 &&
+              (!ownOpenTaskCard || completeOwnTaskOnFinish) && (
+                <div className="rounded-2xl bg-white dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3 flex flex-col items-center text-center gap-2">
+                  <UnitQrCode dominioTractor={card.tractor_plate} size={160} />
+                  {cardNextDestName && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                      <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
+                      <span>{cardNextDestName}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+
             <div className="flex flex-col gap-3">
               <button
                 type="button"
@@ -1954,9 +1893,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           </div>
         ) : showChangeBoxPicker ? (
           <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              Seleccionar Box destino
-            </p>
             <div className="grid grid-cols-2 gap-2">
               {(['adentro', 'afuera'] as const).map((est) => (
                 <button
@@ -1974,35 +1910,27 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
               ))}
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {boxes.map((box) => {
+              {physicalBoxes.map((box) => {
                 const isSameCurrent = isTrabajando && box.box_id === card.box_id;
                 const allowed = boxAllowsEstado(box, selectedEstado);
+                const active = selectedPickerBoxId === box.box_id;
                 return (
                   <button
                     key={box.box_id}
                     type="button"
                     disabled={isSameCurrent || !allowed}
-                    onClick={() =>
-                      setConfirmAction({
-                        type: 'change_box',
-                        targetBox: box,
-                        nextEstado: selectedEstado,
-                      })
-                    }
-                    className={`min-h-[52px] rounded-xl border border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base text-[#0F172A] dark:text-white ${FOCUS_RING}`}
+                    onClick={() => setSelectedPickerBoxId(box.box_id)}
+                    className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
+                      active
+                        ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
+                        : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                    }`}
                   >
                     {formatBoxShortCode(box.box_name)}
                   </button>
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={() => setShowChangeBoxPicker(false)}
-              className={SECONDARY_BTN}
-            >
-              Volver
-            </button>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -2065,6 +1993,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                 isZoneActive
                 busyProcesoId={busyAsignacionId}
                 theme="auto"
+                showHeader={false}
                 onCompleteOwn={async (intervencionId) => {
                   if (busyAsignacionId) return;
                   setBusyAsignacionId(intervencionId);
@@ -2072,7 +2001,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
                     await completarAsignacionProcesoQr(intervencionId);
                     toast.success('Tu tarea en la zona quedó marcada como hecha.');
                     await onMutationSuccess();
-                    onClose();
                   } catch (err) {
                     toast.error(
                       toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha. Intentá de nuevo.')

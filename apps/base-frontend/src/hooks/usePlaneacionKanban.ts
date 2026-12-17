@@ -1292,6 +1292,23 @@ export function usePlaneacionKanban(enabled = true) {
     [queryClient]
   );
 
+  const optimisticRemoveTerminado = useCallback(
+    (circuitoId: string) => {
+      const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
+      if (!prev) return undefined;
+
+      queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {
+        ...prev,
+        circuitos_terminados: (prev.circuitos_terminados || []).filter(
+          (t) => t.circuito_id !== circuitoId
+        ),
+      });
+
+      return prev;
+    },
+    [queryClient]
+  );
+
   const optimisticRemoveCard = useCallback(
     (cardId: string, isHold: boolean) => {
       const prev = queryClient.getQueryData<BoardResponse>(['planeacion', 'board']);
@@ -1637,6 +1654,7 @@ export function usePlaneacionKanban(enabled = true) {
     reconcileTempCircuito,
     optimisticPromoteCircuitoToHold,
     optimisticRemoveCircuito,
+    optimisticRemoveTerminado,
     optimisticRemoveCard,
     optimisticUndoCard,
     optimisticSyncCircuitoNotes,

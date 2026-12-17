@@ -98,7 +98,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
   ) => {
     const [isHovered, setIsHovered] = useState(false);
     const [isDraggingCard, setIsDraggingCard] = useState(false);
-    const [pinnedKeys, setPinnedKeys] = useState<Record<string, boolean>>({});
+    const [pinnedKey, setPinnedKey] = useState<string | null>(null);
     const [editingBadgeKeys, setEditingBadgeKeys] = useState<Record<string, boolean>>({});
 
     const { setRef: setScrollContainerRef, nodeRef: scrollContainerRef } =
@@ -141,7 +141,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       };
     }, []);
 
-    const hasPinned = Object.keys(pinnedKeys).length > 0;
+    const hasPinned = pinnedKey !== null;
     const hasEditingBadge = Object.keys(editingBadgeKeys).length > 0;
     const dockState = resolveIdleDockState({
       isHovered: isHovered || hasEditingBadge,
@@ -165,14 +165,11 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
       }, 150);
     }, []);
 
+    // Máximo 1 portal flotante fijado a la vez en el dock horizontal (evita overlap de cards)
     const handlePinChange = useCallback((cardKey: string, isPinned: boolean) => {
-      setPinnedKeys((prev) => {
-        const current = Boolean(prev[cardKey]);
-        if (current === isPinned) return prev;
-        const next = { ...prev };
-        if (isPinned) next[cardKey] = true;
-        else delete next[cardKey];
-        return next;
+      setPinnedKey((prev) => {
+        if (isPinned) return cardKey;
+        return prev === cardKey ? null : prev;
       });
     }, []);
 
@@ -262,8 +259,11 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
           className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
         >
           <div
-            className={`min-w-full w-max px-3 py-2 flex flex-row gap-2.5 ${
-              dockItems.length === 0 ? 'min-h-[84px] items-center justify-center' : 'items-start'
+            data-dock-track="true"
+            className={`px-3 py-2 flex flex-row gap-2.5 ${
+              dockItems.length === 0
+                ? 'min-w-full min-h-[84px] items-center justify-center'
+                : 'w-max items-start'
             }`}
           >
             {dockItems.length === 0 ? (
@@ -286,6 +286,7 @@ export const IdleUnitsHorizontalDock = forwardRef<IdleDockHandle, IdleUnitsHoriz
                     key={item.key}
                     item={item}
                     dockState="zoom-out"
+                    isPinnedProp={pinnedKey === item.key}
                     timelineSteps={timelineSteps}
                     onReorderTimeline={onReorderTimeline}
                     isHiddenForFlight={isHiddenForFlight}

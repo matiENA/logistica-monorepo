@@ -1,15 +1,21 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronsRight } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronsRight, Plus, QrCode } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
-import { resolveCardTimestampMeta } from '../../utils/cardStatusMeta';
+import {
+  areAllZoneAsignacionesCompleted,
+  resolveCardTimestampMeta,
+} from '../../utils/cardStatusMeta';
 
 interface QrSwipeableBoxUnitRowProps {
   card: PlaneacionCard;
   estado: EstadoBox;
+  /** Número de box ("01", "02") renderizado únicamente en la primera unidad del box */
+  boxShortCode?: string | null;
+  onQuickAddToBox?: () => void;
   currentUserId?: string | null;
   isFocused?: boolean;
   busyAsignacionProcesoId?: string | null;
@@ -25,6 +31,8 @@ const LOCK_DELTA_PX = 10;
 export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   card,
   estado,
+  boxShortCode = null,
+  onQuickAddToBox,
   currentUserId = null,
   isFocused = false,
   busyAsignacionProcesoId = null,
@@ -107,6 +115,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
 
   const hasTractor = Boolean(card.tractor_plate);
   const hasSemi = Boolean(card.semi_plate);
+  const showReadyQrBadge = hasTractor && areAllZoneAsignacionesCompleted(card.asignaciones_zona);
   const swipingRight = offsetX > 0;
   const thresholdReached = Math.abs(offsetX) >= SWIPE_THRESHOLD_PX;
   const timestampMeta = resolveCardTimestampMeta({
@@ -145,12 +154,12 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               <span>Terminados</span>
             </span>
           ) : (
-            <span>Pasar a Terminados</span>
+            <span>Terminados</span>
           )}
         </div>
       </div>
 
-      {/* Contenido deslizable de la unidad */}
+      {/* Contenido deslizable de la unidad (con affordance lateral visible) */}
       <div
         role="button"
         tabIndex={0}
@@ -170,31 +179,18 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
           transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
           touchAction: 'pan-y',
         }}
-        className="relative bg-white dark:bg-[#11161F] hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-3 space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
+        className="relative bg-white dark:bg-[#11161F] hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-3 space-y-2 cursor-pointer border-r-[3px] border-r-emerald-600/45 dark:border-r-emerald-400/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
       >
-        <div className="flex flex-wrap items-end gap-2">
-          {hasTractor && (
-            <UnitLicensePlate
-              plate={card.tractor_plate}
-              label="Tractor"
-              size="sm"
-              numberValue={card.tractor_n}
-            />
-          )}
-          {hasSemi && (
-            <UnitLicensePlate
-              plate={card.semi_plate}
-              label="Semi"
-              size="sm"
-              numberValue={card.semi_n}
-            />
-          )}
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
+        {/* Fila 1: [00 solo 1ª unidad] + [adentro/afuera] (izq) | hh:mm dd/mm + [+] (der) */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {boxShortCode && (
+              <span className="text-xl leading-none font-numeric font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                {boxShortCode}
+              </span>
+            )}
             <span
-              className={`px-2 py-0.5 rounded-md font-mono text-[11.5px] font-bold uppercase tracking-wider ${
+              className={`px-2 py-0.5 rounded-md font-mono text-[11.5px] font-bold uppercase tracking-wider shrink-0 ${
                 estado === 'adentro'
                   ? 'bg-emerald-100 text-[#065F46] dark:bg-emerald-500/20 dark:text-emerald-200'
                   : 'bg-amber-100 text-[#78350F] dark:bg-amber-500/20 dark:text-amber-200'
@@ -202,15 +198,6 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
             >
               {estado}
             </span>
-
-            <CardTimestamp
-              iso={timestampMeta.iso}
-              theme="auto"
-              size="sm"
-              minimalRepose
-              title={timestampMeta.tooltip}
-            />
-
             {!(card.asignaciones_zona && card.asignaciones_zona.length > 0) &&
               card.encargado_nombre && (
                 <CardEncargadoBadge
@@ -218,15 +205,73 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
                   confirmed
                   theme="auto"
                   size="xs"
-                  className="max-w-[136px]"
+                  className="max-w-[110px]"
                 />
               )}
           </div>
 
-          <span className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
-            <ChevronsRight size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
-            <span>Deslizar</span>
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {showReadyQrBadge && (
+              <span
+                aria-label="QR de entrega listo"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/80 text-xs font-mono font-bold text-[#0F172A] dark:text-slate-100 leading-none"
+              >
+                <QrCode size={14} strokeWidth={2} aria-hidden="true" focusable="false" />
+                <span>QR</span>
+              </span>
+            )}
+            <CardTimestamp
+              iso={timestampMeta.iso}
+              theme="auto"
+              size="sm"
+              minimalRepose
+              title={timestampMeta.tooltip}
+            />
+            {onQuickAddToBox && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickAddToBox();
+                }}
+                aria-label="Agregar otra unidad a este box"
+                className="w-8 h-8 rounded-lg border border-slate-400 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" focusable="false" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Fila 2: 2 Patentes lado a lado + chevron sutil de deslizable */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex flex-row flex-wrap items-end gap-2 min-w-0">
+            {hasTractor && (
+              <UnitLicensePlate
+                plate={card.tractor_plate}
+                label="Tractor"
+                size="sm"
+                numberValue={card.tractor_n}
+              />
+            )}
+            {hasSemi && (
+              <UnitLicensePlate
+                plate={card.semi_plate}
+                label="Semi"
+                size="sm"
+                numberValue={card.semi_n}
+              />
+            )}
+          </div>
+
+          <ChevronsRight
+            size={16}
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+            className="text-emerald-700/70 dark:text-emerald-400/70 shrink-0"
+          />
         </div>
 
         {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
@@ -238,6 +283,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
             busyProcesoId={busyAsignacionProcesoId}
             theme="auto"
             compact
+            showHeader={false}
             onCompleteOwn={onCompleteAsignacion}
           />
         )}

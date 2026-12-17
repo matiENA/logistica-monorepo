@@ -31,7 +31,13 @@ export interface EncargadoZonaSession {
   zone_name: string;
 }
 
-export type QrZoneEstado = 'NINGUNO' | 'PREASIGNADO' | 'RESERVADO' | 'TRABAJANDO' | 'TERMINADO';
+export type QrZoneEstado =
+  | 'NINGUNO'
+  | 'PREASIGNADO'
+  | 'RESERVADO'
+  | 'TRABAJANDO'
+  | 'TERMINADO'
+  | 'TERMINADO_OTRA_ZONA';
 
 export interface QrResolveZoneState {
   zone_id: string;
@@ -42,6 +48,8 @@ export interface QrResolveZoneState {
   box_name: string | null;
   estado_box: 'adentro' | 'afuera' | null;
   en_otra_zona: string | null;
+  termino_at?: string | null;
+  encargado_nombre?: string | null;
   entregado_at?: string | null;
   entregado_por_nombre?: string | null;
   entregado_destino_zone_id?: string | null;
@@ -354,6 +362,9 @@ export async function resolveDominioTractor(dominio: string): Promise<QrResolveT
               ? rawZone.estado_box
               : null,
           en_otra_zona: typeof rawZone.en_otra_zona === 'string' ? rawZone.en_otra_zona : null,
+          termino_at: typeof rawZone.termino_at === 'string' ? rawZone.termino_at : null,
+          encargado_nombre:
+            typeof rawZone.encargado_nombre === 'string' ? rawZone.encargado_nombre : null,
           entregado_at: typeof rawZone.entregado_at === 'string' ? rawZone.entregado_at : null,
           entregado_por_nombre:
             typeof rawZone.entregado_por_nombre === 'string' ? rawZone.entregado_por_nombre : null,
@@ -762,28 +773,6 @@ export async function completarAsignacionProcesoQr(procesoId: string): Promise<{
       encargado_nombre: string | null;
     } | null) ?? null,
   };
-}
-
-export async function reasignarBoxOperarioQr(
-  operarioId: string,
-  boxId: string | null
-): Promise<void> {
-  const res = await fetchWithTimeout(
-    `${API_BASE}/api/planeacion/taller/operarios/${operarioId}/box`,
-    {
-      method: 'PATCH',
-      headers: buildAuthHeaders(),
-      body: JSON.stringify({ boxId }),
-    }
-  );
-  const body = await parseJsonSafe(res);
-  if (!res.ok || !body.success) {
-    throw new QrApiError(
-      extractQrApiError(body, 'No se pudo reasignar el operario al box.'),
-      res.status
-    );
-  }
-  clearQrBoardCache();
 }
 
 export async function fetchProcesoNotasQr(procesoId: string): Promise<ProcesoNota[]> {

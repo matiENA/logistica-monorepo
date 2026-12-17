@@ -10,6 +10,7 @@ const {
 } = require('./planeacion/services/sessionTokenService');
 const { dominiosPermitidos, checkOrigin, corsConfig } = require('./utils/corsConfig');
 const { attachPlaneacionSocketAuth, mountPlaneacion } = require('./planeacion/mountPlaneacion');
+const { iniciarArchivadorTerminadosCold } = require('./planeacion/services/terminadosColdService');
 const { requireSyncTokenIfConfigured } = require('./middleware/requireAuth');
 
 if (process.env.NODE_ENV === 'production') {
@@ -320,6 +321,7 @@ if (require.main === module) {
     iniciarReconciliadorBajas(10 * 60 * 1000);
     iniciarArchivadorNovedadesCold(24 * 60 * 60 * 1000, '15 days');
     iniciarAutomatizacionBajasCold(24 * 60 * 60 * 1000);
+    iniciarArchivadorTerminadosCold(24 * 60 * 60 * 1000, { ioPlaneacion });
 
     const PORT = process.env.PORT || 3005;
     server.listen(PORT, () => console.log(`🚀 [Backend storage_ram_db] Servidor Node Activo en puerto ${PORT}`));

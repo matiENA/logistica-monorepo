@@ -68,12 +68,17 @@ export function useRealtimeSync(isAuthenticated = true) {
         case 'movimientos':
           scheduleInvalidate(queryKeys.diaria.all);
           scheduleInvalidate(queryKeys.flota.all);
+          scheduleInvalidate(['unidades_para_asignar']);
           scheduleInvalidate(queryKeys.movimientos.all);
           if (choferId) {
             scheduleInvalidate(queryKeys.individual.detail(choferId));
           } else {
             scheduleInvalidate(queryKeys.individual.all);
           }
+          break;
+        case 'flota':
+          scheduleInvalidate(queryKeys.flota.all);
+          scheduleInvalidate(['unidades_para_asignar']);
           break;
         case 'docs':
           scheduleInvalidate(queryKeys.diaria.all);

@@ -31,8 +31,6 @@ import type {
   PlaneacionUnidadDetalle,
   ProcesoAlcance,
   ProcesoNota,
-  QuitarOperarioProcesoResponse,
-  ReasignarOperarioBoxResponse,
   SeguimientoOverviewResponse,
   SeguimientoPeriodo,
   SeguimientoUsuarioHistorialResponse,
@@ -392,6 +390,31 @@ export async function bajaCircuito(circuitoId: string) {
     const err = await res.json().catch(() => ({}));
     throw new PlaneacionApiError(
       extractApiErrorMessage(err, 'No pudimos finalizar el circuito.'),
+      res.status
+    );
+  }
+  clearBoardCache();
+  return res.json();
+}
+
+export async function salidaCircuitoTerminado(circuitoId: string): Promise<{
+  success: boolean;
+  circuito_id: string;
+  egreso_at: string;
+  archived_at: string;
+  already_retired: boolean;
+}> {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/planeacion/circuitos/${circuitoId}/salida-terminados`,
+    {
+      method: 'POST',
+      headers: buildSessionHeaders(),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new PlaneacionApiError(
+      extractApiErrorMessage(err, 'No pudimos registrar la salida de Terminados.'),
       res.status
     );
   }
@@ -978,51 +1001,6 @@ export interface PlaneacionBoardUpdateEvent {
     stage?: 'LLEGADA' | 'INICIO';
   };
   updatedAt?: number;
-}
-
-export async function reasignarBoxOperario(
-  operarioId: string,
-  boxId: string | null
-): Promise<ReasignarOperarioBoxResponse> {
-  const res = await fetchWithTimeout(
-    `${API_BASE}/api/planeacion/taller/operarios/${operarioId}/box`,
-    {
-      method: 'PATCH',
-      headers: buildSessionHeaders(),
-      body: JSON.stringify({ boxId }),
-    }
-  );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'No pudimos cambiar el box del operario.'),
-      res.status
-    );
-  }
-  clearBoardCache();
-  return res.json();
-}
-
-export async function quitarOperarioDeProceso(
-  procesoId: string,
-  operarioId: string
-): Promise<QuitarOperarioProcesoResponse> {
-  const res = await fetchWithTimeout(
-    `${API_BASE}/api/planeacion/procesos/${procesoId}/usuarios/${operarioId}`,
-    {
-      method: 'DELETE',
-      headers: buildSessionHeaders(),
-    }
-  );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new PlaneacionApiError(
-      extractApiErrorMessage(err, 'No pudimos quitar al operario de esta unidad.'),
-      res.status
-    );
-  }
-  clearBoardCache();
-  return res.json();
 }
 
 export async function fetchSeguimientoOverview(params?: {

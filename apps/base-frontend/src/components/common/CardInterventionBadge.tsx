@@ -10,12 +10,13 @@ export interface CardInterventionBadgeProps {
   accent: InterventionBadgeAccent;
   locationLabel: string;
   locationKind: 'other_zone' | 'last_intervention' | 'parked' | 'approaching';
-  zoneName: string;
+  zoneName?: string | null;
   boxName?: string | null;
   timestampMeta: CardTimestampMeta;
   userName?: string | null;
   userTitle?: string;
   density?: 'compact' | 'comfortable';
+  hideHeader?: boolean;
   title?: string;
   className?: string;
 }
@@ -174,13 +175,21 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
   userName,
   userTitle,
   density = 'compact',
+  hideHeader = false,
   title,
   className = '',
 }) => {
   const spec = ACCENT_SPEC[theme][accent];
   const isComfortable = density === 'comfortable';
-  const cleanZone = zoneName?.trim() || 'Sin Zona';
-  const cleanBox = boxName?.trim() || '';
+  const cleanZone = zoneName?.trim() || '';
+  if (!cleanZone || cleanZone.toLowerCase() === 'sin zona') return null;
+  const rawBox = boxName?.trim() || '';
+  const cleanBox =
+    rawBox && rawBox.toLowerCase() !== 'sin box'
+      ? /^box\b/i.test(rawBox)
+        ? rawBox
+        : `Box ${rawBox}`
+      : '';
   const cleanUser = userName?.trim() || '';
 
   return (
@@ -192,38 +201,40 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
           : 'px-2.5 py-1.5 gap-1'
       } ${spec.container} ${className}`}
     >
-      <div className="flex items-center gap-1.5 min-w-0 leading-none">
-        {locationKind === 'other_zone' || locationKind === 'approaching' ? (
-          <Navigation
-            size={14}
-            strokeWidth={2}
-            aria-hidden="true"
-            focusable="false"
-            className={`shrink-0 ${spec.headerText}`}
-          />
-        ) : locationKind === 'parked' ? (
-          <MapPin
-            size={14}
-            strokeWidth={2}
-            aria-hidden="true"
-            focusable="false"
-            className={`shrink-0 ${spec.headerText}`}
-          />
-        ) : (
-          <History
-            size={14}
-            strokeWidth={2}
-            aria-hidden="true"
-            focusable="false"
-            className={`shrink-0 ${spec.headerText}`}
-          />
-        )}
-        <span
-          className={`font-mono font-bold uppercase tracking-wide truncate text-[11px] ${spec.headerText}`}
-        >
-          {locationLabel}
-        </span>
-      </div>
+      {!hideHeader && locationLabel.trim() && (
+        <div className="flex items-center gap-1.5 min-w-0 leading-none">
+          {locationKind === 'other_zone' || locationKind === 'approaching' ? (
+            <Navigation
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className={`shrink-0 ${spec.headerText}`}
+            />
+          ) : locationKind === 'parked' ? (
+            <MapPin
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className={`shrink-0 ${spec.headerText}`}
+            />
+          ) : (
+            <History
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className={`shrink-0 ${spec.headerText}`}
+            />
+          )}
+          <span
+            className={`font-mono font-bold uppercase tracking-wide truncate text-[11px] ${spec.headerText}`}
+          >
+            {locationLabel}
+          </span>
+        </div>
+      )}
 
       <div
         className={`flex items-baseline flex-wrap gap-x-1.5 gap-y-0.5 leading-snug w-full min-w-0 ${
@@ -238,8 +249,8 @@ export const CardInterventionBadge: React.FC<CardInterventionBadgeProps> = ({
             <span aria-hidden="true" className={`shrink-0 font-bold ${spec.keyText}`}>
               ·
             </span>
-            <span className={`font-bold font-mono shrink-0 ${spec.boxText}`} title={`Box ${cleanBox}`}>
-              Box {cleanBox}
+            <span className={`font-bold font-mono shrink-0 ${spec.boxText}`} title={cleanBox}>
+              {cleanBox}
             </span>
           </>
         )}

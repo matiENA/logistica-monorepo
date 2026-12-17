@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  CARD_OPERARIO_DRAG_MIME,
   TallerUnitCard,
   type TallerCardItem,
   type TallerColumnId,
@@ -53,8 +52,6 @@ import {
   getSavedTallerUser,
   loginUsuarioTaller,
   logoutUsuarioTaller,
-  quitarOperarioDeProceso,
-  reasignarBoxOperario,
   saveTallerUser,
   subscribePlaneacionSocket,
   verificarAccesoTaller,
@@ -215,7 +212,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
   const [dragOverTarget, setDragOverTarget] = useState<DropTarget | null>(null);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
   const [busyAsignacionProcesoId, setBusyAsignacionProcesoId] = useState<string | null>(null);
-  const [busyOperarioIds, setBusyOperarioIds] = useState<Record<string, boolean>>({});
   const [isHoldHovered, setIsHoldHovered] = useState(false);
   const [hoveredCol, setHoveredCol] = useState<'SALIDA' | null>(null);
   const [deployedCardIds, setDeployedCardIds] = useState<{
@@ -371,6 +367,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
       setDeployedCardIds((prev) => {
         const current = Boolean(prev[col][id]);
         if (current === isDeployed) return prev;
+        // En el dock horizontal HOLD se permite máximo 1 portal flotante fijado a la vez (0 overlap)
+        if (col === 'HOLD') {
+          return { ...prev, HOLD: isDeployed ? { [id]: true } : {} };
+        }
         const nextCol = { ...prev[col] };
         if (isDeployed) nextCol[id] = true;
         else delete nextCol[id];
@@ -407,14 +407,12 @@ export const TallerLoginTerminalPage: React.FC = () => {
           permite_adentro: b.permite_adentro ?? true,
           permite_afuera: b.permite_afuera ?? true,
           max_por_estado: b.max_por_estado ?? 2,
-          operarios: (b.operarios || []) as TallerBoxOperario[],
         }))
         .sort((a, b) =>
           a.box_name.localeCompare(b.box_name, 'es', { numeric: true, sensitivity: 'base' })
         );
     }
     const all = board?.catalog?.boxes || [];
-    const catalogUsers = board?.catalog?.usuarios || [];
     const filtered = user?.zone_id ? all.filter((b) => b.zone_id === user.zone_id) : all;
     return [...filtered]
       .map((b) => ({
@@ -422,31 +420,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
         permite_adentro: b.permite_adentro ?? true,
         permite_afuera: b.permite_afuera ?? true,
         max_por_estado: 2,
-        operarios: catalogUsers
-          .filter((u) => u.rol === 'operario' && (u.box_ids?.includes(b.id) || u.box_id === b.id))
-          .map((u) => ({ id: u.id, nombre_usuario: u.nombre_usuario }))
-          .sort((a, bOp) =>
-            a.nombre_usuario.localeCompare(bOp.nombre_usuario, 'es', { sensitivity: 'base' })
-          ),
       }))
       .sort((a, b) =>
         a.box_name.localeCompare(b.box_name, 'es', { numeric: true, sensitivity: 'base' })
       );
-  }, [board?.taller_zone_map, board?.catalog?.boxes, board?.catalog?.usuarios, user?.zone_id]);
-
-  const unassignedOperarios = useMemo<TallerBoxOperario[]>(() => {
-    if (board?.taller_zone_map?.sin_box?.operarios) {
-      return board.taller_zone_map.sin_box.operarios;
-    }
-    const catalogUsers = board?.catalog?.usuarios || [];
-    if (!user?.zone_id) return [];
-    return catalogUsers
-      .filter((u) => u.rol === 'operario' && u.zone_id === user.zone_id && !u.box_id)
-      .map((u) => ({ id: u.id, nombre_usuario: u.nombre_usuario }))
-      .sort((a, b) =>
-        a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' })
-      );
-  }, [board?.taller_zone_map?.sin_box?.operarios, board?.catalog?.usuarios, user?.zone_id]);
+  }, [board?.taller_zone_map, board?.catalog?.boxes, user?.zone_id]);
 
   const refreshBoard = useCallback(async () => {
     try {
@@ -632,18 +610,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
             },
           });
         }
-      }
-      if (
-        event?.action === 'OPERARIO_BOX_UPDATED' &&
-        currentUserRol === 'operario' &&
-        event.operarioId === currentUserId
-      ) {
-        verificarAccesoTaller(currentUserId).then((res) => {
-          if (res.authorized && res.user) {
-            setUser(res.user);
-            saveTallerUser(res.user);
-          }
-        });
       }
     });
 
@@ -856,7 +822,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
       permiteAdentro: boolean;
       permiteAfuera: boolean;
       maxPorEstado?: number;
-      operarios: TallerBoxOperario[];
       adentro: TallerCardItem[];
       afuera: TallerCardItem[];
     }> = sectorBoxes.map((b) => {
@@ -867,7 +832,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         permiteAdentro: b.permite_adentro !== false,
         permiteAfuera: b.permite_afuera !== false,
         maxPorEstado: b.max_por_estado ?? 2,
-        operarios: b.operarios,
         adentro: boxItems.filter((item) => item.estado !== 'afuera'),
         afuera: boxItems.filter((item) => item.estado === 'afuera'),
       };
@@ -882,7 +846,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         boxName: slots.length === 0 ? activeZoneLabel : 'SIN BOX',
         permiteAdentro: true,
         permiteAfuera: true,
-        operarios: [],
         adentro: unmappedItems.filter((item) => item.estado !== 'afuera'),
         afuera: unmappedItems.filter((item) => item.estado === 'afuera'),
       });
@@ -952,25 +915,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
     const itemZoneBoxId = item.zone_id === user.zone_id ? item.box_id : null;
     const itemZoneBoxName = item.zone_id === user.zone_id ? item.box_name : null;
-    const operarioAutoBoxId =
-      !isEncargado && user.box_id && item.col !== 'INICIO' ? user.box_id : null;
-    const explicitBoxId =
-      targetCol === 'INICIO' && operarioAutoBoxId
-        ? operarioAutoBoxId
-        : targetOptions?.boxId ?? null;
-    const targetBoxId =
-      explicitBoxId ||
-      (isEncargado
-        ? itemZoneBoxId || user.box_id || sectorBoxes[0]?.id || null
-        : user.box_id || itemZoneBoxId || sectorBoxes[0]?.id || null);
+    const explicitBoxId = targetOptions?.boxId ?? null;
+    const targetBoxId = explicitBoxId || itemZoneBoxId || sectorBoxes[0]?.id || null;
     const targetBoxObj = targetBoxId
       ? sectorBoxes.find((b) => b.id === targetBoxId) || null
       : null;
-    const targetBoxOperarios = targetBoxObj?.operarios || [];
     const targetBoxName =
       targetBoxObj?.box_name ||
       itemZoneBoxName ||
-      user.box_name ||
       'Box';
     const targetEstado: EstadoBox | undefined =
       targetCol === 'INICIO' ? targetOptions?.estado ?? 'adentro' : undefined;
@@ -1018,24 +970,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           llegada_at: nowIso,
           inicio_at: iniciarInmediato ? nowIso : null,
           salida_at: null,
-          usuarios_ids: iniciarInmediato
-            ? isEncargado
-              ? targetBoxOperarios.map((o) => o.id)
-              : item.usuarios_ids && item.usuarios_ids.length > 0
-              ? item.usuarios_ids
-              : !isEncargado
-              ? [user.id]
-              : []
-            : [],
-          usuarios_nombres: iniciarInmediato
-            ? isEncargado
-              ? targetBoxOperarios.map((o) => o.nombre_usuario)
-              : item.usuarios_nombres && item.usuarios_nombres.length > 0
-              ? item.usuarios_nombres
-              : !isEncargado
-              ? [user.nombre_usuario]
-              : []
-            : [],
+          usuarios_ids: [],
+          usuarios_nombres: [],
           encargado_id: item.encargado_id ?? (iniciarInmediato && isEncargado ? user.id : null),
           encargado_nombre:
             item.encargado_nombre ?? (iniciarInmediato && isEncargado ? user.nombre_usuario : null),
@@ -1107,17 +1043,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
       // 2. LLEGADA -> INICIO (boxId + estado adentro/afuera)
       if (item.col === 'LLEGADA' && targetCol === 'INICIO') {
-        const currentProceso = board?.activos.find((a) => a.proceso_id === item.id);
-        const nextUsers = isEncargado
-          ? targetBoxOperarios.map((o) => o.id)
-          : currentProceso
-          ? Array.from(new Set([...currentProceso.usuarios_ids, user.id]))
-          : [user.id];
-        const nextUserNames = isEncargado
-          ? targetBoxOperarios.map((o) => o.nombre_usuario)
-          : currentProceso
-          ? Array.from(new Set([...currentProceso.usuarios_nombres, user.nombre_usuario]))
-          : [user.nombre_usuario];
         const shouldPatchBox = Boolean(explicitBoxId && explicitBoxId !== item.box_id);
 
         setBoard((prev) => {
@@ -1134,8 +1059,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     inicio_at: nowIso,
                     estado_proceso: 'EN_PROCESO',
                     estado: targetEstado ?? 'adentro',
-                    usuarios_ids: nextUsers,
-                    usuarios_nombres: nextUserNames,
+                    usuarios_ids: [],
+                    usuarios_nombres: [],
                     ...(isEncargado
                       ? {
                           encargado_id: user.id,
@@ -1154,7 +1079,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
             action: 'INICIAR',
             ...(shouldPatchBox && targetBoxId ? { boxId: targetBoxId } : {}),
             estado: targetEstado ?? 'adentro',
-            ...(isEncargado ? { usuariosIds: nextUsers } : {}),
           });
         } catch (err) {
           console.error('Error iniciando tarea:', err);
@@ -1169,15 +1093,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         const nextEstado: EstadoBox = targetEstado ?? 'adentro';
         const nextBoxId = explicitBoxId || item.box_id;
         const boxChanged = Boolean(nextBoxId && nextBoxId !== item.box_id);
-        const nextBoxOperarios =
-          (nextBoxId && sectorBoxes.find((b) => b.id === nextBoxId)?.operarios) || [];
-        const operarioBoxTransfer = !isEncargado && boxChanged;
-        const autoUsersOnBoxTransfer = isEncargado && boxChanged;
-        const nextOperarioTransferUsers =
-          nextBoxId === user.box_id &&
-          !nextBoxOperarios.some((o) => o.id === user.id)
-            ? [...nextBoxOperarios, { id: user.id, nombre_usuario: user.nombre_usuario }]
-            : nextBoxOperarios;
 
         setBoard((prev) => {
           if (!prev) return prev;
@@ -1188,31 +1103,16 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 ? {
                     ...a,
                     ...(boxChanged && nextBoxId
-                      ? { box_id: nextBoxId, box_name: targetBoxName }
-                      : {}),
-                    ...(autoUsersOnBoxTransfer
-                      ? {
-                          usuarios_ids: nextBoxOperarios.map((o) => o.id),
-                          usuarios_nombres: nextBoxOperarios.map((o) => o.nombre_usuario),
-                        }
-                      : {}),
-                    ...(operarioBoxTransfer
-                      ? {
-                          usuarios_ids: nextOperarioTransferUsers.map((o) => o.id),
-                          usuarios_nombres: nextOperarioTransferUsers.map((o) => o.nombre_usuario),
-                          encargado_id: null,
-                          encargado_nombre: null,
-                          encargado_at: null,
-                          inicio_at: nowIso,
-                        }
+                      ? { box_id: nextBoxId, box_name: targetBoxName, usuarios_ids: [], usuarios_nombres: [], inicio_at: nowIso }
                       : {}),
                     ...(isEncargado
                       ? {
                           encargado_id: user.id,
                           encargado_nombre: user.nombre_usuario,
                           encargado_at: nowIso,
-                          inicio_at: nowIso,
                         }
+                      : boxChanged
+                      ? { encargado_id: null, encargado_nombre: null, encargado_at: null }
                       : {}),
                     estado: nextEstado,
                   }
@@ -1224,9 +1124,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
         try {
           const res = await actualizarProceso(item.id, {
             ...(boxChanged && nextBoxId ? { boxId: nextBoxId } : {}),
-            ...(autoUsersOnBoxTransfer
-              ? { usuariosIds: nextBoxOperarios.map((o) => o.id) }
-              : {}),
             estado: nextEstado,
           });
           const updatedProc = res?.proceso as
@@ -1462,7 +1359,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
       // 6. SALIDA -> INICIO / LLEGADA (1 sola llamada atómica REABRIR sobre el proceso de board.activos)
       if (item.col === 'SALIDA' && (targetCol === 'INICIO' || targetCol === 'LLEGADA')) {
         const sourceCard = board?.activos.find((a) => a.proceso_id === item.id);
-        const autoUsersOnReopenInBox = isEncargado && targetCol === 'INICIO';
 
         if (sourceCard) {
           const optimisticReopened: PlaneacionCard = {
@@ -1480,13 +1376,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
             estado: targetCol === 'INICIO' ? targetEstado ?? 'adentro' : null,
             box_id: targetCol === 'INICIO' ? targetBoxId || '' : '',
             box_name: targetCol === 'INICIO' ? targetBoxName : '',
-            ...(autoUsersOnReopenInBox
+            ...(targetCol === 'INICIO'
               ? {
-                  usuarios_ids: targetBoxOperarios.map((o) => o.id),
-                  usuarios_nombres: targetBoxOperarios.map((o) => o.nombre_usuario),
-                  encargado_id: null,
-                  encargado_nombre: null,
-                  encargado_at: null,
+                  usuarios_ids: [],
+                  usuarios_nombres: [],
                 }
               : {}),
           };
@@ -1511,9 +1404,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
             targetEstado: targetCol,
             boxId: targetBoxId || undefined,
             ...(targetCol === 'INICIO' ? { estado: targetEstado ?? 'adentro' } : {}),
-            ...(autoUsersOnReopenInBox
-              ? { usuariosIds: targetBoxOperarios.map((o) => o.id) }
-              : {}),
           });
           await refreshBoard();
         } catch (err) {
@@ -1589,7 +1479,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
   }, []);
 
   const handleTargetDragOver = (e: React.DragEvent<HTMLElement>, target: DropTarget) => {
-    if (Array.from(e.dataTransfer.types || []).includes(CARD_OPERARIO_DRAG_MIME)) return;
     if (!dragging || !canDropTarget(dragging, target, isEncargado)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1716,14 +1605,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
       const nextEstadoLabel = nextEstado === 'afuera' ? 'AFUERA' : 'ADENTRO';
       const itemZoneBoxId = item.zone_id === user.zone_id ? item.box_id : null;
       const itemZoneBoxName = item.zone_id === user.zone_id ? item.box_name : null;
-      const operarioAutoBoxId =
-        !isEncargado && user.box_id && item.col !== 'INICIO' ? user.box_id : null;
-      const explicitBoxId = operarioAutoBoxId || target.boxId || null;
-      const resolvedBoxId =
-        explicitBoxId ||
-        (isEncargado
-          ? itemZoneBoxId || user.box_id || sectorBoxes[0]?.id || null
-          : user.box_id || itemZoneBoxId || sectorBoxes[0]?.id || null);
+      const explicitBoxId = target.boxId || null;
+      const resolvedBoxId = explicitBoxId || itemZoneBoxId || sectorBoxes[0]?.id || null;
 
       if (item.col === 'HOLD' && !resolvedBoxId) {
         toast.error('Asigná un box antes de ingresar la unidad desde Pendiente.');
@@ -1733,37 +1616,14 @@ export const TallerLoginTerminalPage: React.FC = () => {
       const targetBoxObj = resolvedBoxId
         ? sectorBoxes.find((b) => b.id === resolvedBoxId) || null
         : null;
-      const targetBoxOperarios = targetBoxObj?.operarios || [];
-      const resolvedTargetBoxName =
-        targetBoxObj?.box_name || itemZoneBoxName || user.box_name || 'Box';
+      const resolvedTargetBoxName = targetBoxObj?.box_name || itemZoneBoxName || 'Box';
 
       if (item.col === 'INICIO') {
         const boxChanged = Boolean(resolvedBoxId && resolvedBoxId !== item.box_id);
-        let targetUsers = sourceUsers;
-        let targetEncargado = sourceEncargado;
-        let rowEffectNote: string;
-
-        if (isEncargado) {
-          targetUsers = boxChanged
-            ? targetBoxOperarios.map((o) => o.nombre_usuario)
-            : sourceUsers;
-          targetEncargado = user.nombre_usuario;
-          rowEffectNote = boxChanged
-            ? 'Pasa la unidad al nuevo box, actualiza la hora de inicio y suma a los operarios de ese box.'
-            : 'Actualiza la ubicación en el box y la hora de inicio.';
-        } else if (boxChanged) {
-          const nextOperarioTransferUsers =
-            resolvedBoxId === user.box_id &&
-            !targetBoxOperarios.some((o) => o.id === user.id)
-              ? [...targetBoxOperarios, { id: user.id, nombre_usuario: user.nombre_usuario }]
-              : targetBoxOperarios;
-          targetUsers = nextOperarioTransferUsers.map((o) => o.nombre_usuario);
-          targetEncargado = null;
-          rowEffectNote =
-            'Mueve la unidad al nuevo box con los operarios asignados ahí.';
-        } else {
-          rowEffectNote = 'Actualiza la posición dentro del mismo box.';
-        }
+        const targetEncargado = isEncargado ? user.nombre_usuario : boxChanged ? null : sourceEncargado;
+        const rowEffectNote = boxChanged
+          ? 'Pasa la unidad al nuevo box y actualiza la hora de inicio.'
+          : 'Actualiza la posición dentro del mismo box.';
 
         return {
           item,
@@ -1777,8 +1637,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
           semiN,
           sourceBoxName: item.box_name || null,
           targetBoxName: resolvedTargetBoxName,
-          sourceUsers,
-          targetUsers,
+          sourceUsers: [],
+          targetUsers: [],
           sourceEncargado,
           targetEncargado,
           estadoAplicar: boxChanged
@@ -1788,25 +1648,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
         };
       }
 
-      let targetUsers = sourceUsers;
-      let targetEncargado = sourceEncargado;
-      let rowEffectNote: string;
-
-      if (isEncargado) {
-        targetUsers = targetBoxOperarios.map((o) => o.nombre_usuario);
-        targetEncargado = user.nombre_usuario;
-        rowEffectNote =
-          item.col === 'SALIDA'
-            ? 'Vuelve a ingresar la unidad al box elegido con sus operarios.'
-            : targetBoxOperarios.length > 0
-            ? 'Ingresa la unidad al box seleccionado y suma a los operarios del box.'
-            : 'Ingresa la unidad al box seleccionado.';
-      } else if (item.col === 'SALIDA') {
-        rowEffectNote = 'Vuelve a ingresar la unidad al box elegido.';
-      } else {
-        targetUsers = Array.from(new Set([...sourceUsers, user.nombre_usuario]));
-        rowEffectNote = 'Ingresa la unidad al box seleccionado.';
-      }
+      const targetEncargado = isEncargado ? user.nombre_usuario : sourceEncargado;
+      const rowEffectNote =
+        item.col === 'SALIDA'
+          ? 'Vuelve a ingresar la unidad al box elegido.'
+          : 'Ingresa la unidad al box seleccionado.';
 
       return {
         item,
@@ -1820,8 +1666,8 @@ export const TallerLoginTerminalPage: React.FC = () => {
         semiN,
         sourceBoxName: item.box_name || null,
         targetBoxName: resolvedTargetBoxName,
-        sourceUsers,
-        targetUsers,
+        sourceUsers: [],
+        targetUsers: [],
         sourceEncargado,
         targetEncargado,
         estadoAplicar: `MOVIMIENTO AL BOX · ${nextEstadoLabel}`,
@@ -1859,7 +1705,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
   };
 
   const handleTargetDrop = async (e: React.DragEvent<HTMLElement>, target: DropTarget) => {
-    if (Array.from(e.dataTransfer.types || []).includes(CARD_OPERARIO_DRAG_MIME)) return;
     e.preventDefault();
     e.stopPropagation();
     setDragOverTarget(null);
@@ -1939,207 +1784,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
       setItemBusy(item.id, false);
     }
   };
-
-  const handleMoveOperarioToBox = useCallback(
-    async (operarioId: string, targetBoxId: string | null) => {
-      if (!user || !isEncargado || busyOperarioIds[operarioId]) return;
-
-      let opEntry: TallerBoxOperario | null = null;
-      let currentBoxId: string | null = null;
-
-      for (const box of sectorBoxes) {
-        const found = box.operarios.find((o) => o.id === operarioId);
-        if (found) {
-          opEntry = found;
-          currentBoxId = box.id;
-          break;
-        }
-      }
-      if (!opEntry) {
-        const foundUnassigned = unassignedOperarios.find((o) => o.id === operarioId);
-        if (foundUnassigned) {
-          opEntry = foundUnassigned;
-          currentBoxId = null;
-        }
-      }
-
-      if (!opEntry || currentBoxId === targetBoxId) return;
-
-      const targetBoxName = targetBoxId
-        ? sectorBoxes.find((b) => b.id === targetBoxId)?.box_name || 'Box'
-        : null;
-      const prevBoard = board;
-
-      setBusyOperarioIds((prev) => ({ ...prev, [operarioId]: true }));
-
-      setBoard((prev) => {
-        if (!prev) return prev;
-        const sortOps = (list: TallerBoxOperario[]) =>
-          [...list].sort((a, b) =>
-            a.nombre_usuario.localeCompare(b.nombre_usuario, 'es', { sensitivity: 'base' })
-          );
-
-        const nextZoneMap = prev.taller_zone_map
-          ? {
-              ...prev.taller_zone_map,
-              boxes: prev.taller_zone_map.boxes.map((b) => {
-                const filtered = (b.operarios || []).filter((o) => o.id !== operarioId);
-                if (targetBoxId && b.box_id === targetBoxId) {
-                  return {
-                    ...b,
-                    operarios: sortOps([...filtered, opEntry!]),
-                  };
-                }
-                return { ...b, operarios: filtered };
-              }),
-              sin_box: {
-                adentro: prev.taller_zone_map.sin_box?.adentro || [],
-                afuera: prev.taller_zone_map.sin_box?.afuera || [],
-                operarios:
-                  targetBoxId === null
-                    ? sortOps([
-                        ...(prev.taller_zone_map.sin_box?.operarios || []).filter(
-                          (o) => o.id !== operarioId
-                        ),
-                        opEntry!,
-                      ])
-                    : (prev.taller_zone_map.sin_box?.operarios || []).filter(
-                        (o) => o.id !== operarioId
-                      ),
-              },
-            }
-          : prev.taller_zone_map;
-
-        const nextCatalog = prev.catalog
-          ? {
-              ...prev.catalog,
-              usuarios: prev.catalog.usuarios.map((u) =>
-                u.id === operarioId
-                  ? { ...u, box_id: targetBoxId, box_name: targetBoxName }
-                  : u
-              ),
-            }
-          : prev.catalog;
-
-        const nextActivos = targetBoxId
-          ? prev.activos.map((c) => {
-              if (
-                c.box_id === targetBoxId &&
-                Boolean(c.inicio_at) &&
-                !c.salida_at &&
-                !(c.usuarios_ids || []).includes(operarioId)
-              ) {
-                return {
-                  ...c,
-                  usuarios_ids: [...(c.usuarios_ids || []), operarioId],
-                  usuarios_nombres: [...(c.usuarios_nombres || []), opEntry!.nombre_usuario],
-                };
-              }
-              return c;
-            })
-          : prev.activos;
-
-        return {
-          ...prev,
-          activos: nextActivos,
-          taller_zone_map: nextZoneMap,
-          catalog: nextCatalog,
-        };
-      });
-
-      try {
-        const res = await reasignarBoxOperario(operarioId, targetBoxId);
-        const resolvedBoxName = res.operario.box_name || targetBoxName;
-        const assignedCount = res.assignedProcesosIds?.length ?? 0;
-        toast.success(
-          targetBoxId
-            ? assignedCount > 0
-              ? `${opEntry.nombre_usuario} asignado a ${resolvedBoxName} (+${assignedCount} ${
-                  assignedCount === 1 ? 'unidad en proceso' : 'unidades en proceso'
-                })`
-              : `${opEntry.nombre_usuario} asignado a ${resolvedBoxName}`
-            : `${opEntry.nombre_usuario} quedó sin box`
-        );
-        void refreshBoard();
-      } catch (err) {
-        console.error('Error reasignando operario de box:', err);
-        setBoard(prevBoard);
-        toast.error(
-          toFriendlyErrorMessage(err, 'No pudimos cambiar el box del operario.')
-        );
-        if (err instanceof PlaneacionApiError && err.status === 401) {
-          clearTallerUser();
-          clearBoardCache();
-          setUser(null);
-          setAuthError(err.message);
-        }
-      } finally {
-        setBusyOperarioIds((prev) => {
-          const copy = { ...prev };
-          delete copy[operarioId];
-          return copy;
-        });
-      }
-    },
-    [user, isEncargado, busyOperarioIds, sectorBoxes, unassignedOperarios, board, refreshBoard]
-  );
-
-  const handleRemoveOperarioFromProceso = useCallback(
-    async (procesoId: string, operarioId: string, operarioNombre: string) => {
-      if (!user || !isEncargado || busyIds[procesoId]) return;
-
-      const prevBoard = board;
-      setItemBusy(procesoId, true);
-
-      setBoard((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          activos: prev.activos.map((c) => {
-            if (c.proceso_id !== procesoId) return c;
-            const currentIds = c.usuarios_ids || [];
-            const currentNames = c.usuarios_nombres || [];
-            const nextIds: string[] = [];
-            const nextNames: string[] = [];
-            currentIds.forEach((uid, idx) => {
-              if (uid !== operarioId) {
-                nextIds.push(uid);
-                if (currentNames[idx] !== undefined) {
-                  nextNames.push(currentNames[idx]);
-                }
-              }
-            });
-            return {
-              ...c,
-              usuarios_ids: nextIds,
-              usuarios_nombres: nextNames,
-            };
-          }),
-        };
-      });
-
-      try {
-        await quitarOperarioDeProceso(procesoId, operarioId);
-        toast.success(`Quitaste a ${operarioNombre} de esta unidad`);
-        void refreshBoard();
-      } catch (err) {
-        console.error('Error quitando operario del proceso:', err);
-        setBoard(prevBoard);
-        toast.error(
-          toFriendlyErrorMessage(err, 'No pudimos quitar al operario de esta unidad.')
-        );
-        if (err instanceof PlaneacionApiError && err.status === 401) {
-          clearTallerUser();
-          clearBoardCache();
-          setUser(null);
-          setAuthError(err.message);
-        }
-      } finally {
-        setItemBusy(procesoId, false);
-      }
-    },
-    [user, isEncargado, busyIds, board, setItemBusy, refreshBoard]
-  );
 
   // ============================================================================
   // 1. UI LOGIN (Delimitado a base.usuarios_taller)
@@ -2251,15 +1895,10 @@ export const TallerLoginTerminalPage: React.FC = () => {
     activeZoneLabel ||
     'Sin asignar';
 
-  // Auto-ubicación por UUID del usuario (/db-render-arch + /ui-design-system):
-  // Para operario con box_id, los ingresos desde fuera del contenedor zona se dirigen
-  // automáticamente a su propio box; dentro del contenedor zona puede mover al box destino.
+  // J2 y J3 operan cualquier box perteneciente a su zona asignada
   const resolveZoneDropTarget = (slotBoxId: string | null, estado: EstadoBox): DropTarget => ({
     col: 'INICIO',
-    boxId:
-      !isEncargado && user.box_id && dragging?.sourceCol !== 'INICIO'
-        ? user.box_id
-        : slotBoxId,
+    boxId: slotBoxId,
     estado,
   });
 
@@ -2268,12 +1907,11 @@ export const TallerLoginTerminalPage: React.FC = () => {
   // ============================================================================
   return (
     <div className="h-screen w-full bg-[#070A0F] text-[#F3F4F6] flex flex-col overflow-hidden select-none">
-      {/* Navbar minimalista: Usuario, Rol Badge, Zona y Salir */}
+      {/* Navbar minimalista sin prefijos redundantes USUARIO:/ZONA: */}
       <nav className="h-12 bg-[#0B0F17] border-b border-slate-800 px-5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-4 min-w-0">
           <div className="flex items-center gap-2 text-xs shrink-0">
             <User size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="text-[#10B981]" />
-            <span className="text-slate-400 font-bold uppercase text-[11px]">USUARIO:</span>
             <span className="font-bold text-white">{user.nombre_usuario}</span>
             {isEncargado && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/45 text-emerald-300 font-bold text-[11px] tracking-wider uppercase">
@@ -2287,7 +1925,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
 
           <div className="flex items-center gap-2 text-xs shrink-0">
             <MapPin size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="text-[#10B981]" />
-            <span className="text-slate-400 font-bold uppercase text-[11px]">ZONA:</span>
             <span className="font-bold text-emerald-300">{zonaLabelNav}</span>
           </div>
         </div>
@@ -2333,7 +1970,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     <ZoneBoxMatrixContainer
                       key={col.id}
                       zoneLabel={columnTitle}
-                      zoneSubtitle={`Trabajando en boxes de ${zonaLabelNav}`}
                       totalCount={items.length}
                       slots={zoneBoxSlots}
                       circuitosTimelines={board?.circuitos_timelines}
@@ -2341,11 +1977,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       borderIdle={col.borderIdle}
                       borderOver={col.borderOver}
                       countClass={col.countClass}
-                      defaultDropBoxId={
-                        !isEncargado && user.box_id
-                          ? user.box_id
-                          : zoneBoxSlots[0]?.boxId ?? null
-                      }
+                      defaultDropBoxId={zoneBoxSlots[0]?.boxId ?? null}
                       busyIds={busyIds}
                       currentUserId={user?.id}
                       highlightedCardId={highlightedCardId}
@@ -2377,13 +2009,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       onUndoCard={isEncargado ? handleUndoCard : undefined}
                       onDragStart={handleDragStart}
                       onDragEnd={handleDragEnd}
-                      canManageOperarios={isEncargado}
-                      busyOperarioIds={busyOperarioIds}
-                      unassignedOperarios={unassignedOperarios}
-                      onMoveOperarioToBox={handleMoveOperarioToBox}
-                      onRemoveOperarioFromProceso={
-                        isEncargado ? handleRemoveOperarioFromProceso : undefined
-                      }
                     />
                   );
                 }
@@ -2395,7 +2020,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   dragging !== null &&
                   canDropTarget(dragging, colTarget, isEncargado);
                 const isColExpanded = isTerminadoExpanded;
-                const sideSubtitle = `Finalizadas en ${zonaLabelNav}`;
 
                 return (
                   <div
@@ -2421,39 +2045,22 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       isOver ? `ui-stroke-dashed ${col.borderOver}` : `border ${col.borderIdle}`
                     }`}
                   >
-                    {/* Header de Contenedor con subtítulo explícito de zona */}
-                    <div
-                      title={sideSubtitle}
-                      className="flex flex-col pb-2 mb-2.5 border-b border-slate-800 shrink-0"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <h2
-                          className={`font-helvetica font-bold tracking-wide text-white uppercase truncate transition-[font-size] ${SMOOTH_EASE} ${
-                            isColExpanded ? 'text-sm' : 'text-xs lg:text-[13px]'
-                          }`}
-                        >
-                          {columnTitle}
-                        </h2>
-
-                        <span
-                          key={`side-count-${col.id}-${items.length}`}
-                          className={`animate-counter-bump font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
-                        >
-                          {items.length}
-                        </span>
-                      </div>
-                      <div
-                        aria-hidden={!isColExpanded}
-                        className={`grid transition-[grid-template-rows,opacity,margin] ${SMOOTH_EASE} ${
-                          isColExpanded
-                            ? 'grid-rows-[1fr] opacity-100 mt-0.5'
-                            : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'
+                    {/* Header de Contenedor */}
+                    <div className="flex items-center justify-between gap-1 pb-2 mb-2.5 border-b border-slate-800 shrink-0">
+                      <h2
+                        className={`font-helvetica font-bold tracking-wide text-white uppercase truncate transition-[font-size] ${SMOOTH_EASE} ${
+                          isColExpanded ? 'text-sm' : 'text-xs lg:text-[13px]'
                         }`}
                       >
-                        <span className="overflow-hidden min-h-0 text-[11px] text-slate-400 leading-tight truncate">
-                          {sideSubtitle}
-                        </span>
-                      </div>
+                        {columnTitle}
+                      </h2>
+
+                      <span
+                        key={`side-count-${col.id}-${items.length}`}
+                        className={`animate-counter-bump font-numeric tabular-nums text-xs font-semibold shrink-0 ${col.countClass}`}
+                      >
+                        {items.length}
+                      </span>
                     </div>
 
                     {/* Drop Hint suave (acordeón sin salto brusco de cards) */}
@@ -2578,9 +2185,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
                   <h2 className="font-helvetica font-bold text-sm tracking-wide text-white uppercase shrink-0">
                     {HOLD_CONFIG.title}
                   </h2>
-                  <span className="text-[11px] text-slate-400 truncate">
-                    Unidades con tareas pendientes para {zonaLabelNav}
-                  </span>
                 </div>
 
                 <span
@@ -2607,14 +2211,20 @@ export const TallerLoginTerminalPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Lista Horizontal de Cards Independientes (hover individual sin empujar tarjetas vecinas) */}
+              {/* Lista Horizontal de Cards Independientes (empuja vecinas a la derecha sin solapar) */}
               <div
                 ref={setHoldScrollRef}
                 onWheel={handleHoldWheel}
-                className={`px-3 py-2 flex flex-row gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar ${
-                  holdItems.length === 0 ? 'min-h-[92px] items-center justify-center' : 'items-start'
-                }`}
+                className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden no-scrollbar"
               >
+                <div
+                  data-dock-track="true"
+                  className={`px-3 py-2 flex flex-row gap-2.5 ${
+                    holdItems.length === 0
+                      ? 'min-w-full min-h-[92px] items-center justify-center'
+                      : 'w-max items-start'
+                  }`}
+                >
                 {holdItems.length === 0 ? (
                   <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
                     <span>Sin unidades preasignadas</span>
@@ -2640,6 +2250,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                         }
                         layout="horizontal"
                         isContainerHovered={false}
+                        isPinnedProp={Boolean(deployedCardIds.HOLD[item.id])}
                         isBusy={Boolean(busyIds[item.id])}
                         currentUserId={user?.id}
                         isHighlighted={Boolean(highlightedCardId && highlightedCardId === item.id)}
@@ -2706,6 +2317,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                       }
                       layout="horizontal"
                       isContainerHovered={false}
+                      isPinnedProp={Boolean(deployedCardIds.HOLD[item.id])}
                       isBusy={Boolean(busyIds[item.id])}
                       currentUserId={user?.id}
                       isJustLanded={Boolean(justLandedCardId && justLandedCardId === item.id)}
@@ -2721,6 +2333,7 @@ export const TallerLoginTerminalPage: React.FC = () => {
                     />
                   ))
                 )}
+                </div>
               </div>
             </section>
           );
@@ -2741,8 +2354,6 @@ export const TallerLoginTerminalPage: React.FC = () => {
             semiN={displayMove?.semiN}
             sourceBoxName={displayMove?.sourceBoxName}
             targetBoxName={displayMove?.targetBoxName}
-            sourceUsers={displayMove?.sourceUsers}
-            targetUsers={displayMove?.targetUsers}
             sourceEncargado={displayMove?.sourceEncargado}
             targetEncargado={displayMove?.targetEncargado}
             estadoAplicar={displayMove?.estadoAplicar ?? ''}

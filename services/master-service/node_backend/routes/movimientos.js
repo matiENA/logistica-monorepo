@@ -9,7 +9,10 @@
  */
 
 const express = require('express');
+const { eq } = require('drizzle-orm');
 const db = require('../utils/db');
+const { db: drizzleDb, publicSchema } = require('../db');
+const { hotRamBaseService } = require('../planeacion/services/hotRamBaseService');
 const { supabase } = require('../utils/shared');
 const { requireOperatorAuth, requireSyncTokenIfConfigured } = require('../middleware/requireAuth');
 const { triggerQueueFlushSoon } = require('./syncQueue');
@@ -449,13 +452,49 @@ module.exports = function createMovimientosRouter(cacheDatosGlobales, io, ioDash
                 }
             }
 
+            // Salida automática de columna TERMINADOS en Base si la unidad asignada estaba lista tras taller
+            let baseTerminadosSalida = { retiredCount: 0, circuitoIds: [] };
+            try {
+                if (drizzleDb) {
+                    const [unitRow] = await drizzleDb
+                        .select({
+                            tractorId: publicSchema.unidades.tractorId,
+                            semiId: publicSchema.unidades.semiId,
+                        })
+                        .from(publicSchema.unidades)
+                        .where(eq(publicSchema.unidades.id, unidadId))
+                        .limit(1);
+                    if (unitRow && (unitRow.tractorId || unitRow.semiId)) {
+                        baseTerminadosSalida = await hotRamBaseService.salidaTerminadosPorActivos({
+                            tractorId: unitRow.tractorId,
+                            semiId: unitRow.semiId,
+                        });
+                        if (baseTerminadosSalida.retiredCount > 0 && io) {
+                            io.of('/planeacion').emit('planeacion_board_updated', {
+                                action: 'CIRCUITO_SALIDA_TERMINADOS_EOR',
+                                circuitoIds: baseTerminadosSalida.circuitoIds,
+                                unidadId,
+                                choferId,
+                                updatedAt: Date.now(),
+                            });
+                        }
+                    }
+                }
+            } catch (baseExitErr) {
+                console.warn('⚠️ [Movimientos/Asignar] No se pudo registrar salida de TERMINADOS en Base:', baseExitErr.message);
+            }
+
             triggerQueueFlushSoon();
             reactivityHub.emitInvalidation({ scope: 'movimientos', choferId, unidadId });
+            if (baseTerminadosSalida.retiredCount > 0) {
+                reactivityHub.emitInvalidation({ scope: 'flota', unidadId, action: 'CIRCUITO_SALIDA_TERMINADOS_EOR' });
+            }
 
             return res.json({
                 success: true,
                 message: 'Unidad asignada exitosamente',
-                data: rpcData
+                data: rpcData,
+                base_terminados_salida: baseTerminadosSalida,
             });
         } catch (err) {
             console.error('❌ Error en POST /api/movimientos/asignar:', err.message);

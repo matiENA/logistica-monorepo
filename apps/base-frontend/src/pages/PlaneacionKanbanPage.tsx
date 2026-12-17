@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePlaneacionKanban, type CatalogUnitItem } from '../hooks/usePlaneacionKanban';
@@ -46,6 +47,7 @@ import {
   getSavedCoordinacionUser,
   logoutUsuarioCoordinacion,
   reordenarProcesosCircuito,
+  salidaCircuitoTerminado,
   verificarAccesoCoordinacion,
 } from '../services/planeacionApi';
 import type {
@@ -131,6 +133,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     reconcileTempCircuito,
     optimisticPromoteCircuitoToHold,
     optimisticRemoveCircuito,
+    optimisticRemoveTerminado,
     optimisticRemoveCard,
     optimisticUndoCard,
     optimisticSyncCircuitoNotes,
@@ -148,6 +151,28 @@ export const PlaneacionKanbanPage: React.FC = () => {
   const [isDragOverEgreso, setIsDragOverEgreso] = useState(false);
   const [isNewIngresoOpen, setIsNewIngresoOpen] = useState(false);
   const [pendingTerminar, setPendingTerminar] = useState<PendingTerminarState | null>(null);
+  const [retiringTerminadoId, setRetiringTerminadoId] = useState<string | null>(null);
+
+  const handleSalidaTerminado = useCallback(
+    async (circ: { circuito_id: string; tractor_plate?: string; semi_plate?: string; n_ute?: string }) => {
+      if (!circ?.circuito_id || retiringTerminadoId === circ.circuito_id) return;
+      const label =
+        [circ.tractor_plate, circ.semi_plate].filter(Boolean).join(' / ') ||
+        (circ.n_ute ? `UTE ${circ.n_ute}` : 'Unidad');
+      setRetiringTerminadoId(circ.circuito_id);
+      const prevBoard = optimisticRemoveTerminado(circ.circuito_id);
+      try {
+        await salidaCircuitoTerminado(circ.circuito_id);
+        toast.success(`Salida registrada para ${label}`);
+      } catch (err) {
+        rollbackBoard(prevBoard);
+        toast.error(toFriendlyErrorMessage(err, 'No pudimos retirar la unidad de Terminados.'));
+      } finally {
+        setRetiringTerminadoId((curr) => (curr === circ.circuito_id ? null : curr));
+      }
+    },
+    [optimisticRemoveTerminado, retiringTerminadoId, rollbackBoard]
+  );
   const [isTerminating, setIsTerminating] = useState(false);
   const [pendingZoneDrop, setPendingZoneDrop] = useState<{
     zoneId: string;
@@ -1339,11 +1364,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             </span>
                             <span className="tabular-nums font-bold shrink-0">{inicioCards.length}</span>
                           </div>
-                          {isZoneExpanded && (
-                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
-                              En boxes de {col.title}
-                            </span>
-                          )}
                         </button>
                         {isTrabajandoOpen && (
                           <div className="mt-1.5 flex flex-col gap-2">
@@ -1398,11 +1418,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               {enEsperaCards.length}
                             </span>
                           </div>
-                          {isZoneExpanded && (
-                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
-                              Acercándose y preasignadas para {col.title}
-                            </span>
-                          )}
                         </button>
                         {isEnEsperaOpen && (
                           <div className="mt-1.5 flex flex-col gap-2 animate-overlay-pop">
@@ -1444,11 +1459,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
                             </span>
                             <span className="tabular-nums font-bold shrink-0">{salidaCards.length}</span>
                           </div>
-                          {isZoneExpanded && (
-                            <span className="mt-0.5 text-[11px] text-slate-600 truncate leading-tight pl-5">
-                              Finalizadas en {col.title}
-                            </span>
-                          )}
                         </button>
                         {isFinalizoOpen && (
                           <div className="mt-1.5 flex flex-col gap-2 animate-overlay-pop">
@@ -1590,13 +1600,25 @@ export const PlaneacionKanbanPage: React.FC = () => {
                               </div>
 
                               <div className="flex-1 min-w-0 flex flex-col justify-between items-end text-right py-0.5">
-                                <CheckCircle2
-                                  size={16}
-                                  strokeWidth={2}
-                                  aria-hidden="true"
-                                  focusable="false"
-                                  className="text-emerald-700 shrink-0"
-                                />
+                                <div className="flex items-center gap-1">
+                                  <CheckCircle2
+                                    size={15}
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                    focusable="false"
+                                    className="text-emerald-700 shrink-0"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSalidaTerminado(circ)}
+                                    disabled={retiringTerminadoId === circ.circuito_id}
+                                    title={`Dar salida de Terminados a ${primaryPlate}`}
+                                    aria-label={`Dar salida de Terminados a ${primaryPlate}`}
+                                    className="w-6 h-6 rounded-md inline-flex items-center justify-center text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                                  >
+                                    <X size={13} strokeWidth={2.2} aria-hidden="true" focusable="false" />
+                                  </button>
+                                </div>
                                 <div className="w-full min-w-0 flex flex-col gap-0.5 text-[11.5px] font-mono leading-tight">
                                   <span className="truncate font-semibold text-[#0F172A]">
                                     {circ.n_ute

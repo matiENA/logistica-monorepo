@@ -174,6 +174,14 @@ export const useAssignUnit = () => {
               estado: esDesasignar ? 'disponible' : 'circulando',
               chofer_id: esDesasignar ? null : choferId,
               chofer_nombre: esDesasignar ? null : (vars.choferNombre || u.chofer_nombre),
+              ...(!esDesasignar
+                ? {
+                    base_terminado: false,
+                    base_egreso_at: null,
+                    base_cierre_motivo: null,
+                    base_circuito_id: null,
+                  }
+                : {}),
             };
           }
           return u;

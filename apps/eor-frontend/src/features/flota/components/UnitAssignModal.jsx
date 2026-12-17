@@ -1,13 +1,31 @@
 import React, { useState, useMemo } from 'react';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
-import { X, Search, Truck, AlertTriangle, Check, UserMinus, ShieldAlert, ArrowRight } from 'lucide-react';
+import { X, Search, Truck, AlertTriangle, Check, CheckCircle2, UserMinus, ShieldAlert, ArrowRight } from 'lucide-react';
 import { useAvailableUnits, useAssignUnit } from '../hooks/useAssignUnit';
 import { showLegacyToast } from '@/utils/clipboard';
 import { PatenteMercosur } from '@/components/common/PatenteMercosur';
 
+const formatEgresoDateTime = (val) => {
+  if (!val) return '';
+  try {
+    const d = new Date(val);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('es-AR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return '';
+  }
+};
+
 export const UnitAssignModal = ({ isOpen, onClose, driver }) => {
   const [search, setSearch] = useState('');
   const [servicio, setServicio] = useState('TODOS');
+  const [onlyTerminados, setOnlyTerminados] = useState(false);
   const [unitToConfirm, setUnitToConfirm] = useState(null);
   const [isUnassignConfirmOpen, setIsUnassignConfirmOpen] = useState(false);
 
@@ -18,18 +36,25 @@ export const UnitAssignModal = ({ isOpen, onClose, driver }) => {
     ? `https://ui-avatars.com/api/?name=${encodeURIComponent(driver.nombre)}&background=2563eb&color=fff&size=80`
     : '';
 
+  const terminadosCount = useMemo(() => {
+    if (!units) return 0;
+    return units.reduce((acc, u) => acc + (u.base_terminado ? 1 : 0), 0);
+  }, [units]);
+
   const filteredUnits = useMemo(() => {
     if (!units) return [];
-    if (!search.trim()) return units;
+    let list = onlyTerminados ? units.filter((u) => Boolean(u.base_terminado)) : units;
+    if (!search.trim()) return list;
     const q = search.toLowerCase().trim();
-    return units.filter((u) => {
+    return list.filter((u) => {
       const matchTr = u.tractor && u.tractor.toLowerCase().includes(q);
       const matchSe = u.semi && u.semi.toLowerCase().includes(q);
       const matchUte = u.n_ute && String(u.n_ute).toLowerCase().includes(q);
       const matchCh = u.chofer_nombre && u.chofer_nombre.toLowerCase().includes(q);
-      return matchTr || matchSe || matchUte || matchCh;
+      const matchTerm = u.base_terminado && 'terminado'.includes(q);
+      return matchTr || matchSe || matchUte || matchCh || matchTerm;
     });
-  }, [units, search]);
+  }, [units, search, onlyTerminados]);
 
   if (!driver) return null;
 
@@ -211,18 +236,45 @@ export const UnitAssignModal = ({ isOpen, onClose, driver }) => {
                 </div>
 
                 {/* Barra de Filtros */}
-                <div style={{ padding: '0.75rem 1.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)' }}>
-                  <div className="filter-search-box" style={{ flex: 1 }}>
+                <div style={{ padding: '0.75rem 1.5rem', display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <div className="filter-search-box" style={{ flex: 1, minWidth: '210px' }}>
                     <Search size={15} className="filter-search-icon" />
                     <input
                       type="text"
-                      placeholder="Filtrar por tractor, semi, UTE o chofer..."
+                      placeholder="Filtrar por tractor, semi, UTE, chofer o terminado..."
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       className="filter-search-input"
                       autoFocus
                     />
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyTerminados((v) => !v)}
+                    aria-pressed={onlyTerminados}
+                    title="Filtrar solo unidades salidas de Terminados Base"
+                    style={{
+                      height: '36px',
+                      padding: '0 0.7rem',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '0.74rem',
+                      fontWeight: 800,
+                      fontFamily: 'var(--font-mono)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      backgroundColor: onlyTerminados ? '#166534' : 'var(--bg-surface)',
+                      color: onlyTerminados ? '#ffffff' : 'var(--text-main)',
+                      border: onlyTerminados ? '1px solid #15803d' : '1px solid var(--border-strong)',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <CheckCircle2 size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>TERMINADOS ({terminadosCount})</span>
+                  </button>
 
                   <select
                     value={servicio}
@@ -270,13 +322,31 @@ export const UnitAssignModal = ({ isOpen, onClose, driver }) => {
                         >
                           {/* Info de la Unidad */}
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                               <span style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>
                                 UTE: {u.n_ute || '—'}
                               </span>
                               <span className="chip-badge chip-service">
                                 {u.servicio || 'GENERAL'}
                               </span>
+                              {u.base_terminado && (
+                                <span
+                                  className="badge-base-terminado"
+                                  title={
+                                    u.base_egreso_at
+                                      ? `Último circuito terminado en Base (${formatEgresoDateTime(u.base_egreso_at)})`
+                                      : 'Último circuito terminado en Base'
+                                  }
+                                  aria-label={
+                                    u.base_egreso_at
+                                      ? `Terminado en Base el ${formatEgresoDateTime(u.base_egreso_at)}`
+                                      : 'Terminado en Base'
+                                  }
+                                >
+                                  <CheckCircle2 size={12} strokeWidth={2} aria-hidden="true" />
+                                  <span>TERMINADO</span>
+                                </span>
+                              )}
                               {tieneAlertaDocs && (
                                 <span className="alert-mini-pill alert-red" title="VTV o MAS Vencido">
                                   <ShieldAlert size={11} />
@@ -489,11 +559,26 @@ export const UnitAssignModal = ({ isOpen, onClose, driver }) => {
 
                     {/* Lado Unidad / Patentes con diseño 1:1 */}
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.4rem', flex: 1, minWidth: 0 }}>
-                      {unitToConfirm?.n_ute && (
-                        <span className="chip-badge chip-ute" style={{ height: '20px', fontSize: '0.65rem' }}>
-                          UTE {unitToConfirm.n_ute}
-                        </span>
-                      )}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {unitToConfirm?.base_terminado && (
+                          <span
+                            className="badge-base-terminado"
+                            title={
+                              unitToConfirm.base_egreso_at
+                                ? `Terminado en Base (${formatEgresoDateTime(unitToConfirm.base_egreso_at)})`
+                                : 'Terminado en Base'
+                            }
+                          >
+                            <CheckCircle2 size={12} strokeWidth={2} aria-hidden="true" />
+                            <span>TERMINADO</span>
+                          </span>
+                        )}
+                        {unitToConfirm?.n_ute && (
+                          <span className="chip-badge chip-ute" style={{ height: '20px', fontSize: '0.65rem' }}>
+                            UTE {unitToConfirm.n_ute}
+                          </span>
+                        )}
+                      </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-end' }}>
                         {unitToConfirm?.tractor && (
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  Clock,
   GripVertical,
   History,
   Loader2,
@@ -18,7 +19,7 @@ import { toast } from 'sonner';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { UnitQrCode } from '../common/UnitQrCode';
 import { ProcesoTimelineBar } from '../common/ProcesoTimelineBar';
-import { CardTimestamp } from '../common/CardTimestamp';
+import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { CardEncargadoBadge } from '../common/CardEncargadoBadge';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import {
@@ -40,6 +41,7 @@ import type {
   ZoneAsignacionItem,
 } from '../../types/planeacion';
 import {
+  getCardMetaTitleColorClass,
   isCardEncargadoConfirmed,
   resolveCardGeneralStatus,
   resolveCardResponsable,
@@ -47,10 +49,9 @@ import {
   resolveFinalizadoBadgeAccent,
   resolveLocationMeta,
 } from '../../utils/cardStatusMeta';
+import { useHorizontalDockOverlayAnchor } from '../../hooks/useHorizontalDockOverlayAnchor';
 
 export type TallerColumnId = 'HOLD' | 'LLEGADA' | 'INICIO' | 'SALIDA';
-
-export const CARD_OPERARIO_DRAG_MIME = 'application/x-taller-card-operario';
 
 export interface TallerCardItem {
   col: TallerColumnId;
@@ -119,13 +120,12 @@ interface TallerUnitCardProps {
   layout?: 'vertical' | 'horizontal';
   compact?: boolean;
   isContainerHovered?: boolean;
-  canManageOperarios?: boolean;
+  isPinnedProp?: boolean;
   currentUserId?: string | null;
   isHighlighted?: boolean;
   isJustLanded?: boolean;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
-  onRemoveOperario?: (procesoId: string, operarioId: string, operarioNombre: string) => void;
   onDeployChange?: (id: string, isDeployed: boolean) => void;
   onNoteAdded?: (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => void;
   onUndoCard?: (item: TallerCardItem) => void;
@@ -294,35 +294,29 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   layout = 'vertical',
   compact = false,
   isContainerHovered = false,
-  canManageOperarios = false,
+  isPinnedProp,
   currentUserId = null,
   isHighlighted = false,
   isJustLanded = false,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
-  onRemoveOperario,
   onDeployChange,
   onNoteAdded,
   onUndoCard,
   onDragStart,
   onDragEnd,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const isExpanded = isPinnedProp !== undefined ? isPinnedProp : localExpanded;
   const [isCardHovered, setIsCardHovered] = useState(false);
-  const [holdAnchorRect, setHoldAnchorRect] = useState<{ left: number; bottom: number } | null>(null);
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
-  const [draggingBadge, setDraggingBadge] = useState<{
-    operarioId: string;
-    isOutside: boolean;
-  } | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const badgeDragCleanupRef = useRef<(() => void) | null>(null);
   const isDraggingRef = useRef(false);
   const dragFromPortalRef = useRef(false);
   const isExpandedRef = useRef(false);
@@ -351,10 +345,6 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     return () => {
       if (leaveTimerRef.current) {
         clearTimeout(leaveTimerRef.current);
-      }
-      if (badgeDragCleanupRef.current) {
-        badgeDragCleanupRef.current();
-        badgeDragCleanupRef.current = null;
       }
       if (isExpandedRef.current) {
         onDeployChangeRef.current?.(item.id, false);
@@ -418,15 +408,37 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     }
   }, [isExpanded, effectiveNotes.length, lastEffectiveNoteId]);
 
+  const isHorizontalLayout = layout === 'horizontal';
+  const isHorizontalHovered = isHorizontalLayout && (isContainerHovered || isCardHovered);
+  const wantsHoldOverlay =
+    isHorizontalLayout && (isHorizontalHovered || isExpanded) && !isDragging;
+  const keepHoldPortalAnchorActive =
+    isHorizontalLayout && (wantsHoldOverlay || (isDragging && dragFromPortalRef.current));
+  const {
+    anchor: holdOverlayAnchor,
+    syncNow: syncHoldOverlayAnchor,
+    scrollSlotIntoViewNearest: scrollHoldSlotIntoView,
+  } = useHorizontalDockOverlayAnchor(
+    cardRef,
+    keepHoldPortalAnchorActive,
+    `${isExpanded ? 'pinned' : isHorizontalHovered ? 'hover' : 'reposo'}|${isDragging}`
+  );
+
   const setExpandedState = (next: boolean) => {
     isExpandedRef.current = next;
-    setIsExpanded(next);
+    if (isPinnedProp === undefined) {
+      setLocalExpanded(next);
+    }
     onDeployChangeRef.current?.(item.id, next);
   };
 
   const toggleExpand = () => {
     if (isBusy || isDraggingRef.current) return;
-    setExpandedState(!isExpanded);
+    const next = !isExpanded;
+    setExpandedState(next);
+    if (isHorizontalLayout && next) {
+      scrollHoldSlotIntoView();
+    }
   };
 
   const trackIndividualHover = isZoneMatrixCard || layout === 'horizontal';
@@ -740,12 +752,14 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     createdAt: item.created_at,
   });
 
+  const isDifferentHoldOriginZone = Boolean(
+    originOrCurrentZone &&
+      originOrCurrentZone.trim().toLowerCase() !== (item.zone_name || '').trim().toLowerCase()
+  );
+  // Badge ancho con ligero gutter reservado exclusivamente como identificatorio de otra zona o estacionamiento
   const hasHoldInterventionBadge =
     isHoldCol &&
-    (isHoldApproaching ||
-      isHoldYellow ||
-      isHoldEstacionado ||
-      Boolean(originOrCurrentZone || item.salida_previa_at));
+    (isHoldYellow || isHoldEstacionado || isDifferentHoldOriginZone);
   const holdInterventionAccent: InterventionBadgeAccent = isHoldApproaching
     ? 'sky'
     : isHoldYellow
@@ -807,9 +821,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   );
   const showEncargadoInAssignedBadges =
     hasEncargadoBadge && layout !== 'horizontal' && !isReservadoCol && !isFinalizadoCol;
-  const showOperariosInAssignedBadges =
-    item.usuarios_nombres.length > 0 &&
-    (!isFinalizadoCol || Boolean(item.encargado_nombre?.trim()));
+  const showOperariosInAssignedBadges = false;
   const hasAssignedBadges =
     showBoxBadge ||
     showOperariosInAssignedBadges ||
@@ -817,7 +829,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     showChecklistInAssignedBadges;
   const canUndo = Boolean(onUndoCard) && item.col !== 'SALIDA' && !item.salida_at && !isBusy;
 
-  const renderUndoButton = () => (
+  const renderUndoButton = (compactBox = false) => (
     <button
       type="button"
       draggable={false}
@@ -832,7 +844,11 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
       onKeyDown={(e) => e.stopPropagation()}
       title="Deshacer movimiento"
       aria-label={`Deshacer movimiento de unidad ${item.tractor_plate || item.semi_plate || 'seleccionada'}`}
-      className={`w-8 h-8 rounded-md inline-flex items-center justify-center shrink-0 ${
+      className={`${
+        compactBox
+          ? "relative w-7 h-7 after:content-[''] after:absolute after:-inset-1"
+          : 'w-8 h-8'
+      } rounded-md inline-flex items-center justify-center shrink-0 ${
         holdTone === 'standard' ? 'text-slate-300' : 'text-slate-100'
       } hover:text-red-200 hover:bg-red-500/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111827]`}
     >
@@ -872,100 +888,8 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     </div>
   );
 
-  const isPointOutsideCard = (rect: DOMRect | null, x: number, y: number): boolean => {
-    if (!rect) return false;
-    if (x === 0 && y === 0) return false;
-    return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
-  };
-
-  const handleBadgeDragStart = (
-    e: React.DragEvent<HTMLSpanElement>,
-    operarioId: string,
-    operarioNombre: string
-  ) => {
-    e.stopPropagation();
-    if (!canManageOperarios || !onRemoveOperario || item.col !== 'INICIO' || isBusy) {
-      e.preventDefault();
-      return;
-    }
-
-    if (badgeDragCleanupRef.current) {
-      badgeDragCleanupRef.current();
-      badgeDragCleanupRef.current = null;
-    }
-
-    const initialRect = cardRef.current?.getBoundingClientRect() ?? null;
-    let cancelled = false;
-    let handled = false;
-    let lastOutside = false;
-
-    e.dataTransfer.setData(
-      CARD_OPERARIO_DRAG_MIME,
-      JSON.stringify({ procesoId: item.id, operarioId, operarioNombre })
-    );
-    e.dataTransfer.setData('text/plain', operarioNombre);
-    e.dataTransfer.effectAllowed = 'move';
-    setDraggingBadge({ operarioId, isOutside: false });
-
-    const cleanup = () => {
-      window.removeEventListener('dragover', onWindowDragOver, true);
-      window.removeEventListener('drop', onWindowDrop, true);
-      window.removeEventListener('keydown', onWindowKeyDown, true);
-      badgeDragCleanupRef.current = null;
-      setDraggingBadge(null);
-    };
-
-    const onWindowDragOver = (ev: DragEvent) => {
-      const currentRect = cardRef.current?.getBoundingClientRect() ?? initialRect;
-      const outside = isPointOutsideCard(currentRect, ev.clientX, ev.clientY);
-      if (outside) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-      }
-      if (outside !== lastOutside) {
-        lastOutside = outside;
-        setDraggingBadge({ operarioId, isOutside: outside });
-      }
-    };
-
-    const onWindowKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        cancelled = true;
-        cleanup();
-      }
-    };
-
-    const onWindowDrop = (ev: DragEvent) => {
-      const currentRect = cardRef.current?.getBoundingClientRect() ?? initialRect;
-      const outside =
-        ev.clientX === 0 && ev.clientY === 0
-          ? lastOutside
-          : isPointOutsideCard(currentRect, ev.clientX, ev.clientY);
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (outside && !cancelled && !handled) {
-        handled = true;
-        cleanup();
-        onRemoveOperario(item.id, operarioId, operarioNombre);
-      } else {
-        cleanup();
-      }
-    };
-
-    window.addEventListener('dragover', onWindowDragOver, true);
-    window.addEventListener('drop', onWindowDrop, true);
-    window.addEventListener('keydown', onWindowKeyDown, true);
-
-    badgeDragCleanupRef.current = () => {
-      cleanup();
-    };
-  };
-
   const renderAssignedBadges = (className = '', isChecklistInteractive = true) => {
     if (!hasAssignedBadges) return null;
-
-    const canDragBadges = Boolean(canManageOperarios && onRemoveOperario && item.col === 'INICIO' && !isBusy);
 
     return (
       <div
@@ -977,56 +901,6 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
             {item.box_name}
           </span>
         )}
-        {showOperariosInAssignedBadges &&
-          item.usuarios_nombres.map((uname, idx) => {
-            const operarioId = item.usuarios_ids?.[idx] || null;
-            const isBadgeDraggable = canDragBadges && Boolean(operarioId);
-            const isThisDragging = draggingBadge?.operarioId === operarioId;
-            const isOutside = isThisDragging && draggingBadge?.isOutside;
-
-            return (
-              <span
-                key={`${operarioId || uname}-${idx}`}
-                data-drag-card="true"
-                draggable={isBadgeDraggable}
-                title={
-                  isBadgeDraggable
-                    ? 'Arrastrá fuera de la tarjeta para quitarlo de esta unidad'
-                    : uname
-                }
-                onDragStart={
-                  isBadgeDraggable && operarioId
-                    ? (e) => handleBadgeDragStart(e, operarioId, uname)
-                    : undefined
-                }
-                onDragEnd={(e) => {
-                  e.stopPropagation();
-                  if (badgeDragCleanupRef.current) {
-                    badgeDragCleanupRef.current();
-                    badgeDragCleanupRef.current = null;
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap max-w-full text-xs font-medium px-2 py-0.5 rounded border transition-[background-color,border-color,color,transform,opacity] duration-200 ease-[cubic-bezier(0.22,1.28,0.36,1)] ${
-                  isOutside
-                    ? 'bg-red-500/20 border-red-400/75 text-red-200 opacity-75 scale-95'
-                    : isThisDragging
-                    ? 'bg-[#141A26] border-sky-400/70 text-slate-200 opacity-50 scale-95'
-                    : isBadgeDraggable
-                    ? 'bg-[#141A26] border-slate-500 hover:border-amber-400/75 hover:bg-[#1A2232] hover:-translate-y-px text-slate-100 cursor-grab active:cursor-grabbing active:scale-95'
-                    : 'bg-[#141A26] border-slate-500 text-slate-100'
-                }`}
-              >
-                <User
-                  size={14}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  focusable="false"
-                  className={`${isOutside ? 'text-red-300' : 'text-[#10B981]'} shrink-0 pointer-events-none`}
-                />
-                <span className="truncate pointer-events-none">{uname}</span>
-              </span>
-            );
-          })}
         {showChecklistInAssignedBadges ? (
           <div className="w-full min-w-0">
             <ZoneAsignacionesChecklist
@@ -1136,11 +1010,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
     }
 
     if (effectiveNotes.length === 0) {
-      return (
-        <p className={`text-xs ${holdToneSpec.noteMetaText} italic pt-1.5 pb-1 border-t border-slate-700 w-full`}>
-          Sin comentarios registrados
-        </p>
-      );
+      return null;
     }
 
     return (
@@ -1173,7 +1043,6 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
   // LAYOUT HORIZONTAL (PENDIENTE / HOLD) — Contenedor persistente con transición fluida
   // ============================================================================
   if (layout === 'horizontal') {
-    const isHorizontalHovered = isContainerHovered || isCardHovered;
     const isZoomedOut = !isHorizontalHovered && !isExpanded;
     const hasCompactStatusBadge = Boolean(generalStatus.compactLabel?.trim());
     const showHoverPane = isHorizontalHovered && !isExpanded;
@@ -1184,28 +1053,17 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
       : holdToneSpec.zoomOutSurface;
 
     const openHoldOverlay = () => {
-      if (cardRef.current) {
-        const r = cardRef.current.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          setHoldAnchorRect({ left: r.left, bottom: r.bottom });
-        }
-      }
       handleCardMouseEnter();
+      syncHoldOverlayAnchor();
     };
 
-    const isHoldOverlayOpen =
-      (isHorizontalHovered || isExpanded) && Boolean(holdAnchorRect) && !isDragging;
-    const keepHoldPortalMounted =
-      isHoldOverlayOpen || (isDragging && dragFromPortalRef.current && Boolean(holdAnchorRect));
-    const holdOverlayLeft = holdAnchorRect
-      ? Math.min(
-          Math.max(8, holdAnchorRect.left),
-          Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 348)
-        )
-      : 8;
-    const holdOverlayBottom = holdAnchorRect
-      ? Math.max(8, (typeof window !== 'undefined' ? window.innerHeight : 800) - holdAnchorRect.bottom)
-      : 8;
+    const isHoldOverlayOpen = wantsHoldOverlay && Boolean(holdOverlayAnchor);
+    const keepHoldPortalMounted = keepHoldPortalAnchorActive && Boolean(holdOverlayAnchor);
+    const holdSlotWidthClass = wantsHoldOverlay
+      ? isExpanded
+        ? 'w-[336px]'
+        : 'w-[320px]'
+      : 'w-[158px]';
 
     return (
       <>
@@ -1235,7 +1093,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
           handleDragStartInternal(e);
         }}
         onDragEnd={handleDragEndInternal}
-        className={`shrink-0 border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,transform,opacity] duration-150 select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] w-[158px] ${holdToneSpec.zoomOutSurface} ${
+        className={`shrink-0 border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden transition-[border-color,background-color,box-shadow,transform,opacity] duration-150 select-none outline-none focus-visible:ring-2 ${holdToneSpec.focusRing} focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${holdSlotWidthClass} ${holdToneSpec.zoomOutSurface} ${
           isHoldOverlayOpen ? 'opacity-0 pointer-events-none' : ''
         } ${
           isDragging
@@ -1283,13 +1141,19 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         </div>
       </article>
 
-      {keepHoldPortalMounted && typeof document !== 'undefined' && createPortal(
+      {keepHoldPortalMounted && holdOverlayAnchor && typeof document !== 'undefined' && createPortal(
       <article
         data-drag-card="true"
         data-card-id={item.id}
         data-card-tone={holdTone}
         draggable={!isBusy}
-        style={{ position: 'fixed', left: `${holdOverlayLeft}px`, bottom: `${holdOverlayBottom}px`, zIndex: 40 }}
+        style={{
+          position: 'fixed',
+          left: `${holdOverlayAnchor.left}px`,
+          bottom: `${holdOverlayAnchor.bottom}px`,
+          zIndex: isExpanded ? 41 : 42,
+          clipPath: holdOverlayAnchor.clipPath,
+        }}
         onClick={toggleExpand}
         onKeyDown={handleKeyDown}
         onMouseEnter={openHoldOverlay}
@@ -1301,7 +1165,9 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
         }}
         onDragEnd={handleDragEndInternal}
         className={`border rounded-lg p-2.5 flex flex-col justify-between overflow-hidden shadow-2xl animate-overlay-pop-up select-none outline-none cursor-pointer ${
-          isDragging ? 'opacity-0 pointer-events-none' : ''
+          isDragging || !holdOverlayAnchor.isHorizontallyVisible
+            ? 'opacity-0 pointer-events-none'
+            : ''
         } ${
           isExpanded ? 'w-[336px]' : 'w-[320px]'
         } ${holdSurfaceClass}`}
@@ -1321,30 +1187,15 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
             </div>
 
             <div className="flex flex-col justify-between min-w-0 gap-1 overflow-hidden flex-1 py-0.5 border-l border-slate-700 pl-2">
-              {/* Fila 1: Ubicación (izq) + Badge Estado + Pin/X (der) */}
+              {/* Fila 1: Badge Estado (izq) + Pin/X (der) */}
               <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                {hasHoldInterventionBadge ? (
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-500 bg-slate-800/80 text-[11px] font-mono font-bold uppercase tracking-wide max-w-[144px] truncate ${statusCompactDarkTextClass}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                    <span className="truncate">{generalStatus.expandedLabel}</span>
-                  </span>
-                ) : (
-                  <span className={`text-[11px] font-mono font-bold uppercase tracking-wide ${locationHeaderClass} flex items-center gap-1 min-w-0`}>
-                    {renderLocationIcon(14)}
-                    <span className="truncate">{locationMeta.shortLabel}</span>
-                  </span>
-                )}
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-500 bg-slate-800/80 text-[11px] font-mono font-bold uppercase tracking-wide max-w-[144px] truncate ${statusCompactDarkTextClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
+                  <span className="truncate">{generalStatus.expandedLabel}</span>
+                </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  {!hasHoldInterventionBadge && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-500 bg-slate-800/80 text-[11px] font-mono font-bold uppercase tracking-wide max-w-[112px] truncate ${statusCompactDarkTextClass}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotDarkClass}`} aria-hidden="true" />
-                      <span className="truncate">{generalStatus.expandedLabel}</span>
-                    </span>
-                  )}
                   {isExpanded && (
                     <span
                       title="Fijada · Hacé clic para soltar"
@@ -1387,38 +1238,30 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
                 <CardInterventionBadge
                   theme="dark"
                   accent={holdInterventionAccent}
+                  hideHeader={isHoldEstacionado}
                   locationLabel={locationMeta.shortLabel}
                   locationKind={
-                    isHoldApproaching
-                      ? 'approaching'
-                      : isHoldYellow
+                    isHoldYellow
                       ? 'other_zone'
                       : isHoldEstacionado
                       ? 'parked'
                       : 'last_intervention'
                   }
-                  zoneName={
-                    isHoldApproaching
-                      ? item.acercandose_zone_name || originOrCurrentZone || item.zone_name || 'Sin Zona'
-                      : displayLocationZone
-                  }
-                  boxName={isHoldApproaching || isHoldEstacionado ? '' : displayLocationBox}
+                  zoneName={originOrCurrentZone || item.estacionamiento_nombre || ''}
+                  boxName={isHoldEstacionado ? '' : displayLocationBox}
                   timestampMeta={timestampMeta}
                   userName={item.ubicacion_responsable}
                 />
               ) : (
                 <>
-                  {/* Fila 2: ZONA + BOX en dos bloques flex */}
-                  <div className="flex items-baseline gap-2 text-xs leading-tight w-full min-w-0">
-                    <span className="inline-flex items-baseline gap-1 min-w-0">
-                      <span className={`text-[11px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>ZONA</span>
-                      <span className="font-extrabold text-white truncate" title={displayLocationZone}>{displayLocationZone}</span>
-                    </span>
-                    <span className="inline-flex items-baseline gap-1 shrink-0">
+                  {Boolean(displayLocationBox && displayLocationBox !== 'Sin Box') && (
+                    <div className="flex items-baseline gap-1 text-xs leading-tight min-w-0">
                       <span className={`text-[11px] font-mono font-bold ${holdToneSpec.mutedText} uppercase shrink-0`}>BOX</span>
-                      <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>{displayLocationBox}</span>
-                    </span>
-                  </div>
+                      <span className={`font-extrabold ${holdToneSpec.boxValueText} font-mono truncate`} title={displayLocationBox}>
+                        {displayLocationBox}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Fila 3: Título de hora según estado + hora y fecha (WCAG 2.2 AA) */}
                   <div className="flex items-baseline min-w-0">
@@ -1602,7 +1445,7 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
       onDragStart={handleDragStartInternal}
       onDragEnd={handleDragEndInternal}
       className={`border rounded-lg overflow-hidden transition-[border-color,background-color,box-shadow,transform,opacity] ${SMOOTH_EASE} select-none outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
-        isZoneMatrixCard ? 'w-full max-w-[320px] mx-auto p-2.5' : 'w-full px-2 py-2'
+        isZoneMatrixCard ? 'w-full max-w-[320px] mx-auto px-2 py-2.5' : 'w-full px-2 py-2'
       } ${
         isExpanded
           ? 'bg-[#1E293B] border-slate-400'
@@ -1708,13 +1551,13 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
           hideRightColumn
             ? 'items-center justify-center gap-0'
             : isZoneMatrixCard
-            ? 'items-start justify-start gap-2'
+            ? 'items-start justify-start gap-1.5'
             : 'items-stretch gap-2'
         }`}
       >
         <div
           className={`flex items-center shrink-0 ${
-            isZoomedOut ? 'gap-0.5' : 'gap-1.5'
+            isZoomedOut ? 'gap-0.5' : isZoneMatrixCard ? 'gap-1' : 'gap-1.5'
           }`}
         >
           <GripVertical
@@ -1731,48 +1574,74 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
           aria-hidden={hideRightColumn}
           className={`flex flex-col justify-between min-w-0 gap-1.5 transition-[max-width,opacity,padding,transform] ${SMOOTH_EASE} overflow-hidden ${
             !hideRightColumn
-              ? 'flex-1 py-0.5 opacity-100 translate-x-0 border-l border-slate-700 pl-2'
+              ? `flex-1 py-0.5 opacity-100 translate-x-0 border-l border-slate-700 ${
+                  isZoneMatrixCard ? 'pl-1.5' : 'pl-2'
+                }`
               : 'w-0 max-w-0 h-0 max-h-0 py-0 opacity-0 translate-x-1.5 pl-0 border-l-0 pointer-events-none'
           }`}
         >
           {isZoneMatrixCard ? (
-            <>
-              {/* Fila 1 Box Matrix (Estado 2/3): Timestamp DESDE (izq) + Pin/Undo X (der), sin badge ADENTRO/AFUERA */}
-              <div className="flex items-start justify-between gap-1.5 w-full min-w-0">
-                <div className="flex items-center min-w-0 pt-0.5">
-                  <CardTimestamp
-                    iso={timestampMeta.iso}
-                    theme="dark"
-                    size="xs"
-                    label={timestampMeta.label}
-                    labelTone={timestampMeta.tone}
-                    icon={timestampMeta.icon}
-                    title={timestampMeta.tooltip}
-                    className="flex-wrap gap-y-0.5"
-                  />
-                </div>
+            (() => {
+              const boxTimeParts = splitHourAndDate(timestampMeta.iso);
+              return (
+                <div className="flex flex-col gap-1 w-full min-w-0">
+                  {/* Línea 1 Box Matrix (Estado 2/3): etiqueta 🕒 DESDE (izq) + Pin/Undo X (der) sin colisión */}
+                  <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                    <span
+                      title={timestampMeta.tooltip}
+                      className={`inline-flex items-center gap-1 min-w-0 font-mono font-bold uppercase tracking-wide text-[10.5px] leading-none ${getCardMetaTitleColorClass(
+                        timestampMeta.tone,
+                        'dark'
+                      )}`}
+                    >
+                      <Clock
+                        size={13}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        focusable="false"
+                        className="shrink-0"
+                      />
+                      <span className="truncate">{timestampMeta.label}</span>
+                    </span>
 
-                {(isExpanded || showVerticalUndo) && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    {isExpanded && (
-                      <span
-                        title="Fijada · Hacé clic para soltar"
-                        className="inline-flex items-center justify-center w-5 h-5 text-slate-200 shrink-0"
-                      >
-                        <Pin
-                          size={14}
-                          strokeWidth={2}
-                          aria-hidden="true"
-                          focusable="false"
-                          className="animate-pin-pop rotate-45"
-                        />
-                      </span>
+                    {(isExpanded || showVerticalUndo) && (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {isExpanded && (
+                          <span
+                            title="Fijada · Hacé clic para soltar"
+                            className="inline-flex items-center justify-center w-4 h-4 text-slate-200 shrink-0"
+                          >
+                            <Pin
+                              size={14}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              focusable="false"
+                              className="animate-pin-pop rotate-45"
+                            />
+                          </span>
+                        )}
+                        {showVerticalUndo && renderUndoButton(true)}
+                      </div>
                     )}
-                    {showVerticalUndo && renderUndoButton()}
                   </div>
-                )}
-              </div>
-            </>
+
+                  {/* Línea 2 Box Matrix: hora y fecha a ancho completo de la columna derecha */}
+                  {boxTimeParts && (
+                    <span
+                      title={timestampMeta.tooltip}
+                      className="inline-flex items-baseline gap-1 font-numeric tabular-nums leading-none min-w-0"
+                    >
+                      <span className="font-bold text-xs text-[#F8FAFC]">
+                        {boxTimeParts.hour}
+                      </span>
+                      <span className="font-medium text-[11px] text-slate-300">
+                        {boxTimeParts.date}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              );
+            })()
           ) : isFinalizadoCol ? (
             <>
               {(compact || isExpanded) && (
@@ -1798,16 +1667,30 @@ const TallerUnitCardImpl: React.FC<TallerUnitCardProps> = ({
                 </div>
               )}
 
-              <CardInterventionBadge
-                theme="dark"
-                accent={finalizadoBadgeAccent}
-                locationLabel={locationMeta.shortLabel}
-                locationKind="last_intervention"
-                zoneName={displayLocationZone}
-                boxName={displayLocationBox === 'Sin Box' ? '' : displayLocationBox}
-                timestampMeta={timestampMeta}
-                userName={finalizadoResponsable}
-              />
+              <div className="flex flex-col gap-1 min-w-0">
+                {Boolean(displayLocationBox && displayLocationBox !== 'Sin Box') && (
+                  <span className="font-mono text-xs font-bold text-emerald-300 truncate">
+                    {displayLocationBox}
+                  </span>
+                )}
+                <CardTimestamp
+                  iso={timestampMeta.iso}
+                  theme="dark"
+                  size="sm"
+                  label={timestampMeta.label}
+                  labelTone={timestampMeta.tone}
+                  icon={timestampMeta.icon}
+                  title={timestampMeta.tooltip}
+                />
+                {finalizadoResponsable && (
+                  <CardEncargadoBadge
+                    name={finalizadoResponsable}
+                    confirmed
+                    theme="dark"
+                    size="xs"
+                  />
+                )}
+              </div>
             </>
           ) : (
             <>

@@ -1,5 +1,35 @@
 import type { EstadoBox, UbicacionActualEstado } from '../types/planeacion';
 
+export function areAllZoneAsignacionesCompleted(
+  asignaciones:
+    | ReadonlyArray<{
+        encargado_id?: string | null;
+        estado?: string;
+        termino_at?: string | null;
+      }>
+    | null
+    | undefined
+): boolean {
+  const assigned = (asignaciones || []).filter((a) => Boolean(a.encargado_id));
+  if (assigned.length === 0) return false;
+  return assigned.every((a) => a.estado === 'TERMINADO' || Boolean(a.termino_at));
+}
+
+export function hasOpenZoneAsignaciones(
+  asignaciones:
+    | ReadonlyArray<{
+        encargado_id?: string | null;
+        estado?: string;
+        termino_at?: string | null;
+      }>
+    | null
+    | undefined
+): boolean {
+  return (asignaciones || []).some(
+    (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
+  );
+}
+
 export type LocationMode =
   | 'ACTUAL_LOCAL'
   | 'ACERCANDOSE_ZONA'

@@ -178,4 +178,66 @@ test("PATCH /api/planeacion/procesos/:id valida tipo booleano de completarMiTare
         body: JSON.stringify({ dominioTractor: "AG088KS", completarMiTarea: true }),
     });
     assert.equal(qrUnauth.status, 401);
+
+    // Rutas eliminadas de asignación de operarios J3 devuelven 404
+    const removedAssignRes = await fetch(
+        `${baseUrl}/api/planeacion/taller/operarios/11111111-1111-4111-8111-111111111111/box`,
+        {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ boxId: null }),
+        }
+    );
+    assert.equal(removedAssignRes.status, 404);
+
+    const removedDelOpRes = await fetch(
+        `${baseUrl}/api/planeacion/procesos/11111111-1111-4111-8111-111111111111/usuarios/22222222-2222-4222-8222-222222222222`,
+        { method: "DELETE" }
+    );
+    assert.equal(removedDelOpRes.status, 404);
+});
+
+test("buildTallerZoneMaps omite operarios en boxes y sin_box (poda C1 sin asignación J3)", () => {
+    const zoneId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const boxId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const maps = hotRamBaseService.buildTallerZoneMaps(
+        {
+            zones: [{ id: zoneId, zone_name: "TALLER" }],
+            boxes: [{ id: boxId, zone_id: zoneId, box_name: "Box 01", permite_adentro: true, permite_afuera: true }],
+            usuarios: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", nombre_usuario: "op1", rol: "operario", zone_id: zoneId, box_id: boxId }],
+        },
+        []
+    );
+    const zoneMap = maps.get(zoneId);
+    assert.ok(zoneMap);
+    assert.equal("operarios" in zoneMap.boxes[0], false);
+    assert.equal("operarios" in zoneMap.sin_box, false);
+});
+
+test("isCardReadyForQrHandoff habilita entrega QR solo si el 100% de checkboxes asignados están tildados", () => {
+    assert.equal(hotRamBaseService.isCardReadyForQrHandoff({ asignaciones_zona: [] }), false);
+    assert.equal(
+        hotRamBaseService.isCardReadyForQrHandoff({
+            asignaciones_zona: [{ encargado_id: "u1", estado: "EN_CURSO", termino_at: null }],
+        }),
+        false
+    );
+    assert.equal(
+        hotRamBaseService.isCardReadyForQrHandoff({
+            asignaciones_zona: [
+                { encargado_id: "u1", estado: "TERMINADO", termino_at: "2026-12-17T12:00:00Z" },
+                { encargado_id: "u2", estado: "EN_CURSO", termino_at: null },
+            ],
+        }),
+        false
+    );
+    assert.equal(
+        hotRamBaseService.isCardReadyForQrHandoff({
+            asignaciones_zona: [
+                { encargado_id: "u1", estado: "TERMINADO", termino_at: "2026-12-17T12:00:00Z" },
+                { encargado_id: "u2", estado: "TERMINADO", termino_at: "2026-12-17T12:05:00Z" },
+            ],
+        }),
+        true
+    );
 });

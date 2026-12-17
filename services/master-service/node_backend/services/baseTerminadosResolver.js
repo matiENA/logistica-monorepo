@@ -27,7 +27,9 @@ function toTimestampMs(val) {
 /**
  * Indexa circuitos de base.circuitos por tractor_id y semi_id:
  * - Si el activo tiene cualquier circuito abierto (egreso_at IS NULL), se marca como abierto.
- * - Si no tiene circuito abierto, se conserva el último circuito cerrado (mayor egreso_at).
+ * - Si no tiene circuito abierto, se conserva el último circuito cerrado (mayor egreso_at),
+ *   preservando su archived_at para distinguir los que siguen en columna TERMINADOS
+ *   (archived_at IS NULL) de los que ya tuvieron salida definitiva (archived_at IS NOT NULL).
  */
 function computeTerminadosByAssets(circuitoRows) {
     const openTractors = new Set();
@@ -39,6 +41,7 @@ function computeTerminadosByAssets(circuitoRows) {
         const tractorId = row.tractorId || row.tractor_id || null;
         const semiId = row.semiId || row.semi_id || null;
         const egresoAt = row.egresoAt ?? row.egreso_at ?? null;
+        const archivedAt = row.archivedAt ?? row.archived_at ?? null;
         const cierreMotivo = row.cierreMotivo ?? row.cierre_motivo ?? null;
         const circuitoId = row.id || row.circuito_id || null;
 
@@ -56,6 +59,7 @@ function computeTerminadosByAssets(circuitoRows) {
             circuito_id: circuitoId ? String(circuitoId) : null,
             egreso_at: egresoIso,
             egreso_ms: egresoMs,
+            archived_at: toIsoString(archivedAt),
             cierre_motivo: cierreMotivo ? String(cierreMotivo) : null,
         };
 
@@ -89,8 +93,9 @@ function computeTerminadosByAssets(circuitoRows) {
  * de último circuito en base.circuitos.
  * Regla:
  * - Si tractor o semi tiene un circuito abierto en base.circuitos -> base_terminado = false.
- * - Si no hay circuito abierto y existe al menos un circuito egresado -> base_terminado = true
- *   con el egreso_at más reciente.
+ * - Si no hay circuito abierto y el último circuito egresado sigue vigente en TERMINADOS
+ *   (archived_at IS NULL) -> base_terminado = true con el egreso_at más reciente.
+ * - Si el último circuito egresado ya tuvo salida de TERMINADOS (archived_at IS NOT NULL) -> base_terminado = false.
  */
 function resolveUnitTerminadoStatus(unit, state) {
     const tractorId = unit?.tractor_id ? String(unit.tractor_id) : null;
@@ -104,6 +109,7 @@ function resolveUnitTerminadoStatus(unit, state) {
             base_terminado: false,
             base_egreso_at: null,
             base_cierre_motivo: null,
+            base_circuito_id: null,
         };
     }
 
@@ -117,11 +123,12 @@ function resolveUnitTerminadoStatus(unit, state) {
         best = closedTractor || closedSemi;
     }
 
-    if (!best) {
+    if (!best || best.archived_at) {
         return {
             base_terminado: false,
             base_egreso_at: null,
             base_cierre_motivo: null,
+            base_circuito_id: null,
         };
     }
 
@@ -129,6 +136,7 @@ function resolveUnitTerminadoStatus(unit, state) {
         base_terminado: true,
         base_egreso_at: best.egreso_at,
         base_cierre_motivo: best.cierre_motivo,
+        base_circuito_id: best.circuito_id,
     };
 }
 
@@ -160,6 +168,7 @@ async function enrichFlotaWithBaseTerminados(flotaRows, deps = {}) {
             base_terminado: false,
             base_egreso_at: null,
             base_cierre_motivo: null,
+            base_circuito_id: null,
         }));
     }
 
@@ -174,6 +183,7 @@ async function enrichFlotaWithBaseTerminados(flotaRows, deps = {}) {
                 tractorId: circuitos.tractorId,
                 semiId: circuitos.semiId,
                 egresoAt: circuitos.egresoAt,
+                archivedAt: circuitos.archivedAt,
                 cierreMotivo: circuitos.cierreMotivo,
             })
             .from(circuitos)
@@ -193,6 +203,7 @@ async function enrichFlotaWithBaseTerminados(flotaRows, deps = {}) {
             base_terminado: false,
             base_egreso_at: null,
             base_cierre_motivo: null,
+            base_circuito_id: null,
         }));
     }
 }

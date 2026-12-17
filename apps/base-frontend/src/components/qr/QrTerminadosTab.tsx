@@ -5,6 +5,7 @@ import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp, splitHourAndDate } from '../common/CardTimestamp';
 import { ZoneAsignacionesChecklist } from '../common/ZoneAsignacionesChecklist';
 import {
+  hasOpenZoneAsignaciones,
   resolveCardTimestampMeta,
 } from '../../utils/cardStatusMeta';
 
@@ -40,14 +41,9 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
         <div className="w-12 h-12 mx-auto rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-600 dark:text-slate-300">
           <CheckCircle2 className="w-6 h-6" strokeWidth={2} aria-hidden="true" focusable="false" />
         </div>
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Sin unidades terminadas
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Cuando finalices una unidad o quede pendiente de entrega a otra zona aparecerá aquí.
-          </p>
-        </div>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">
+          Sin unidades terminadas
+        </p>
       </div>
     );
   }
@@ -69,6 +65,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
               (a) => a.encargado_id === currentUserId && a.estado !== 'TERMINADO' && !a.termino_at
             )
         );
+        const showQrMiniBadge = hasTractor && !hasOpenZoneAsignaciones(card.asignaciones_zona);
         const tzMeta = resolveCardTimestampMeta({
           isHold: false,
           isReservado: false,
@@ -130,7 +127,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {hasTractor && (
+                  {showQrMiniBadge && (
                     <span
                       aria-hidden="true"
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/80 text-xs font-mono font-bold text-[#0F172A] dark:text-slate-100 leading-none"
@@ -188,6 +185,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                 busyProcesoId={busyAsignacionProcesoId}
                 theme="auto"
                 compact
+                showHeader={false}
                 onCompleteOwn={onCompleteAsignacion}
               />
             )}

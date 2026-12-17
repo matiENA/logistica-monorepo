@@ -20,14 +20,12 @@ import {
 
 interface QrScannerPanelProps {
   active: boolean;
-  helperText: string;
   externalError?: string | null;
   onDominioDetected: (dominioNormalizado: string) => void;
 }
 
 export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
   active,
-  helperText,
   externalError,
   onDominioDetected,
 }) => {
@@ -366,39 +364,30 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({
               </div>
             )}
           </div>
-
-          <p className="text-center text-sm text-slate-600 dark:text-slate-300">{helperText}</p>
         </>
       ) : (
         <form
           onSubmit={handleManualSubmit}
-          className="bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 rounded-2xl p-5 space-y-4 shadow-xs"
+          className="bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 rounded-2xl p-4 space-y-3 shadow-xs"
         >
-          <div>
-            <label
-              htmlFor="manual-dominio"
-              className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-2"
-            >
-              Patente del tractor
-            </label>
-            <input
-              id="manual-dominio"
-              type="text"
-              autoFocus
-              autoCapitalize="characters"
-              autoCorrect="off"
-              value={manualInput}
-              onChange={(e) => setManualInput(e.target.value.toUpperCase())}
-              placeholder="Ej: AG088KS"
-              className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base font-mono tracking-wider uppercase text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
-            />
-          </div>
+          <input
+            id="manual-dominio"
+            type="text"
+            aria-label="Patente del tractor"
+            autoFocus
+            autoCapitalize="characters"
+            autoCorrect="off"
+            value={manualInput}
+            onChange={(e) => setManualInput(e.target.value.toUpperCase())}
+            placeholder="Patente (ej: AG088KS)"
+            className="w-full h-12 rounded-xl bg-slate-50 dark:bg-[#070A0F] border border-slate-500 dark:border-slate-500 px-3.5 text-base font-mono tracking-wider uppercase text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
+          />
 
           <button
             type="submit"
             className="w-full h-[52px] rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] border border-transparent text-white font-semibold text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F] transition-transform"
           >
-            Buscar patente
+            Buscar
           </button>
         </form>
       )}

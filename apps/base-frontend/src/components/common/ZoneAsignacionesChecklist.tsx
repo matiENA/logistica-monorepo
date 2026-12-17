@@ -22,7 +22,7 @@ export const ZoneAsignacionesChecklist: React.FC<ZoneAsignacionesChecklistProps>
   busyProcesoId = null,
   theme = 'dark',
   compact = false,
-  showHeader = true,
+  showHeader = false,
   onCompleteOwn,
 }) => {
   const validAsignaciones = (asignaciones || []).filter((a) => Boolean(a.encargado_id));

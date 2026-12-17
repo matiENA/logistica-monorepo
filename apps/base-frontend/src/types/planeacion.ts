@@ -422,6 +422,7 @@ export interface IdleDockItem {
 
 export type ProcesoTimelineStatus =
   | 'TERMINADO'
+  | 'TERMINADO_OTRA_ZONA'
   | 'INTERRUMPIDO'
   | 'EN_CURSO'
   | 'PREASIGNADO';
@@ -434,6 +435,7 @@ export interface CircuitoTimelineStep {
   status: ProcesoTimelineStatus;
   orden: number | null;
   pendiente_at: string;
+  termino_at?: string | null;
   box_name?: string | null;
   encargado_nombre?: string | null;
   cerrado_por_coordinacion?: boolean;
@@ -512,31 +514,6 @@ export interface TrayectoriaResponse {
   intervenciones?: TrayectoriaIntervencion[];
   eventos?: ProcesoEvento[];
   queryMs: number;
-}
-
-export interface ReasignarOperarioBoxResponse {
-  success: boolean;
-  changed: boolean;
-  previousBoxId: string | null;
-  assignedProcesosIds?: string[];
-  operario: {
-    id: string;
-    nombre_usuario: string;
-    rol: 'operario';
-    zone_id: string;
-    box_id: string | null;
-    box_name: string | null;
-  };
-}
-
-export interface QuitarOperarioProcesoResponse {
-  success: boolean;
-  changed: boolean;
-  procesoId: string;
-  operarioId: string;
-  zoneId: string;
-  usuarios_ids: string[];
-  usuarios_nombres: string[];
 }
 
 export type SeguimientoPeriodo = 'dia' | 'semana' | 'mes';
