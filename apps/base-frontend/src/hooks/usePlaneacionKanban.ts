@@ -1698,6 +1698,7 @@ export function usePlaneacionKanban(enabled = true) {
     searchQuery,
     setSearchQuery,
     columns,
+    sourceCards,
     filteredCards,
     idleItems,
     idleCounts,

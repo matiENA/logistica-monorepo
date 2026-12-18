@@ -46,6 +46,8 @@ export interface UnitPlaneacionCardProps {
   ) => Promise<void> | void;
   /** Tamaño de chapa patente cuando la columna está colapsada (default 'sm') */
   collapsedPlateSize?: 'xs' | 'sm';
+  /** Bloquea la card en Estado 1 (Vista General): 0 expansión/pin, solo botón X en hover CSS */
+  compactOnly?: boolean;
   /** En vista de matriz de boxes omite badges redundantes de box y ADENTRO/AFUERA */
   hideBoxContextBadges?: boolean;
   /** Slot extensible para inyectar métricas/badges adicionales sin romper el layout base */
@@ -72,7 +74,6 @@ interface CardToneTheme {
   loadingNotesText: string;
   emptyNotesText: string;
   notesDividerBorder: string;
-  previewDividerBorder: string;
   noteFrame: string;
   noteCountBadge: string;
   pinIconText: string;
@@ -95,7 +96,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     loadingNotesText: 'text-slate-600',
     emptyNotesText: 'text-slate-600',
     notesDividerBorder: 'border-slate-300',
-    previewDividerBorder: 'border-slate-300',
     noteFrame: 'bg-slate-50/90 border border-slate-300/90 rounded-lg p-2',
     noteCountBadge: 'text-slate-600',
     pinIconText: 'text-slate-700',
@@ -116,7 +116,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     loadingNotesText: 'text-[#1E40AF]',
     emptyNotesText: 'text-[#1E40AF]',
     notesDividerBorder: 'border-blue-600/35',
-    previewDividerBorder: 'border-blue-600/30',
     noteFrame: 'bg-white/75 border border-blue-600/30 rounded-lg p-2',
     noteCountBadge: 'text-[#1E40AF]',
     pinIconText: 'text-[#1E40AF]',
@@ -139,7 +138,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     loadingNotesText: 'text-amber-950',
     emptyNotesText: 'text-amber-900',
     notesDividerBorder: 'border-amber-600/40',
-    previewDividerBorder: 'border-amber-600/35',
     noteFrame: 'bg-white/75 border border-amber-600/35 rounded-lg p-2',
     noteCountBadge: 'text-[#78350F]',
     pinIconText: 'text-amber-900',
@@ -160,7 +158,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
     loadingNotesText: 'text-[#065F46]',
     emptyNotesText: 'text-[#065F46]',
     notesDividerBorder: 'border-emerald-700/35',
-    previewDividerBorder: 'border-emerald-700/30',
     noteFrame: 'bg-white/75 border border-emerald-700/30 rounded-lg p-2',
     noteCountBadge: 'text-[#065F46]',
     pinIconText: 'text-[#065F46]',
@@ -170,7 +167,6 @@ const CARD_TONE_THEME: Record<CardVisualTone, CardToneTheme> = {
 };
 
 interface ZoneCardStateSpec {
-  showPreviewNote: boolean;
   showPinnedComments: boolean;
   showNoteInput: boolean;
   showUndoButton: boolean;
@@ -179,21 +175,18 @@ interface ZoneCardStateSpec {
 
 const ZONE_CARD_STATE_SPEC: Record<ZoneCardState, ZoneCardStateSpec> = {
   reposo: {
-    showPreviewNote: false,
     showPinnedComments: false,
     showNoteInput: false,
     showUndoButton: false,
     fetchFullNotesOnDemand: false,
   },
   hover: {
-    showPreviewNote: true,
     showPinnedComments: false,
-    showNoteInput: true,
+    showNoteInput: false,
     showUndoButton: true,
     fetchFullNotesOnDemand: false,
   },
   pinned: {
-    showPreviewNote: false,
     showPinnedComments: true,
     showNoteInput: true,
     showUndoButton: true,
@@ -212,11 +205,10 @@ function resolveZoneCardState(deps: {
 }
 
 /**
- * Card progresiva en 3 estados para /coordinacion (sección zonas):
- * - Estado 1 (Reposo): Patentes + Ubicación/Última + Timestamp + Zona/Box (sin preview de comentarios).
- * - Estado 2 (Hover / Focus en input): Transición suave de altura que revela el último comentario (si existe) y el input `+ Nota...`.
- * - Estado 3 (onClick · Fijada): Fill gris suave (#F1F2F4; amarillo #FDE68A mantenido en PREASIGNADO activo),
- *   indicador flat icon Pin top-right, cola completa de notas inline (C2 On-Demand si notes_count > 1) e input `+ Nota...`.
+ * Card progresiva en 3 estados para /coordinacion:
+ * - Estado 1 (Reposo / compactOnly): Patentes + micro-indicador de estado (en Vista General suma botón X en hover CSS).
+ * - Estado 2 (Hover en instancia de zona): Despliegue lateral 1:1 (Timestamp + Encargado/Ubicación), pestaña OT 00000 y botón X sin salto vertical.
+ * - Estado 3 (onClick · Fijada en instancia de zona): Fill suave, icono Pin top-right, cola completa de notas C2 On-Demand, input `+ Nota...` y timeline.
  */
 const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   card,
@@ -230,6 +222,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   onUpdateCircuitoNumeros,
   extraRightSlot,
   collapsedPlateSize = 'sm',
+  compactOnly = false,
   hideBoxContextBadges = false,
   draggable = true,
   onDragStart,
@@ -245,17 +238,20 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const [fetchedNotes, setFetchedNotes] = useState<ProcesoNota[] | null>(null);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
-  const isHorizontallyExpanded = isZoneExpanded || isPinned || isInputFocused || isBadgeEditing;
+  const isHorizontallyExpanded =
+    !compactOnly && (isZoneExpanded || isPinned || isInputFocused || isBadgeEditing);
   const effectivePlateSize = isHorizontallyExpanded ? 'sm' : collapsedPlateSize;
-  const cardState = resolveZoneCardState({
-    isPinned,
-    isHovered: isHovered && isHorizontallyExpanded,
-    isInputFocused: isInputFocused || isBadgeEditing,
-  });
+  const cardState: ZoneCardState = compactOnly
+    ? 'reposo'
+    : resolveZoneCardState({
+        isPinned,
+        isHovered: isHovered && isHorizontallyExpanded,
+        isInputFocused: isInputFocused || isBadgeEditing,
+      });
   const stateSpec = ZONE_CARD_STATE_SPEC[cardState];
-  const canEditBadges = Boolean(
-    onUpdateCircuitoNumeros && card.circuito_id && !card.circuito_id.startsWith('temp_')
-  );
+  const canEditBadges =
+    !compactOnly &&
+    Boolean(onUpdateCircuitoNumeros && card.circuito_id && !card.circuito_id.startsWith('temp_'));
   const showEmptyNumberBadge = canEditBadges && (cardState === 'hover' || cardState === 'pinned');
 
   const isDraggingRef = useRef(false);
@@ -539,27 +535,8 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
     }
   }, [isPinned, effectiveNotes.length, lastEffectiveNoteId]);
 
-  const previewNote = latestProcessNote?.texto || card.ultima_tarea || null;
-
-  const isCoordNote =
-    !latestProcessNote?.usuario_id ||
-    latestProcessNote?.location === 'Coordinación' ||
-    latestProcessNote?.usuario === 'Coordinación' ||
-    latestProcessNote?.usuario === 'coordinacion';
-
-  const previewLocation = isCoordNote
-    ? 'Coordinación'
-    : (latestProcessNote?.location || card.salida_origen_box || card.box_name || 'Box');
-
-  const previewAuthor = isCoordNote
-    ? null
-    : (latestProcessNote?.usuario || card.ultima_tarea_usuario || null);
-
-  const previewTimestamp =
-    latestProcessNote?.timestamp || card.ultima_tarea_at || null;
-
   const togglePin = () => {
-    if (isDraggingRef.current) return;
+    if (compactOnly || isDraggingRef.current) return;
     const next = !isPinned;
     isPinnedRef.current = next;
     setIsPinned(next);
@@ -714,8 +691,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   }, []);
 
   const showExpandedDetails = isHorizontallyExpanded && (isPinned || isInputFocused);
-  const showNoteInput = showExpandedDetails && stateSpec.showNoteInput;
-  const showPreviewNote = false;
+  const showNoteInput = showExpandedDetails;
   const showPinnedComments = showExpandedDetails && stateSpec.showPinnedComments;
   const showTimeline =
     showExpandedDetails &&
@@ -729,7 +705,6 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
     author: string | null;
     timestamp: string | null | undefined;
     text: string;
-    isPreview?: boolean;
   }) => (
     <div key={opts.key} className={`space-y-1 w-full min-w-0 font-sans ${toneTheme.noteFrame}`}>
       <div className="flex items-center justify-between gap-2 leading-tight w-full">
@@ -764,9 +739,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
         )}
       </div>
       <p
-        className={`font-sans text-[12.5px] font-medium leading-relaxed text-left [overflow-wrap:anywhere] ${
-          opts.isPreview ? 'line-clamp-2' : 'whitespace-pre-wrap'
-        } ${toneTheme.noteBodyText}`}
+        className={`font-sans text-[12.5px] font-medium leading-relaxed text-left whitespace-pre-wrap [overflow-wrap:anywhere] ${toneTheme.noteBodyText}`}
       >
         {opts.text}
       </p>
@@ -841,19 +814,23 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
       draggable={draggable}
       onDragStart={handleDefaultDragStart}
       onDragEnd={handleDragEndInternal}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onClick={togglePin}
-      tabIndex={0}
-      aria-label={`Unidad ${card.tractor_plate || 'sin tractor'} / ${card.semi_plate || 'sin semi'} en ${card.box_name || 'Sin Box'}${isFreedPreasignado ? ' · Unidad libre tras finalizar' : ''}${totalNotesCount > 0 ? ` · ${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}` : ''}. Clic para ${isPinned ? 'desfijar' : 'fijar y ver notas'}.`}
-      onKeyDown={(e) => {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          togglePin();
-        }
-      }}
-      className={`group rounded-lg overflow-hidden transition-[background-color,border-color,box-shadow,transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none hover:-translate-y-[1px] ${
+      onMouseEnter={compactOnly ? undefined : handleMouseEnter}
+      onMouseLeave={compactOnly ? undefined : handleMouseLeave}
+      onClick={compactOnly ? undefined : togglePin}
+      tabIndex={compactOnly ? undefined : 0}
+      aria-label={`Unidad ${card.tractor_plate || 'sin tractor'} / ${card.semi_plate || 'sin semi'} en ${card.box_name || 'Sin Box'}${isFreedPreasignado ? ' · Unidad libre tras finalizar' : ''}${totalNotesCount > 0 ? ` · ${totalNotesCount} nota${totalNotesCount === 1 ? '' : 's'}` : ''}${compactOnly ? '' : `. Clic para ${isPinned ? 'desfijar' : 'fijar y ver notas'}.`}`}
+      onKeyDown={
+        compactOnly
+          ? undefined
+          : (e) => {
+              if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                togglePin();
+              }
+            }
+      }
+      className={`group relative rounded-lg overflow-hidden transition-[background-color,border-color,box-shadow,transform,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none hover:-translate-y-[1px] ${
         isJustLanded ? 'animate-card-land-bounce ring-2 ring-emerald-600/55 shadow-md' : ''
       } ${
         isDragging
@@ -863,8 +840,29 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
           : ''
       } ${surfaceClass} focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 focus-visible:outline-none ${
         isHorizontallyExpanded ? 'p-2.5' : 'px-[7px] py-1.5'
-      } cursor-pointer select-none flex flex-col`}
+      } ${compactOnly ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} select-none flex flex-col`}
     >
+      {/* Botón X en hover CSS puro exclusivo de Vista General (Estado 1 fijo, 0 re-renders, 0 CLS) */}
+      {compactOnly && canUndo && (
+        <button
+          type="button"
+          draggable={false}
+          onDragStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onUndoCard?.(card);
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          title="Quitar de esta zona"
+          aria-label={`Quitar unidad ${card.tractor_plate || card.semi_plate || 'seleccionada'} de esta zona`}
+          className="absolute top-1 right-1 z-10 w-6 h-6 rounded-md border border-slate-400 bg-white/95 text-slate-700 hover:text-red-700 hover:border-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 inline-flex items-center justify-center shadow-xs transition-[opacity,color,background-color,border-color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+        >
+          <X size={14} strokeWidth={2.2} aria-hidden="true" focusable="false" />
+        </button>
+      )}
       {/* Micro-indicador de estado general en reposo (solo montado cuando la columna está compacta) */}
       {!isHorizontallyExpanded && !hideBoxContextBadges && Boolean(generalStatus.compactLabel?.trim()) && (
         <div className="mb-1.5 shrink-0">
@@ -919,9 +917,9 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
           )}
         </div>
 
-        {/* Columna Derecha 1:1 (solo montada cuando la columna está expandida -> 0 DOM oculto) */}
+        {/* Columna Derecha 1:1 (solo montada cuando la columna está expandida -> 0 DOM oculto; min-w evita reflow de líneas durante el desplazamiento) */}
         {isHorizontallyExpanded && (
-        <div className="flex flex-col justify-between min-w-0 gap-1.5 overflow-hidden flex-1 py-0.5 pl-2.5">
+        <div className="flex flex-col justify-between min-w-[176px] gap-1.5 overflow-hidden flex-1 py-0.5 pl-2.5">
           {isTrabajando || hideBoxContextBadges ? (
             <>
               {/* Grupo superior cohesivo: en matriz de boxes omite BOX y pill ADENTRO/AFUERA */}
@@ -1179,19 +1177,6 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
       </div>
 
       {/* Estado Fijada (onClick -> 0 CLS): Cola completa de notas inline */}
-      {showPreviewNote && previewNote && (
-        <div className={`w-full mt-1.5 pt-1.5 border-t ${toneTheme.previewDividerBorder}`}>
-          {renderCommentItem({
-            key: `preview-${latestProcessNote?.id || 'latest'}`,
-            loc: previewLocation,
-            author: previewAuthor,
-            timestamp: previewTimestamp,
-            text: previewNote,
-            isPreview: true,
-          })}
-        </div>
-      )}
-
       {showPinnedComments && (
         <div className="w-full mt-1.5 animate-overlay-pop" onClick={(e) => e.stopPropagation()}>
           {renderAllComments()}

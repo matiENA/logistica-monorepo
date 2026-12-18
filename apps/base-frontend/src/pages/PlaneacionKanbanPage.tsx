@@ -115,6 +115,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     searchQuery,
     setSearchQuery,
     columns,
+    sourceCards,
     idleItems,
     idleCounts,
     availableCatalogUnits,
@@ -146,8 +147,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
     authStatus === 'authenticated' || (authStatus === 'checking' && Boolean(coordUser))
   );
 
-  const [hoveredColId, setHoveredColId] = useState<string | null>(null);
-  const [focusedColId, setFocusedColId] = useState<string | null>(null);
   const [activeZoneViewId, setActiveZoneViewId] = useState<string | null>(null);
   const [activeZoneDragPayload, setActiveZoneDragPayload] = useState<Record<string, any> | null>(
     null
@@ -232,7 +231,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
     }
     return map;
   }, [catalog?.zones, catalog?.boxes, catalog?.usuarios]);
-  const [pinnedCardIds, setPinnedCardIds] = useState<Record<string, boolean>>({});
   const [sectionOpenOverrides, setSectionOpenOverrides] = useState<Record<string, boolean>>({});
 
   const toggleZoneSection = useCallback((colId: string, section: ZoneStageSectionKey) => {
@@ -245,14 +243,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
   const isZoneSectionOpen = useCallback(
     (colId: string, section: ZoneStageSectionKey, sectionCards: PlaneacionCard[]) => {
-      if (sectionCards.some((c) => Boolean(pinnedCardIds[c.proceso_id]))) return true;
       if (searchQuery.trim().length > 0 && sectionCards.length > 0) return true;
       const key = `${colId}:${section}`;
       return sectionOpenOverrides[key] !== undefined
         ? sectionOpenOverrides[key]
         : DEFAULT_SECTION_OPEN[section];
     },
-    [pinnedCardIds, searchQuery, sectionOpenOverrides]
+    [searchQuery, sectionOpenOverrides]
   );
 
   const [flyingCard, setFlyingCard] = useState<FlyingCardState | null>(null);
@@ -266,8 +263,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
   const landedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const zoneLandedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const terminadoLandedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const colEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const colLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastDroppedColRef = useRef<string | null>(null);
 
   const isCardDragging = useIsCardDragging();
@@ -301,22 +296,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
   useEffect(() => {
     if (isCardDragging) {
       lastDroppedColRef.current = null;
-      if (colEnterTimerRef.current) {
-        clearTimeout(colEnterTimerRef.current);
-        colEnterTimerRef.current = null;
-      }
-      if (colLeaveTimerRef.current) {
-        clearTimeout(colLeaveTimerRef.current);
-        colLeaveTimerRef.current = null;
-      }
-      setHoveredColId(null);
-      setFocusedColId(null);
       return;
     }
     setDragOverZoneId(null);
     setDragOverPreasignadoZoneId(null);
     setIsDragOverEgreso(false);
-    setHoveredColId(null);
   }, [isCardDragging]);
 
   const forceAuthLogout = useCallback(
@@ -414,8 +398,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
       if (landedTimerRef.current) clearTimeout(landedTimerRef.current);
       if (zoneLandedTimerRef.current) clearTimeout(zoneLandedTimerRef.current);
       if (terminadoLandedTimerRef.current) clearTimeout(terminadoLandedTimerRef.current);
-      if (colEnterTimerRef.current) clearTimeout(colEnterTimerRef.current);
-      if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
     };
   }, []);
 
@@ -453,44 +435,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
   );
 
   const openZoneMatrixView = useCallback((zoneId: string) => {
-    if (colEnterTimerRef.current) {
-      clearTimeout(colEnterTimerRef.current);
-      colEnterTimerRef.current = null;
-    }
-    if (colLeaveTimerRef.current) {
-      clearTimeout(colLeaveTimerRef.current);
-      colLeaveTimerRef.current = null;
-    }
-    setHoveredColId(null);
-    setFocusedColId(null);
-    setPinnedCardIds({});
     setActiveZoneViewId(zoneId);
-  }, []);
-
-  const handleColMouseEnter = useCallback((colId: string) => {
-    if (isCardDragging) return;
-    if (colLeaveTimerRef.current) {
-      clearTimeout(colLeaveTimerRef.current);
-      colLeaveTimerRef.current = null;
-    }
-    if (colEnterTimerRef.current) {
-      clearTimeout(colEnterTimerRef.current);
-      colEnterTimerRef.current = null;
-    }
-    colEnterTimerRef.current = setTimeout(() => {
-      setHoveredColId(colId);
-    }, 85);
-  }, [isCardDragging]);
-
-  const handleColMouseLeave = useCallback((colId: string) => {
-    if (colEnterTimerRef.current) {
-      clearTimeout(colEnterTimerRef.current);
-      colEnterTimerRef.current = null;
-    }
-    if (colLeaveTimerRef.current) clearTimeout(colLeaveTimerRef.current);
-    colLeaveTimerRef.current = setTimeout(() => {
-      setHoveredColId((prev) => (prev === colId ? null : prev));
-    }, 140);
   }, []);
 
   const handleCoordLogout = () => {
@@ -502,17 +447,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
     setCoordUser(user);
     setAuthStatus('authenticated');
   };
-
-  const handlePinChange = useCallback((cardId: string, isPinned: boolean) => {
-    setPinnedCardIds((prev) => {
-      const current = Boolean(prev[cardId]);
-      if (current === isPinned) return prev;
-      const next = { ...prev };
-      if (isPinned) next[cardId] = true;
-      else delete next[cardId];
-      return next;
-    });
-  }, []);
 
   const handleNoteSynced = useCallback(
     (sync?: { procesoId: string; circuitoId?: string; notes: ProcesoNota[] }) => {
@@ -680,7 +614,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
     });
   }, []);
 
-  const renderUnitCard = (card: PlaneacionCard, isZoneExpanded: boolean) => {
+  const renderUnitCard = (card: PlaneacionCard) => {
     const landMatch =
       justLandedZoneKey !== null &&
       (justLandedZoneKey === `${card.zone_id}:${card.circuito_id || ''}` ||
@@ -689,14 +623,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
       <UnitPlaneacionCard
         key={card.proceso_id}
         card={card}
-        isZoneExpanded={isZoneExpanded}
+        compactOnly
+        isZoneExpanded={false}
         isJustLanded={landMatch}
-        timelineSteps={card.circuito_id ? circuitosTimelines[card.circuito_id] : undefined}
-        onReorderTimeline={handleReorderCircuitoTimeline}
-        onPinChange={handlePinChange}
-        onNoteAdded={handleNoteSynced}
         onUndoCard={handleUndoCard}
-        onUpdateCircuitoNumeros={handleUpdateCircuitoNumeros}
       />
     );
   };
@@ -1218,7 +1148,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
             setActiveZoneViewId(null);
           }}
           boxes={catalog.boxes}
-          activos={activos}
+          zoneCards={sourceCards}
           circuitosTimelines={circuitosTimelines}
           coordUserName={coordUser.nombre_usuario}
           onLogout={handleCoordLogout}
@@ -1324,22 +1254,9 @@ export const PlaneacionKanbanPage: React.FC = () => {
               <span className="text-xs">Cuando se configuren las zonas y boxes vas a ver las columnas acá.</span>
             </div>
           ) : (
-            (() => {
-              const hasAnyExpandedZone =
-                !isCardDragging &&
-                Boolean(
-                  hoveredColId ||
-                    focusedColId ||
-                    Object.keys(pinnedCardIds).length > 0
-                );
-              return (
             <div className="flex flex-row items-stretch flex-1 min-h-0 h-full gap-0 w-max">
-              {columns.map((col, colIdx) => {
+              {columns.map((col) => {
                 const isDragOver = dragOverZoneId === col.id;
-                const hasPinnedInCol = col.cards.some((c) => Boolean(pinnedCardIds[c.proceso_id]));
-                const isZoneExpanded =
-                  !isCardDragging &&
-                  (hoveredColId === col.id || focusedColId === col.id || hasPinnedInCol);
                 const salidaCards = col.cards
                   .filter(
                     (c) => !c.hold_id && c.etapa_ciclo !== 'PLANIFICADO_HOLD' && Boolean(c.salida_at)
@@ -1402,30 +1319,16 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   handleDropOnZone(col.id, e, true);
                 };
 
-                const isNearRightEdge = columns.length >= 3 && colIdx >= columns.length - 2;
-
                 return (
-                  <div
-                    key={col.id}
-                    className="relative h-full w-[156px] shrink-0"
-                  >
                   <section
+                    key={col.id}
                     data-zone-col-id={col.id}
-                    data-zone-expanded={isZoneExpanded ? 'true' : 'false'}
                     onDoubleClick={(e) => {
                       const target = e.target as HTMLElement | null;
                       if (target?.closest('[data-drag-card="true"], button, input, textarea')) {
                         return;
                       }
                       openZoneMatrixView(col.id);
-                    }}
-                    onMouseEnter={() => handleColMouseEnter(col.id)}
-                    onMouseLeave={() => handleColMouseLeave(col.id)}
-                    onFocusCapture={() => setFocusedColId(col.id)}
-                    onBlurCapture={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                        setFocusedColId((prev) => (prev === col.id ? null : prev));
-                      }
                     }}
                     onDragOver={(e) => {
                       e.preventDefault();
@@ -1438,15 +1341,16 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       }
                     }}
                     onDrop={(e) => handleDropOnZone(col.id, e)}
-                    className={`h-full flex flex-col min-h-0 pt-1.5 pb-2 border-r border-slate-300 transition-[opacity,background-color,border-color] duration-150 ${
-                      isZoneExpanded
-                        ? `absolute inset-y-0 ${isNearRightEdge ? 'right-0' : 'left-0'} z-30 w-[360px] px-2.5 bg-white border border-slate-500 rounded-xl shadow-[14px_0_32px_-6px_rgba(15,23,42,0.28),-14px_0_32px_-6px_rgba(15,23,42,0.18)] animate-overlay-pop`
-                        : `w-[156px] px-1.5 ${hasAnyExpandedZone ? 'opacity-45' : ''}`
-                    } ${isDragOver ? 'bg-emerald-50/90 ring-2 ring-inset ring-emerald-600 border-r-emerald-600' : ''}`}
+                    className={`h-full w-[156px] shrink-0 flex flex-col min-h-0 px-1.5 pt-1.5 pb-2 border-r border-slate-300 transition-[background-color,border-color] duration-150 ${
+                      isDragOver ? 'bg-emerald-50/90 ring-2 ring-inset ring-emerald-600 border-r-emerald-600' : ''
+                    }`}
                   >
-                    <div
-                      title="Doble clic para visualizar zona"
-                      className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0 cursor-pointer"
+                    <button
+                      type="button"
+                      onClick={() => openZoneMatrixView(col.id)}
+                      title={`Abrir vista interna de ${col.title}`}
+                      aria-label={`Abrir vista interna de zona ${col.title} (${col.cards.length} unidades)`}
+                      className="mb-2 px-1.5 w-full flex items-center justify-between gap-2 h-[38px] rounded-lg shrink-0 cursor-pointer hover:bg-slate-200/80 active:scale-[0.99] transition-[background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 text-left"
                     >
                       <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-[#0F172A] lowercase font-mono truncate">
                         {col.title}
@@ -1457,12 +1361,12 @@ export const PlaneacionKanbanPage: React.FC = () => {
                       >
                         {col.cards.length}
                       </span>
-                    </div>
+                    </button>
 
                     <AutoScrollColumn
                       itemsCount={col.cards.length}
-                      isHovered={hoveredColId === col.id}
-                      isPaused={Object.keys(pinnedCardIds).length > 0}
+                      isHovered={false}
+                      isPaused={false}
                       autoScrollTv={TENANT_UI_CONFIG.autoScrollTv}
                       ariaLabel={`Zona ${col.title}`}
                       className="flex flex-col gap-2 pr-0.5"
@@ -1499,7 +1403,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 sin unidades
                               </div>
                             ) : (
-                              inicioCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              inicioCards.map((card) => renderUnitCard(card))
                             )}
                           </div>
                         )}
@@ -1513,9 +1417,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         onDragOver={handlePreasignadoDragOver}
                         onDragLeave={handlePreasignadoDragLeave}
                         onDrop={handlePreasignadoDrop}
-                        className={`flex flex-col rounded-lg ui-stroke-dashed transition-colors duration-150 ${
-                          isZoneExpanded ? 'p-1.5' : 'p-1'
-                        } ${
+                        className={`flex flex-col rounded-lg ui-stroke-dashed transition-colors duration-150 p-1 ${
                           dragOverPreasignadoZoneId === col.id
                             ? 'bg-amber-100/75 border-amber-600 ring-2 ring-amber-500/40'
                             : 'border-transparent'
@@ -1553,7 +1455,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 sin unidades
                               </div>
                             ) : (
-                              enEsperaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              enEsperaCards.map((card) => renderUnitCard(card))
                             )}
                           </div>
                         )}
@@ -1594,14 +1496,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                                 sin unidades
                               </div>
                             ) : (
-                              salidaCards.map((card) => renderUnitCard(card, isZoneExpanded))
+                              salidaCards.map((card) => renderUnitCard(card))
                             )}
                           </div>
                         )}
                       </div>
                     </AutoScrollColumn>
                   </section>
-                  </div>
                 );
               })}
 
@@ -1620,9 +1521,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   }
                 }}
                 onDrop={handleDropOnEgreso}
-                className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[opacity,background-color,border-color,transform] duration-150 ${
-                  hasAnyExpandedZone && !isDragOverEgreso ? 'opacity-45' : ''
-                } ${
+                className={`h-full flex flex-col min-h-0 shrink-0 ml-3 px-2.5 pt-1.5 pb-2 rounded-xl ui-stroke-dashed transition-[background-color,border-color,transform] duration-150 ${
                   isDragOverEgreso
                     ? 'w-[236px] border-rose-600 bg-rose-50/85 text-rose-950 scale-[1.01]'
                     : circuitosTerminados.length > 0
@@ -1773,8 +1672,6 @@ export const PlaneacionKanbanPage: React.FC = () => {
                 )}
               </section>
             </div>
-              );
-            })()
           )}
         </div>
 
