@@ -287,6 +287,7 @@ export function useQrZoneBoard(
     pendientes,
     terminados,
     zonasDestino: board?.zonas_destino ?? [],
+    estacionamientos: board?.estacionamientos ?? [],
     counts,
     loading,
     error,

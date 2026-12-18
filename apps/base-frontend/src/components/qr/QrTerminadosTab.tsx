@@ -141,6 +141,7 @@ export const QrTerminadosTab: React.FC<QrTerminadosTabProps> = ({
                     theme="auto"
                     size="sm"
                     minimalRepose
+                    stackDateBelow
                     title={tzMeta.tooltip}
                   />
                 </div>

@@ -2,11 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
-  ArrowRightLeft,
   Bell,
   Check,
   CheckCircle2,
   Loader2,
+  MapPin,
   MessageSquare,
   QrCode,
   Send,
@@ -24,9 +24,11 @@ import {
 } from '../../services/qrApi';
 import type {
   EstadoBox,
+  EstacionamientoOption,
   PlaneacionCard,
   PlaneacionHold,
   ProcesoNota,
+  SiguienteDestinoStep,
   TallerBoxSlot,
 } from '../../types/planeacion';
 import { formatBoxShortCode } from '../../hooks/useQrZoneBoard';
@@ -44,11 +46,22 @@ import {
 } from '../../utils/cardStatusMeta';
 import { toFriendlyErrorMessage } from '../../utils/friendlyErrorCopy';
 
+export function formatEntregarAPillText(
+  siguiente: SiguienteDestinoStep | null | undefined,
+  fallbackZoneName?: string | null
+): string | null {
+  const encargado = siguiente?.encargado_nombre?.trim() || null;
+  const zone = siguiente?.zone_name?.trim() || fallbackZoneName?.trim() || null;
+  if (encargado && zone) return `Entregar a ${encargado} · ${zone}`;
+  if (encargado) return `Entregar a ${encargado}`;
+  if (zone) return `Entregar a ${zone}`;
+  return null;
+}
+
 export type QrBottomSheetState =
   | { kind: 'unit_card'; card: PlaneacionCard; estadoActual?: EstadoBox | null }
   | { kind: 'unit_hold'; hold: PlaneacionHold }
   | { kind: 'unit_terminado'; card: PlaneacionCard }
-  | { kind: 'confirm_swipe_finish'; card: PlaneacionCard; boxName: string }
   | {
       kind: 'assign_box';
       presetBoxId?: string | null;
@@ -65,15 +78,13 @@ interface QrActionBottomSheetProps {
   reservados: PlaneacionCard[];
   pendientes: PlaneacionHold[];
   zonasDestino: Array<{ id: string; zone_name: string }>;
+  estacionamientos: EstacionamientoOption[];
   onClose: () => void;
   onMutationSuccess: () => Promise<void>;
   onGoToScanner: () => void;
 }
 
 type ConfirmUnitAction =
-  | { type: 'toggle_estado'; nextEstado: EstadoBox }
-  | { type: 'change_box'; targetBox: TallerBoxSlot; nextEstado: EstadoBox }
-  | { type: 'finalizar' }
   | { type: 'reabrir_box'; targetBox: TallerBoxSlot; nextEstado: EstadoBox }
   | { type: 'confirmar_entrega'; destinoZoneId: string; destinoZoneName: string }
   | null;
@@ -175,6 +186,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   reservados,
   pendientes,
   zonasDestino,
+  estacionamientos,
   onClose,
   onMutationSuccess,
   onGoToScanner,
@@ -184,6 +196,8 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const [confirmAction, setConfirmAction] = useState<ConfirmUnitAction>(null);
   const [completeOwnTaskOnFinish, setCompleteOwnTaskOnFinish] = useState(true);
   const [showChangeBoxPicker, setShowChangeBoxPicker] = useState(false);
+  const [showEstacionamientoPicker, setShowEstacionamientoPicker] = useState(false);
+  const [selectedEstacionamientoId, setSelectedEstacionamientoId] = useState<string>('');
   const [showDeliveryZonePicker, setShowDeliveryZonePicker] = useState(false);
   const [selectedDeliveryZoneId, setSelectedDeliveryZoneId] = useState<string>('');
   const [selectedPickerBoxId, setSelectedPickerBoxId] = useState<string>('');
@@ -205,6 +219,8 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     setConfirmAction(null);
     setCompleteOwnTaskOnFinish(true);
     setShowChangeBoxPicker(false);
+    setShowEstacionamientoPicker(false);
+    setSelectedEstacionamientoId('');
     setShowDeliveryZonePicker(false);
     setSelectedDeliveryZoneId('');
     setSelectedPickerBoxId('');
@@ -383,147 +399,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
       </div>
     );
   };
-
-  // MODO 0b: Confirmación rápida tras deslizar unidad fuera del Box -> Terminados
-  if (sheet.kind === 'confirm_swipe_finish') {
-    const { boxName } = sheet;
-    const card = findLiveCardByProcesoId(sheet.card.proceso_id, sheet.card);
-    const openAsignaciones = (card.asignaciones_zona || []).filter(
-      (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
-    );
-    const ownOpenTask = openAsignaciones.find((a) => a.encargado_id === user.id) || null;
-    const otherPendingEncargados = openAsignaciones
-      .filter((a) => a.encargado_id !== user.id)
-      .map((a) => a.encargado_nombre?.trim() || 'Encargado');
-    const showSwipeDeliveryQr =
-      Boolean(card.tractor_plate) &&
-      otherPendingEncargados.length === 0 &&
-      (!ownOpenTask || completeOwnTaskOnFinish);
-    const swipeNextDestName =
-      card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
-
-    const handleConfirmSwipeFinish = async () => {
-      setBusy(true);
-      try {
-        const shouldCompleteOwn = Boolean(ownOpenTask && completeOwnTaskOnFinish);
-        await actualizarProcesoQr(card.proceso_id, {
-          action: 'FINALIZAR',
-          ...(shouldCompleteOwn ? { completarMiTarea: true } : {}),
-        });
-        await onMutationSuccess();
-        toast.success(
-          shouldCompleteOwn
-            ? 'Unidad en Terminados y tu tarea marcada como hecha'
-            : 'Unidad pasada a Terminados'
-        );
-        onClose();
-      } catch (err) {
-        toast.error(toFriendlyErrorMessage(err, 'No pudimos pasar la unidad a Terminados.'));
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    return (
-      <BottomSheetFrame
-        ariaLabel="Confirmar paso a Terminados"
-        closeDisabled={busy}
-        onClose={onClose}
-        header={
-          <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
-            {boxName} → Terminados
-          </span>
-        }
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleConfirmSwipeFinish()}
-              className={PRIMARY_BTN}
-            >
-              {busy ? (
-                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-              ) : (
-                <CheckCircle2 className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-              )}
-              <span>Confirmar</span>
-            </button>
-            <button type="button" disabled={busy} onClick={onClose} className={SECONDARY_BTN}>
-              Cancelar
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-row flex-wrap items-end justify-center gap-2">
-          {card.tractor_plate && (
-            <UnitLicensePlate
-              plate={card.tractor_plate}
-              label="Tractor"
-              size="sm"
-              numberValue={card.tractor_n}
-            />
-          )}
-          {card.semi_plate && (
-            <UnitLicensePlate
-              plate={card.semi_plate}
-              label="Semi"
-              size="sm"
-              numberValue={card.semi_n}
-            />
-          )}
-        </div>
-
-        {ownOpenTask && (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={completeOwnTaskOnFinish}
-            disabled={busy}
-            onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
-            className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-center gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
-              completeOwnTaskOnFinish
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-600/70 dark:border-emerald-400/75'
-                : 'bg-slate-50 dark:bg-slate-900/60 border-slate-500 dark:border-slate-500'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
-                completeOwnTaskOnFinish
-                  ? 'bg-[#047857] border-[#047857] text-white'
-                  : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
-              }`}
-            >
-              <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
-            </span>
-            <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-              {ownOpenTask.encargado_nombre || 'Marcar mi tarea'}
-            </span>
-          </button>
-        )}
-
-        {otherPendingEncargados.length > 0 && (
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
-            <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
-            <span className="truncate">Pendiente: <strong>{otherPendingEncargados.join(', ')}</strong></span>
-          </div>
-        )}
-
-        {showSwipeDeliveryQr && card.tractor_plate && (
-          <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col items-center text-center gap-2">
-            <UnitQrCode dominioTractor={card.tractor_plate} size={168} />
-            {swipeNextDestName && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>{swipeNextDestName}</span>
-              </span>
-            )}
-          </div>
-        )}
-      </BottomSheetFrame>
-    );
-  }
 
   // MODO 0c: Acciones desde Tab Terminados (QR Traspaso Mobile x Mobile + Confirmar Entrega + Reabrir + Notas C2)
   if (sheet.kind === 'unit_terminado') {
@@ -1267,26 +1142,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   if (sheet.kind === 'unit_hold') {
     const { hold } = sheet;
     const isApproachingHold = hold.ubicacion_actual_estado === 'RESERVADO';
-    const executeHoldAction = async () => {
-      if (!confirmAction) return;
-      setBusy(true);
-      try {
-        if (confirmAction.type === 'change_box') {
-          await activarHoldQr(hold.hold_id, {
-            boxId: confirmAction.targetBox.box_id,
-            iniciarInmediato: true,
-            estado: confirmAction.nextEstado,
-          });
-          toast.success(`Unidad ingresada a ${confirmAction.targetBox.box_name}`);
-        }
-        await onMutationSuccess();
-        onClose();
-      } catch (err) {
-        toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
-      } finally {
-        setBusy(false);
-      }
-    };
 
     const selectedHoldBox = physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
     const holdPickerFooter = showChangeBoxPicker ? (
@@ -1477,34 +1332,7 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
             </div>
           )}
 
-          {confirmAction ? (
-            <div className="rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-4 space-y-3">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white text-center">
-                {confirmAction.type === 'change_box'
-                  ? `¿Confirmás ingresar directo a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`
-                  : ''}
-              </p>
-              <div className="flex flex-col gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void executeHoldAction()}
-                  className={PRIMARY_BTN}
-                >
-                  {busy ? <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" /> : null}
-                  <span>Confirmar</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmAction(null)}
-                  className={SECONDARY_BTN}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          ) : showChangeBoxPicker ? (
+          {showChangeBoxPicker ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
                 {(['adentro', 'afuera'] as const).map((est) => (
@@ -1581,9 +1409,6 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
   const card = findLiveCardByProcesoId(sheet.card.proceso_id, sheet.card);
   const isTrabajando = Boolean(card.inicio_at);
   const currentEstado: EstadoBox = sheet.estadoActual || card.estado || 'adentro';
-  const nextEstado: EstadoBox = currentEstado === 'adentro' ? 'afuera' : 'adentro';
-  const currentBoxSlot = card.box_id ? boxes.find((b) => b.box_id === card.box_id) || null : null;
-  const canToggleEstado = boxAllowsEstado(currentBoxSlot, nextEstado);
   const notesCount = card.notes_count ?? card.notes?.length ?? 0;
   const openAsignacionesCard = (card.asignaciones_zona || []).filter(
     (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
@@ -1593,52 +1418,80 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
     .filter((a) => a.encargado_id !== user.id)
     .map((a) => a.encargado_nombre?.trim() || 'Encargado');
   const allCardTasksCompleted = areAllZoneAsignacionesCompleted(card.asignaciones_zona);
-  const cardNextDestName =
-    card.siguiente_destino?.zone_name || card.entregado_destino_zone_name || null;
+  const entregarAPillText = formatEntregarAPillText(
+    card.siguiente_destino,
+    card.entregado_destino_zone_name
+  );
 
-  const executeCardAction = async () => {
-    if (!confirmAction) return;
-    setBusy(true);
-    try {
-      if (confirmAction.type === 'toggle_estado') {
-        await actualizarProcesoQr(card.proceso_id, { estado: confirmAction.nextEstado });
-        toast.success(`Posición cambiada a ${confirmAction.nextEstado}`);
-      } else if (confirmAction.type === 'change_box') {
-        await actualizarProcesoQr(card.proceso_id, {
-          action: isTrabajando ? undefined : 'INICIAR',
-          boxId: confirmAction.targetBox.box_id,
-          estado: confirmAction.nextEstado,
-        });
-        toast.success(`Unidad en ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})`);
-      } else if (confirmAction.type === 'finalizar') {
-        const shouldCompleteOwn = Boolean(ownOpenTaskCard && completeOwnTaskOnFinish);
-        await actualizarProcesoQr(card.proceso_id, {
-          action: 'FINALIZAR',
-          ...(shouldCompleteOwn ? { completarMiTarea: true } : {}),
-        });
-        toast.success(
-          shouldCompleteOwn
-            ? 'Salida registrada y tu tarea marcada como hecha'
-            : 'Salida de zona registrada (Terminado)'
-        );
-      }
-      await onMutationSuccess();
-      onClose();
-    } catch (err) {
-      toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const selectedEstObj =
+    estacionamientos.find((e) => e.id === selectedEstacionamientoId) || null;
+  const selectedCardTargetBox =
+    physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
+  const isNoOpCardMove = Boolean(
+    isTrabajando &&
+      selectedCardTargetBox &&
+      selectedCardTargetBox.box_id === card.box_id &&
+      selectedEstado === currentEstado
+  );
 
-  const selectedCardTargetBox = physicalBoxes.find((b) => b.box_id === selectedPickerBoxId) || null;
-  const cardPickerFooter = showChangeBoxPicker ? (
+  const cardFooter = showEstacionamientoPicker ? (
+    <>
+      <button
+        type="button"
+        disabled={!selectedEstObj || busy}
+        onClick={async () => {
+          if (!selectedEstObj) return;
+          setBusy(true);
+          try {
+            const shouldCompleteOwn = Boolean(ownOpenTaskCard && completeOwnTaskOnFinish);
+            await actualizarProcesoQr(card.proceso_id, {
+              action: 'FINALIZAR',
+              estacionamientoId: selectedEstObj.id,
+              ...(shouldCompleteOwn ? { completarMiTarea: true } : {}),
+            });
+            await onMutationSuccess();
+            toast.success(
+              shouldCompleteOwn
+                ? `Estacionado en ${selectedEstObj.nombre} · Tarea marcada como hecha`
+                : `Estacionado en ${selectedEstObj.nombre}`
+            );
+            onClose();
+          } catch (err) {
+            toast.error(
+              toFriendlyErrorMessage(err, 'No pudimos sacar la unidad a estacionamiento.')
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className={PRIMARY_BTN}
+      >
+        {busy && (
+          <Loader2
+            className="w-5 h-5 animate-spin"
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+          />
+        )}
+        <span>Confirmar</span>
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setShowEstacionamientoPicker(false)}
+        className={SECONDARY_BTN}
+      >
+        Volver
+      </button>
+    </>
+  ) : showChangeBoxPicker ? (
     <>
       <button
         type="button"
         disabled={
           !selectedCardTargetBox ||
-          (isTrabajando && selectedCardTargetBox.box_id === card.box_id) ||
+          isNoOpCardMove ||
           !boxAllowsEstado(selectedCardTargetBox, selectedEstado) ||
           busy
         }
@@ -1646,384 +1499,360 @@ export const QrActionBottomSheet: React.FC<QrActionBottomSheetProps> = ({
           if (!selectedCardTargetBox) return;
           setBusy(true);
           try {
+            const isSameBoxToggle =
+              isTrabajando && selectedCardTargetBox.box_id === card.box_id;
             await actualizarProcesoQr(card.proceso_id, {
-              action: isTrabajando ? undefined : 'INICIAR',
-              boxId: selectedCardTargetBox.box_id,
+              ...(isTrabajando ? {} : { action: 'INICIAR' }),
+              ...(isSameBoxToggle ? {} : { boxId: selectedCardTargetBox.box_id }),
               estado: selectedEstado,
             });
-            toast.success(`Unidad en ${selectedCardTargetBox.box_name} (${selectedEstado})`);
+            toast.success(
+              `Unidad en ${selectedCardTargetBox.box_name} (${selectedEstado})`
+            );
             await onMutationSuccess();
             onClose();
           } catch (err) {
-            toast.error(toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.'));
+            toast.error(
+              toFriendlyErrorMessage(err, 'No pudimos completar el cambio. Intentá de nuevo.')
+            );
           } finally {
             setBusy(false);
           }
         }}
         className={PRIMARY_BTN}
       >
-        {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
-        <span>{selectedCardTargetBox ? `Confirmar · ${selectedCardTargetBox.box_name}` : 'Confirmar'}</span>
+        {busy && (
+          <Loader2
+            className="w-5 h-5 animate-spin"
+            strokeWidth={2}
+            aria-hidden="true"
+            focusable="false"
+          />
+        )}
+        <span>
+          {selectedCardTargetBox
+            ? `Confirmar · ${selectedCardTargetBox.box_name}`
+            : 'Confirmar'}
+        </span>
       </button>
-      <button type="button" disabled={busy} onClick={() => setShowChangeBoxPicker(false)} className={SECONDARY_BTN}>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => setShowChangeBoxPicker(false)}
+        className={SECONDARY_BTN}
+      >
         Volver
       </button>
     </>
   ) : undefined;
+
+  const cardHeaderTitle = showEstacionamientoPicker
+    ? `${card.box_name || 'Zona'} · Lo saco`
+    : showChangeBoxPicker
+    ? `${card.box_name ? `${card.box_name} · ` : ''}Mover en taller`
+    : isTrabajando
+    ? `${card.box_name} · ${currentEstado.toUpperCase()}`
+    : 'Reservado en zona';
 
   return (
     <BottomSheetFrame
       ariaLabel="Acciones de unidad"
       closeDisabled={busy}
       onClose={onClose}
-      footer={cardPickerFooter}
+      footer={cardFooter}
       header={
         <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
-          {isTrabajando ? `${card.box_name} · ${currentEstado.toUpperCase()}` : 'Reservado en zona'}
+          {cardHeaderTitle}
         </span>
       }
     >
+      <div className="flex flex-wrap items-end justify-center gap-2.5">
+        {card.tractor_plate && (
+          <UnitLicensePlate
+            plate={card.tractor_plate}
+            label="Tractor"
+            size="md"
+            numberValue={card.tractor_n}
+          />
+        )}
+        {card.semi_plate && (
+          <UnitLicensePlate
+            plate={card.semi_plate}
+            label="Semi"
+            size="md"
+            numberValue={card.semi_n}
+          />
+        )}
+      </div>
 
-        <div className="flex flex-wrap items-end justify-center gap-2.5">
-          {card.tractor_plate && (
-            <UnitLicensePlate
-              plate={card.tractor_plate}
-              label="Tractor"
-              size="md"
-              numberValue={card.tractor_n}
+      {entregarAPillText && (
+        <div className="flex items-center justify-center">
+          <span className="inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full border border-amber-600/65 dark:border-amber-400/70 bg-amber-100 dark:bg-amber-950/70 text-xs font-semibold text-[#78350F] dark:text-amber-200">
+            <ArrowRight
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+              className="shrink-0"
             />
-          )}
-          {card.semi_plate && (
-            <UnitLicensePlate
-              plate={card.semi_plate}
-              label="Semi"
-              size="md"
-              numberValue={card.semi_n}
-            />
-          )}
+            <span className="truncate">{entregarAPillText}</span>
+          </span>
         </div>
+      )}
 
-        {(() => {
-          const cardTz = resolveCardTimestampMeta({
-            isHold: false,
-            isReservado: !isTrabajando,
-            isTrabajando,
-            isFinalizado: false,
-            llegadaAt: card.llegada_at,
-            inicioAt: card.inicio_at,
-          });
-          const hasPriorIntervention =
-            !isTrabajando &&
-            Boolean(
-              card.salida_origen_zone &&
-                card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
-                card.salida_previa_at
-            );
-          return (
-            <div className="space-y-2">
-              {card.encargado_nombre && (
-                <div className="flex items-center justify-center">
-                  <CardEncargadoBadge
-                    name={card.encargado_nombre}
-                    confirmed={isCardEncargadoConfirmed({
-                      isHold: false,
-                      encargadoConfirmadoAt: card.encargado_confirmado_at,
-                    })}
-                    theme="auto"
-                    size="sm"
-                  />
-                </div>
-              )}
-              {cardTz.iso && (
-                <div className="flex items-center justify-center">
-                  <CardTimestamp
-                    iso={cardTz.iso}
-                    theme="auto"
-                    size="sm"
-                    label={cardTz.label}
-                    labelTone={cardTz.tone}
-                    icon={cardTz.icon}
-                    title={cardTz.tooltip}
-                  />
-                </div>
-              )}
-              {hasPriorIntervention && card.salida_origen_zone && card.salida_previa_at && (
-                <CardInterventionBadge
-                  theme="auto"
-                  accent="emerald"
-                  density="compact"
-                  locationLabel="ÚLT. INTERVENCIÓN"
-                  locationKind="last_intervention"
-                  zoneName={card.salida_origen_zone}
-                  boxName={card.salida_origen_box}
-                  userName={card.salida_origen_responsable}
-                  timestampMeta={{
-                    iso: card.salida_previa_at,
-                    label: 'FINALIZÓ',
-                    tone: 'success',
-                    icon: 'check',
-                    tooltip: `Finalizó intervención previa en ${card.salida_origen_zone}`,
-                  }}
-                />
-              )}
-            </div>
-          );
-        })()}
+      {!isTrabajando &&
+        card.salida_origen_zone &&
+        card.salida_origen_zone.toLowerCase() !== (card.zone_name || '').toLowerCase() &&
+        card.salida_previa_at && (
+          <CardInterventionBadge
+            theme="auto"
+            accent="emerald"
+            density="compact"
+            locationLabel="ÚLT. INTERVENCIÓN"
+            locationKind="last_intervention"
+            zoneName={card.salida_origen_zone}
+            boxName={card.salida_origen_box}
+            userName={card.salida_origen_responsable}
+            timestampMeta={{
+              iso: card.salida_previa_at,
+              label: 'FINALIZÓ',
+              tone: 'success',
+              icon: 'check',
+              tooltip: `Finalizó intervención previa en ${card.salida_origen_zone}`,
+            }}
+          />
+        )}
 
-        {allCardTasksCompleted && card.tractor_plate && !showChangeBoxPicker && !confirmAction && (
-          <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col items-center text-center gap-2">
+      {allCardTasksCompleted &&
+        card.tractor_plate &&
+        !showChangeBoxPicker &&
+        !showEstacionamientoPicker && (
+          <div className="rounded-2xl bg-slate-50 dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col items-center text-center">
             <UnitQrCode dominioTractor={card.tractor_plate} size={168} />
-            {cardNextDestName && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span>{cardNextDestName}</span>
-              </span>
-            )}
           </div>
         )}
 
-        {confirmAction ? (
-          <div
-            className={`rounded-xl border p-4 space-y-3 ${
-              confirmAction.type === 'finalizar'
-                ? 'bg-red-50 dark:bg-red-950/50 border-red-300 dark:border-red-700'
-                : 'bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700'
-            }`}
-          >
-            <p
-              className={`text-sm font-semibold text-center ${
-                confirmAction.type === 'finalizar'
-                  ? 'text-red-950 dark:text-red-100'
-                  : 'text-slate-900 dark:text-white'
+      {showEstacionamientoPicker ? (
+        <div className="space-y-3">
+          {estacionamientos.length === 0 ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 p-4 text-center text-sm text-amber-950 dark:text-amber-100">
+              No hay playas de estacionamiento disponibles.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {estacionamientos.map((est) => {
+                const isSelected = selectedEstacionamientoId === est.id;
+                return (
+                  <button
+                    key={est.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSelectedEstacionamientoId(est.id)}
+                    aria-pressed={isSelected}
+                    className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left text-base font-semibold flex items-center justify-between gap-2 transition-colors ${FOCUS_RING} ${
+                      isSelected
+                        ? 'border-[#047857] bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-400 text-[#065F46] dark:text-emerald-200 ring-1 ring-[#047857] dark:ring-emerald-400'
+                        : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 text-[#0F172A] dark:text-white'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <MapPin
+                        className="w-4 h-4 shrink-0 text-sky-700 dark:text-sky-300"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        focusable="false"
+                      />
+                      <span className="truncate">{est.nombre}</span>
+                    </span>
+                    {isSelected && (
+                      <Check
+                        className="w-5 h-5 shrink-0 text-[#047857] dark:text-emerald-400"
+                        strokeWidth={2.25}
+                        aria-hidden="true"
+                        focusable="false"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {ownOpenTaskCard && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={completeOwnTaskOnFinish}
+              disabled={busy}
+              onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
+              className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-center gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
+                completeOwnTaskOnFinish
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
+                  : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500'
               }`}
             >
-              {confirmAction.type === 'toggle_estado' &&
-                `¿Confirmás cambiar la posición a ${confirmAction.nextEstado.toUpperCase()} en ${card.box_name}?`}
-              {confirmAction.type === 'change_box' &&
-                `¿Confirmás mover a ${confirmAction.targetBox.box_name} (${confirmAction.nextEstado})?`}
-              {confirmAction.type === 'finalizar' &&
-                `¿Confirmás Finalizar / Salida de Zona para ${card.tractor_plate || card.semi_plate}?`}
-            </p>
-
-            {confirmAction.type === 'finalizar' && ownOpenTaskCard && (
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={completeOwnTaskOnFinish}
-                disabled={busy}
-                onClick={() => setCompleteOwnTaskOnFinish((prev) => !prev)}
-                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-start gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
+              <span
+                aria-hidden="true"
+                className={`w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
                   completeOwnTaskOnFinish
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
-                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500'
+                    ? 'bg-[#047857] border-[#047857] text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
-                    completeOwnTaskOnFinish
-                      ? 'bg-[#047857] border-[#047857] text-white'
-                      : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
-                  }`}
-                >
-                  <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
-                </span>
-                <span className="min-w-0 flex-1 space-y-0.5">
-                  <span className="block text-sm font-semibold text-slate-900 dark:text-white leading-snug">
-                    Marcar mi tarea asignada como hecha
-                  </span>
-                  <span className="block text-xs text-slate-600 dark:text-slate-300">
-                    {completeOwnTaskOnFinish
-                      ? 'Cierra tu tarea junto con Terminado en 1 solo paso.'
-                      : 'Tu tarea seguirá pendiente en esta zona.'}
-                  </span>
-                </span>
-              </button>
-            )}
+                <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
+              </span>
+              <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                {ownOpenTaskCard.encargado_nombre || 'Marcar mi tarea'}
+              </span>
+            </button>
+          )}
 
-            {confirmAction.type === 'finalizar' && otherPendingEncargadosCard.length > 0 && (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-100">
-                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span className="min-w-0">
-                  Se notificará a <strong>{otherPendingEncargadosCard.join(', ')}</strong> para que puedan marcar su tarea como hecha.
-                </span>
-              </div>
-            )}
-
-            {confirmAction.type === 'finalizar' &&
-              card.tractor_plate &&
-              otherPendingEncargadosCard.length === 0 &&
-              (!ownOpenTaskCard || completeOwnTaskOnFinish) && (
-                <div className="rounded-2xl bg-white dark:bg-[#070A0F] border border-slate-200 dark:border-slate-700 p-3 flex flex-col items-center text-center gap-2">
-                  <UnitQrCode dominioTractor={card.tractor_plate} size={160} />
-                  {cardNextDestName && (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
-                      <ArrowRight size={13} strokeWidth={2} aria-hidden="true" focusable="false" />
-                      <span>{cardNextDestName}</span>
-                    </span>
-                  )}
-                </div>
-              )}
-
-            <div className="flex flex-col gap-3">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void executeCardAction()}
-                className={PRIMARY_BTN}
-              >
-                {busy && <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />}
-                <span>
-                  {confirmAction.type === 'finalizar'
-                    ? ownOpenTaskCard && completeOwnTaskOnFinish
-                      ? 'Confirmar y marcar tarea'
-                      : 'Confirmar Salida de Zona'
-                    : 'Confirmar'}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmAction(null)}
-                className={SECONDARY_BTN}
-              >
-                Cancelar
-              </button>
+          {otherPendingEncargadosCard.length > 0 && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
+              <Bell
+                className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0"
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+              />
+              <span className="truncate">
+                Pendiente: <strong>{otherPendingEncargadosCard.join(', ')}</strong>
+              </span>
             </div>
-          </div>
-        ) : showChangeBoxPicker ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              {(['adentro', 'afuera'] as const).map((est) => (
+          )}
+        </div>
+      ) : showChangeBoxPicker ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(['adentro', 'afuera'] as const).map((est) => {
+              const estadoDisabled = selectedCardTargetBox
+                ? !boxAllowsEstado(selectedCardTargetBox, est)
+                : false;
+              return (
                 <button
                   key={est}
                   type="button"
+                  disabled={estadoDisabled}
                   onClick={() => setSelectedEstado(est)}
-                  className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors ${FOCUS_RING} ${
-                    selectedEstado === est
+                  className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${FOCUS_RING} ${
+                    selectedEstado === est && !estadoDisabled
                       ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
                       : 'border-slate-500 dark:border-slate-500 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {est}
                 </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {physicalBoxes.map((box) => {
-                const isSameCurrent = isTrabajando && box.box_id === card.box_id;
-                const allowed = boxAllowsEstado(box, selectedEstado);
-                const active = selectedPickerBoxId === box.box_id;
-                return (
-                  <button
-                    key={box.box_id}
-                    type="button"
-                    disabled={isSameCurrent || !allowed}
-                    onClick={() => setSelectedPickerBoxId(box.box_id)}
-                    className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
-                      active
-                        ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
-                        : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
-                    }`}
-                  >
-                    {formatBoxShortCode(box.box_name)}
-                  </button>
-                );
-              })}
-            </div>
+              );
+            })}
           </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {isTrabajando ? (
-              <>
+          <div className="grid grid-cols-3 gap-2">
+            {physicalBoxes.map((box) => {
+              const isSameCurrentBox = isTrabajando && box.box_id === card.box_id;
+              const oppositeEstado: EstadoBox =
+                currentEstado === 'adentro' ? 'afuera' : 'adentro';
+              const boxUsable = isSameCurrentBox
+                ? boxAllowsEstado(box, oppositeEstado)
+                : boxAllowsEstado(box, 'adentro') || boxAllowsEstado(box, 'afuera');
+              const active = selectedPickerBoxId === box.box_id;
+              return (
                 <button
+                  key={box.box_id}
                   type="button"
-                  disabled={!canToggleEstado}
-                  onClick={() => setConfirmAction({ type: 'toggle_estado', nextEstado })}
-                  className={`w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base inline-flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`}
-                >
-                  <ArrowRightLeft className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>
-                    {canToggleEstado
-                      ? `Cambiar a ${nextEstado === 'afuera' ? 'Afuera' : 'Adentro'}`
-                      : `${nextEstado === 'afuera' ? 'Afuera' : 'Adentro'} no disponible`}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
+                  disabled={!boxUsable}
                   onClick={() => {
-                    setSelectedEstado(currentEstado);
-                    setShowChangeBoxPicker(true);
+                    setSelectedPickerBoxId(box.box_id);
+                    if (isSameCurrentBox) {
+                      setSelectedEstado(oppositeEstado);
+                    } else {
+                      setSelectedEstado((prev) => resolveEstadoForBox(box, prev));
+                    }
                   }}
-                  className={SECONDARY_BTN}
+                  className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
+                    active
+                      ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
+                      : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                  }`}
                 >
-                  Cambiar de Box
+                  {formatBoxShortCode(box.box_name)}
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedEstado('adentro');
-                  setShowChangeBoxPicker(true);
-                }}
-                className={PRIMARY_BTN}
-              >
-                Ingresar a Box
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleToggleNotes()}
-              className={`w-full h-12 rounded-xl border border-slate-500 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 ${FOCUS_RING}`}
-            >
-              <MessageSquare className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-              <span>Notas ({notesCount})</span>
-            </button>
-
-            {renderNotesDrawer()}
-
-            {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
-              <ZoneAsignacionesChecklist
-                asignaciones={card.asignaciones_zona}
-                currentUserId={user.id}
-                interactive
-                isZoneActive
-                busyProcesoId={busyAsignacionId}
-                theme="auto"
-                showHeader={false}
-                onCompleteOwn={async (intervencionId) => {
-                  if (busyAsignacionId) return;
-                  setBusyAsignacionId(intervencionId);
-                  try {
-                    await completarAsignacionProcesoQr(intervencionId);
-                    toast.success('Tu tarea en la zona quedó marcada como hecha.');
-                    await onMutationSuccess();
-                  } catch (err) {
-                    toast.error(
-                      toFriendlyErrorMessage(err, 'No pudimos marcar tu tarea como hecha. Intentá de nuevo.')
-                    );
-                  } finally {
-                    setBusyAsignacionId(null);
-                  }
-                }}
-              />
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setCompleteOwnTaskOnFinish(true);
-                setConfirmAction({ type: 'finalizar' });
-              }}
-              className={`w-full h-12 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base mt-1 inline-flex items-center justify-center transition-transform ${FOCUS_RING}`}
-            >
-              Finalizar / Salida de Zona
-            </button>
+              );
+            })}
           </div>
-        )}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            disabled={estacionamientos.length === 0}
+            onClick={() => {
+              setSelectedEstacionamientoId(estacionamientos[0]?.id || '');
+              setCompleteOwnTaskOnFinish(true);
+              setShowEstacionamientoPicker(true);
+            }}
+            className={PRIMARY_BTN}
+          >
+            Lo saco
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEstado(isTrabajando ? currentEstado : 'adentro');
+              setSelectedPickerBoxId(isTrabajando ? card.box_id || '' : '');
+              setShowChangeBoxPicker(true);
+            }}
+            className={SECONDARY_BTN}
+          >
+            Mover en taller
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleNotes()}
+            className={SECONDARY_BTN}
+          >
+            <MessageSquare
+              className="w-5 h-5"
+              strokeWidth={2}
+              aria-hidden="true"
+              focusable="false"
+            />
+            <span>Notas ({notesCount})</span>
+          </button>
+
+          {renderNotesDrawer()}
+
+          {card.asignaciones_zona && card.asignaciones_zona.length > 0 && (
+            <ZoneAsignacionesChecklist
+              asignaciones={card.asignaciones_zona}
+              currentUserId={user.id}
+              interactive
+              isZoneActive
+              busyProcesoId={busyAsignacionId}
+              theme="auto"
+              showHeader={false}
+              onCompleteOwn={async (intervencionId) => {
+                if (busyAsignacionId) return;
+                setBusyAsignacionId(intervencionId);
+                try {
+                  await completarAsignacionProcesoQr(intervencionId);
+                  toast.success('Tu tarea en la zona quedó marcada como hecha.');
+                  await onMutationSuccess();
+                } catch (err) {
+                  toast.error(
+                    toFriendlyErrorMessage(
+                      err,
+                      'No pudimos marcar tu tarea como hecha. Intentá de nuevo.'
+                    )
+                  );
+                } finally {
+                  setBusyAsignacionId(null);
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
     </BottomSheetFrame>
   );
 };

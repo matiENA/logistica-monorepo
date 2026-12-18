@@ -276,7 +276,8 @@ const llegadaSchema = zod_1.z.object({
     notaTexto: zod_1.z.string().max(1000).nullable().optional(),
     notaUsuarioId: zod_1.z.string().uuid().nullable().optional(),
 });
-const patchProcesoSchema = zod_1.z.object({
+const patchProcesoSchema = zod_1.z
+    .object({
     boxId: zod_1.z.string().uuid().optional(),
     zoneId: zod_1.z.string().uuid().optional(),
     estado: zod_1.z.enum(['adentro', 'afuera']).nullable().optional(),
@@ -285,6 +286,7 @@ const patchProcesoSchema = zod_1.z.object({
     encargadoId: zod_1.z.string().uuid().nullable().optional(),
     encargadosIds: zod_1.z.array(zod_1.z.string().uuid()).optional(),
     completarMiTarea: zod_1.z.boolean().optional(),
+    estacionamientoId: zod_1.z.string().uuid('Zona de estacionamiento inválida.').nullable().optional(),
     action: zod_1.z.enum([
         'INICIAR',
         'FINALIZAR',
@@ -297,7 +299,8 @@ const patchProcesoSchema = zod_1.z.object({
         'REINTEGRAR_A_PREASIGNADO',
         'ARCHIVAR',
     ]).optional(),
-});
+})
+    .refine((d) => !d.estacionamientoId || d.action === 'FINALIZAR', 'estacionamientoId solo se admite junto con action=FINALIZAR.');
 const notaSchema = zod_1.z.object({
     usuarioId: zod_1.z.string().uuid().nullable().optional(),
     usuario_id: zod_1.z.string().uuid().nullable().optional(),
@@ -380,15 +383,6 @@ const qrAltaCircuitoSchema = zod_1.z
     estacionamientoId: zod_1.z.string().uuid('Zona de estacionamiento inválida.').nullable().optional(),
 })
     .refine((d) => !(d.registrarLlegadaZona && d.estacionamientoId), 'No se puede registrar llegada a zona y estacionamiento en simultáneo.');
-const qrSalidaSchema = zod_1.z.object({
-    dominioTractor: zod_1.z
-        .string()
-        .trim()
-        .min(3, 'Dominio de tractor inválido.')
-        .max(32, 'Dominio de tractor demasiado largo.'),
-    tipo: zod_1.z.enum(['zona']).optional().default('zona'),
-    completarMiTarea: zod_1.z.boolean().optional(),
-});
 const qrEntregarSchema = zod_1.z.object({
     dominioTractor: zod_1.z
         .string()
@@ -698,13 +692,13 @@ function createPlaneacionRouter(io) {
                 : null;
             const effectiveEtag = includeCatalog
                 ? validZoneId
-                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v16-${validZoneId}"`
-                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v16"`
+                    ? `${snapshot.coordEtag.slice(0, -1)}-coord-v18-${validZoneId}"`
+                    : `${snapshot.coordEtag.slice(0, -1)}-coord-v18"`
                 : lite
                     ? includeTimelines
-                        ? `${lite.etag.slice(0, -1)}-taller-v18-${sectorZoneId}"`
-                        : `${lite.etag.slice(0, -1)}-qr-v18-${sectorZoneId}"`
-                    : `${snapshot.etag.slice(0, -1)}-taller-v17"`;
+                        ? `${lite.etag.slice(0, -1)}-taller-v19-${sectorZoneId}"`
+                        : `${lite.etag.slice(0, -1)}-qr-v19-${sectorZoneId}"`
+                    : `${snapshot.etag.slice(0, -1)}-taller-v18"`;
             const clientEtag = req.headers['if-none-match'];
             if (clientEtag && clientEtag === effectiveEtag) {
                 res.status(304).end();
@@ -720,6 +714,7 @@ function createPlaneacionRouter(io) {
                     ...(includeTimelines ? { circuitos_timelines: lite.circuitos_timelines } : {}),
                     taller_zone_map: lite.taller_zone_map,
                     zonas_destino: lite.zonas_destino,
+                    estacionamientos: lite.estacionamientos,
                     updatedAt: snapshot.updatedAt,
                 });
                 return;
@@ -963,76 +958,6 @@ function createPlaneacionRouter(io) {
         }
         catch (err) {
             sendRouteError(res, err, 'Error registrando llegada a zona por QR');
-        }
-    });
-    router.post('/qr/salida', async (req, res) => {
-        const actor = await requireEncargadoZonaAuth(req, res, 'registrar salida de zona por QR');
-        if (!actor)
-            return;
-        const parsed = qrSalidaSchema.safeParse(req.body || {});
-        if (!parsed.success) {
-            res.status(400).json({
-                success: false,
-                error: formatZodError(parsed.error, 'Dominio de tractor inválido.'),
-            });
-            return;
-        }
-        try {
-            const result = await hotRamBaseService_js_1.hotRamBaseService.finalizarEnZonaPorDominioQr(parsed.data.dominioTractor, actor.zone_id, actor.userId, {
-                completarMiTarea: parsed.data.completarMiTarea,
-            });
-            const u = (result.updated || {});
-            const notifyEncargadoIds = Array.isArray(u.notifyEncargadoIds) ? u.notifyEncargadoIds : [];
-            const pendingTasksByEncargado = u.pendingTasksByEncargado && typeof u.pendingTasksByEncargado === 'object'
-                ? u.pendingTasksByEncargado
-                : {};
-            const terminadoNotification = notifyEncargadoIds.length > 0 && u.terminadoNotificationContext
-                ? pushNotificationService.buildTerminadoPendingTaskMessage(u.terminadoNotificationContext)
-                : null;
-            io.emit('planeacion_board_updated', {
-                action: 'FINALIZAR',
-                procesoId: result.proceso_id,
-                circuitoId: result.circuito_id,
-                ...(notifyEncargadoIds.length > 0
-                    ? {
-                        notifyEncargadoIds,
-                        pendingTasksByEncargado,
-                        ...(terminadoNotification ? { terminadoNotification } : {}),
-                    }
-                    : {}),
-                updatedAt: Date.now(),
-            });
-            if (notifyEncargadoIds.length > 0 && u.terminadoNotificationContext) {
-                pushNotificationService
-                    .notifyTerminadoPendingEncargados(notifyEncargadoIds, u.terminadoNotificationContext)
-                    .catch((pushErr) => {
-                    console.warn('⚠️ [Push FCM] Fallo asíncrono en QR FINALIZAR:', pushErr?.message || pushErr);
-                });
-            }
-            io.emit('unidad_salida_hold', {
-                procesoId: result.proceso_id,
-                unidadId: u.unidad_id || null,
-                tractorId: u.tractor_id || null,
-                semiId: u.semi_id || null,
-                origenBox: u.box_name || result.zone_name || 'Zona previa',
-                salidaAt: u.salida_at || new Date().toISOString(),
-                ultimaTarea: u.ultima_tarea || null,
-                pendingHold: u.pending_hold || null,
-                updatedAt: Date.now(),
-            });
-            res.json({
-                success: true,
-                tipo: parsed.data.tipo,
-                proceso_id: result.proceso_id,
-                circuito_id: result.circuito_id,
-                zone_id: result.zone_id,
-                zone_name: result.zone_name,
-                salida_at: u.salida_at || new Date().toISOString(),
-                mi_tarea_completada: Boolean(u.mi_tarea_completada),
-            });
-        }
-        catch (err) {
-            sendRouteError(res, err, 'Error registrando salida de zona por QR');
         }
     });
     router.post('/qr/entregar', async (req, res) => {
@@ -1451,6 +1376,9 @@ function createPlaneacionRouter(io) {
                 ...(isLocalZoneAction && updatedRecord.zone_id ? { zoneId: updatedRecord.zone_id } : {}),
                 ...(parsed.data.action === 'FINALIZAR' && updatedRecord.circuito_id
                     ? { circuitoId: updatedRecord.circuito_id }
+                    : {}),
+                ...(updatedRecord.estacionamiento?.estacionamiento_id
+                    ? { estacionamientoId: updatedRecord.estacionamiento.estacionamiento_id }
                     : {}),
                 ...(notifyEncargadoIds.length > 0
                     ? {

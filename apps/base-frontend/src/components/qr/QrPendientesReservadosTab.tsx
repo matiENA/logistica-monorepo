@@ -182,6 +182,7 @@ export const QrPendientesReservadosTab: React.FC<QrPendientesReservadosTabProps>
                     theme="auto"
                     size="sm"
                     minimalRepose
+                    stackDateBelow
                     title={tzMeta.tooltip}
                   />
                 )}

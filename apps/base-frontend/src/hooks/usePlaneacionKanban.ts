@@ -16,7 +16,7 @@ import type {
   PlaneacionHold,
   ProcesoNota,
 } from '../types/planeacion';
-import { resolveCardResponsable } from '../utils/cardStatusMeta';
+import { hasOpenZoneAsignaciones, resolveCardResponsable } from '../utils/cardStatusMeta';
 
 export type PlaneacionTabMode = 'activos' | 'finalizados';
 export type SortDirection = 'desc' | 'asc';
@@ -272,6 +272,7 @@ export function usePlaneacionKanban(enabled = true) {
         estacionamiento_id: h.estacionamiento_id ?? null,
         estacionamiento_nombre: h.estacionamiento_nombre ?? null,
         estacionado_at: h.estacionado_at ?? null,
+        estacionado_por_nombre: h.estacionado_por_nombre ?? null,
         ubicacion_interrumpida: Boolean(h.ubicacion_interrumpida),
         entrega_en_camino: Boolean(h.entrega_en_camino),
         entregado_at: h.entregado_at ?? null,
@@ -284,7 +285,15 @@ export function usePlaneacionKanban(enabled = true) {
   }, [holds, activos]);
 
   const sourceCards = useMemo(() => {
-    return activeTab === 'activos' ? [...activos, ...holdCards] : finalizados;
+    if (activeTab !== 'activos') return finalizados;
+    // Unidades finalizadas y sacadas a estacionamiento salen de FINALIZÓ salvo que queden tareas abiertas en la zona.
+    const zoneActivos = activos.filter((a) => {
+      const isParkedOut =
+        Boolean(a.salida_at) &&
+        (a.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(a.estacionamiento_nombre));
+      return !(isParkedOut && !hasOpenZoneAsignaciones(a.asignaciones_zona));
+    });
+    return [...zoneActivos, ...holdCards];
   }, [activeTab, activos, holdCards, finalizados]);
 
   // Filtrado multi-criterio en memoria (patentes, box, zona, ute, usuarios)
@@ -458,6 +467,7 @@ export function usePlaneacionKanban(enabled = true) {
         estacionamiento_id: circ.estacionamiento_id ?? null,
         estacionamiento_nombre: circ.estacionamiento_nombre ?? null,
         estacionado_at: circ.estacionado_at ?? null,
+        estacionado_por_nombre: circ.estacionado_por_nombre ?? null,
         ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
         cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
         created_at: circ.ingreso_at,
@@ -488,6 +498,13 @@ export function usePlaneacionKanban(enabled = true) {
         if (a.circuito_id) representedCircIds.add(a.circuito_id);
         registerAsset(representedAssets, a);
         const lastNote = a.notes && a.notes.length > 0 ? a.notes[a.notes.length - 1] : null;
+        const isParked =
+          a.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(a.estacionamiento_nombre);
+        const resolvedResponsable = resolveCardResponsable({
+          encargadoNombre: a.encargado_nombre,
+          usuariosNombres: a.usuarios_nombres,
+          ubicacionResponsable: a.ubicacion_responsable,
+        });
         return {
           key: `idle_fin_${a.proceso_id}`,
           tier: 'TERMINADO' as const,
@@ -510,11 +527,16 @@ export function usePlaneacionKanban(enabled = true) {
           encargado_nombre: a.encargado_nombre ?? null,
           encargado_confirmado_at: a.encargado_confirmado_at ?? null,
           usuarios_nombres: a.usuarios_nombres || [],
-          ubicacion_responsable: resolveCardResponsable({
-            encargadoNombre: a.encargado_nombre,
-            usuariosNombres: a.usuarios_nombres,
-            ubicacionResponsable: a.ubicacion_responsable,
-          }),
+          ubicacion_responsable: isParked
+            ? a.estacionado_por_nombre || resolvedResponsable
+            : resolvedResponsable,
+          estacionamiento_id: a.estacionamiento_id ?? null,
+          estacionamiento_nombre: a.estacionamiento_nombre ?? null,
+          estacionado_at: a.estacionado_at ?? null,
+          estacionado_por_nombre: a.estacionado_por_nombre ?? null,
+          ubicacion_actual_estado: a.ubicacion_actual_estado ?? null,
+          ubicacion_actual_zone: a.ubicacion_actual_zone ?? a.estacionamiento_nombre ?? null,
+          ubicacion_actual_at: a.ubicacion_actual_at ?? a.estacionado_at ?? null,
           timestamp: a.salida_at,
           notes: a.notes || [],
           notes_count: a.notes_count ?? a.notes?.length ?? 0,
@@ -676,10 +698,21 @@ export function usePlaneacionKanban(enabled = true) {
           semi_n: circ.semi_n ?? null,
           modalidad_tracking: circ.modalidad_tracking,
           zone_id: circ.ultima_ubicacion_zone_id ?? null,
-          zone_name: circ.ultima_ubicacion_zone || 'Sin Zona',
+          zone_name: circ.estacionamiento_nombre || circ.ultima_ubicacion_zone || 'Sin Zona',
           box_id: null,
-          box_name: circ.ultima_ubicacion_box || '',
-          ubicacion_responsable: circ.ultima_ubicacion_responsable ?? null,
+          box_name: circ.estacionamiento_nombre ? '' : circ.ultima_ubicacion_box || '',
+          estacionamiento_id: circ.estacionamiento_id ?? null,
+          estacionamiento_nombre: circ.estacionamiento_nombre ?? null,
+          estacionado_at: circ.estacionado_at ?? null,
+          estacionado_por_nombre: circ.estacionado_por_nombre ?? null,
+          ubicacion_actual_estado:
+            circ.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(circ.estacionamiento_nombre)
+              ? 'ESTACIONADO'
+              : null,
+          ubicacion_actual_zone: circ.estacionamiento_nombre || circ.ultima_ubicacion_zone || null,
+          ubicacion_actual_at: circ.estacionado_at || circ.ultima_ubicacion_at || null,
+          ubicacion_responsable:
+            circ.estacionado_por_nombre || circ.ultima_ubicacion_responsable || null,
           ultimo_proceso_interrumpido: Boolean(circ.ultimo_proceso_interrumpido),
           cerrado_por_coordinacion: Boolean(circ.cerrado_por_coordinacion),
           timestamp: circ.ultima_ubicacion_at || circ.ingreso_at,
@@ -888,15 +921,33 @@ export function usePlaneacionKanban(enabled = true) {
         ultima_tarea_at: lastNote?.timestamp || sourceCard.ultima_tarea_at || null,
         en_proceso_activo: false,
         liberado_circuito: true,
-        ubicacion_actual_box: sourceCard.box_name || null,
-        ubicacion_actual_zone: sourceCard.zone_name || null,
-        ubicacion_actual_at: sourceCard.salida_at || nowIso,
-        ubicacion_actual_estado: 'FINALIZADO',
-        ubicacion_responsable: resolveCardResponsable({
-          encargadoNombre: sourceCard.encargado_nombre,
-          usuariosNombres: sourceCard.usuarios_nombres,
-          ubicacionResponsable: sourceCard.ubicacion_responsable,
-        }),
+        ...(() => {
+          const isParked =
+            sourceCard.ubicacion_actual_estado === 'ESTACIONADO' ||
+            Boolean(sourceCard.estacionamiento_nombre);
+          const parkedZone =
+            sourceCard.estacionamiento_nombre || sourceCard.ubicacion_actual_zone || null;
+          const parkedAt =
+            sourceCard.estacionado_at || sourceCard.ubicacion_actual_at || sourceCard.salida_at || nowIso;
+          const fallbackResp = resolveCardResponsable({
+            encargadoNombre: sourceCard.encargado_nombre,
+            usuariosNombres: sourceCard.usuarios_nombres,
+            ubicacionResponsable: sourceCard.ubicacion_responsable,
+          });
+          return {
+            ubicacion_actual_box: isParked ? null : sourceCard.box_name || null,
+            ubicacion_actual_zone: isParked ? parkedZone : sourceCard.zone_name || null,
+            ubicacion_actual_at: isParked ? parkedAt : sourceCard.salida_at || nowIso,
+            ubicacion_actual_estado: (isParked ? 'ESTACIONADO' : 'FINALIZADO') as 'ESTACIONADO' | 'FINALIZADO',
+            ubicacion_responsable: isParked
+              ? sourceCard.estacionado_por_nombre || fallbackResp
+              : fallbackResp,
+            estacionamiento_id: isParked ? sourceCard.estacionamiento_id ?? null : null,
+            estacionamiento_nombre: isParked ? parkedZone : null,
+            estacionado_at: isParked ? parkedAt : null,
+            estacionado_por_nombre: isParked ? sourceCard.estacionado_por_nombre ?? null : null,
+          };
+        })(),
       };
 
       const matchesSameScope = (item: {
@@ -1224,7 +1275,25 @@ export function usePlaneacionKanban(enabled = true) {
         created_at: nowIso,
         updated_at: nowIso,
         en_proceso_activo: false,
-        liberado_circuito: false,
+        ...(() => {
+          const isParked =
+            sourceCirc.ubicacion_actual_estado === 'ESTACIONADO' ||
+            Boolean(sourceCirc.estacionamiento_nombre);
+          return {
+            liberado_circuito: isParked,
+            estacionamiento_id: isParked ? sourceCirc.estacionamiento_id ?? null : null,
+            estacionamiento_nombre: isParked ? sourceCirc.estacionamiento_nombre ?? null : null,
+            estacionado_at: isParked ? sourceCirc.estacionado_at ?? null : null,
+            estacionado_por_nombre: isParked ? sourceCirc.estacionado_por_nombre ?? null : null,
+            ubicacion_actual_zone: isParked ? sourceCirc.estacionamiento_nombre ?? null : null,
+            ubicacion_actual_box: null,
+            ubicacion_actual_at: isParked ? sourceCirc.estacionado_at ?? null : null,
+            ubicacion_actual_estado: isParked ? ('ESTACIONADO' as const) : null,
+            ubicacion_responsable: isParked
+              ? sourceCirc.estacionado_por_nombre || sourceCirc.ultima_ubicacion_responsable || null
+              : null,
+          };
+        })(),
       };
 
       queryClient.setQueryData<BoardResponse>(['planeacion', 'board'], {

@@ -37,6 +37,7 @@ interface CardTimestampProps {
   labelClassName?: string;
   icon?: 'clock' | 'check' | 'none';
   minimalRepose?: boolean;
+  stackDateBelow?: boolean;
   title?: string;
   className?: string;
 }
@@ -65,6 +66,7 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
   labelClassName,
   icon = 'none',
   minimalRepose = false,
+  stackDateBelow = false,
   title,
   className = '',
 }) => {
@@ -129,12 +131,25 @@ export const CardTimestamp: React.FC<CardTimestampProps> = ({
           <span>{label}</span>
         </span>
       )}
-      <span className="inline-flex items-baseline gap-1 font-numeric tabular-nums leading-none shrink-0">
-        <span className={`font-bold ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
-        {showDate && (
-          <span className={`font-medium ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
-        )}
-      </span>
+      {stackDateBelow ? (
+        <span className="relative inline-flex flex-col items-end font-numeric tabular-nums leading-none shrink-0">
+          <span className={`font-bold ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
+          {showDate && (
+            <span
+              className={`absolute right-0 top-full mt-0.5 whitespace-nowrap text-right font-medium ${sizeClasses.date} ${dateColorClass}`}
+            >
+              {parts.date}
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="inline-flex items-baseline gap-1 font-numeric tabular-nums leading-none shrink-0">
+          <span className={`font-bold ${sizeClasses.hour} ${hourColorClass}`}>{parts.hour}</span>
+          {showDate && (
+            <span className={`font-medium ${sizeClasses.date} ${dateColorClass}`}>{parts.date}</span>
+          )}
+        </span>
+      )}
     </span>
   );
 };

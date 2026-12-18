@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Bell,
   Check,
   CheckCircle2,
@@ -13,12 +14,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { QrResolveTractorResult } from '../../services/qrApi';
-import type { EstacionamientoOption } from '../../types/planeacion';
+import type { EstadoBox, EstacionamientoOption, TallerBoxSlot } from '../../types/planeacion';
+import { formatBoxShortCode } from '../../hooks/useQrZoneBoard';
 import {
   UnitLicensePlate,
   sanitizeCircuitoNumeroInput,
 } from '../common/UnitLicensePlate';
 import { splitHourAndDate } from '../common/CardTimestamp';
+import { formatEntregarAPillText } from './QrActionBottomSheet';
 import type { FieldTab } from './QrMobileShell';
 
 export interface PostScanDoneFeedback {
@@ -34,6 +37,7 @@ export interface PostScanDoneFeedback {
 interface QrPostScanViewProps {
   resolved: QrResolveTractorResult;
   zoneLabel: string;
+  boxes: TallerBoxSlot[];
   currentUserId?: string | null;
   submitting: boolean;
   confirmError: string | null;
@@ -46,7 +50,20 @@ interface QrPostScanViewProps {
     estacionamientoNombre?: string | null;
   }) => Promise<void>;
   onConfirmLlegada: () => Promise<void>;
-  onConfirmSalida: (options?: { completarMiTarea?: boolean }) => Promise<void>;
+  onSacarDeZona: (options: {
+    procesoId: string;
+    estacionamientoId: string;
+    estacionamientoNombre: string;
+    completarMiTarea?: boolean;
+  }) => Promise<void>;
+  onMoverEnTaller: (options: {
+    procesoId: string;
+    isTrabajando: boolean;
+    currentBoxId?: string | null;
+    targetBoxId: string;
+    targetBoxName: string;
+    nextEstado: EstadoBox;
+  }) => Promise<void>;
   onConfirmEntrega: (destinoZoneId?: string | null) => Promise<void>;
   onResetScan: () => void;
   onNavigateTab: (tab: FieldTab) => void;
@@ -55,13 +72,14 @@ interface QrPostScanViewProps {
 type PostScanStep =
   | 'choose'
   | 'pick_estacionamiento'
-  | 'confirm_salida'
+  | 'pick_estacionamiento_salida'
+  | 'move_in_taller'
   | 'pick_entrega_zone';
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]';
 
-const PRIMARY_BTN = `w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`;
+const PRIMARY_BTN = `w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] dark:bg-[#047857] dark:hover:bg-[#059669] active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`;
 
 const SECONDARY_BTN = `w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-500 dark:border-slate-500 bg-white dark:bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed text-[#0F172A] dark:text-slate-100 font-semibold text-base flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`;
 
@@ -70,13 +88,15 @@ const GHOST_BTN = `w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-tran
 export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   resolved,
   zoneLabel,
+  boxes,
   currentUserId = null,
   submitting,
   confirmError,
   doneFeedback,
   onConfirmIngreso,
   onConfirmLlegada,
-  onConfirmSalida,
+  onSacarDeZona,
+  onMoverEnTaller,
   onConfirmEntrega,
   onResetScan,
   onNavigateTab,
@@ -87,6 +107,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
     useState<EstacionamientoOption | null>(null);
   const [selectedEntregaZoneId, setSelectedEntregaZoneId] = useState<string | null>(null);
   const [completeOwnTaskOnSalida, setCompleteOwnTaskOnSalida] = useState(true);
+  const [selectedMoveBoxId, setSelectedMoveBoxId] = useState<string>('');
+  const [selectedMoveEstado, setSelectedMoveEstado] = useState<EstadoBox>('adentro');
   const [tractorNInput, setTractorNInput] = useState('');
   const [semiNInput, setSemiNInput] = useState('');
 
@@ -96,6 +118,8 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
     setSelectedEstacionamiento(null);
     setSelectedEntregaZoneId(null);
     setCompleteOwnTaskOnSalida(true);
+    setSelectedMoveBoxId('');
+    setSelectedMoveEstado('adentro');
     setTractorNInput('');
     setSemiNInput('');
   }, [resolved.dominio_normalizado, resolved.circuito_abierto_id]);
@@ -488,9 +512,12 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
     );
   }
 
-  // Caso B: Unidad YA está en Base -> Llegada, Salida o Entrega contextual de mi zona
+  // Caso B: Unidad YA está en Base -> Llegada, Lo saco, Mover en taller o Entrega contextual de mi zona
   const isInMyZone =
     miZona?.estado_en_zona === 'RESERVADO' || miZona?.estado_en_zona === 'TRABAJANDO';
+  const isTrabajandoInMyZone = miZona?.estado_en_zona === 'TRABAJANDO';
+  const currentEstadoInMyZone: EstadoBox = miZona?.estado_box || 'adentro';
+  const currentBoxIdInMyZone = miZona?.box_id || null;
   const isFinishedInMyZone = miZona?.estado_en_zona === 'TERMINADO';
   const isRemoteFinishedInMyZone = miZona?.estado_en_zona === 'TERMINADO_OTRA_ZONA';
   const remoteDoneTime = isRemoteFinishedInMyZone ? splitHourAndDate(miZona?.termino_at) : null;
@@ -500,11 +527,17 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
         (miZona?.asignaciones_zona?.some((a) => a.estado !== 'TERMINADO') ?? false))
   );
   const siguienteDestino = miZona?.siguiente_destino ?? null;
+  const entregarAPillText = formatEntregarAPillText(
+    siguienteDestino,
+    miZona?.entregado_destino_zone_name
+  );
   const deliveredDestinoName =
     miZona?.entregado_destino_zone_name || siguienteDestino?.zone_name || null;
   const isAlreadyDelivered = Boolean(isFinishedInMyZone && miZona?.entregado_at);
   const entregaEntrante = resolved.entrega_entrante ?? null;
   const zonasDisponibles = resolved.zonas_disponibles ?? [];
+  const estacionamientosSalida = resolved.estacionamientos_disponibles ?? [];
+  const physicalBoxes = boxes.filter((b) => b.box_id !== '__SIN_BOX__');
   const openAsignacionesMiZona = (miZona?.asignaciones_zona || []).filter(
     (a) => Boolean(a.encargado_id) && a.estado !== 'TERMINADO' && !a.termino_at
   );
@@ -514,6 +547,342 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
   const otherPendingEncargadosMiZona = openAsignacionesMiZona
     .filter((a) => a.encargado_id !== currentUserId)
     .map((a) => a.encargado_nombre?.trim() || 'Encargado');
+
+  const boxAllowsEstadoPostScan = (
+    box: TallerBoxSlot | null | undefined,
+    est: EstadoBox
+  ): boolean => {
+    if (!box) return true;
+    const permitted =
+      est === 'adentro' ? box.permite_adentro !== false : box.permite_afuera !== false;
+    if (!permitted) return false;
+    const maxPorEstado = box.max_por_estado ?? 2;
+    const list = est === 'adentro' ? box.adentro : box.afuera;
+    const occupiedOther = list.filter((c) => c.proceso_id !== miZona?.proceso_id).length;
+    return occupiedOther < maxPorEstado;
+  };
+
+  if (isInMyZone && step === 'pick_estacionamiento_salida' && miZona?.proceso_id) {
+    return (
+      <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs flex flex-col max-h-[calc(100dvh-10.5rem)]">
+        <div className="shrink-0 px-4 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex flex-row flex-wrap items-end justify-center gap-2">
+            <UnitLicensePlate
+              plate={displayDominio}
+              label="Tractor"
+              size="sm"
+              numberValue={resolved.tractor_n}
+            />
+            {hasSemiAsset && resolved.semi_dominio && (
+              <UnitLicensePlate
+                plate={resolved.semi_dominio}
+                label="Semi"
+                size="sm"
+                numberValue={resolved.semi_n}
+              />
+            )}
+          </div>
+          {entregarAPillText && (
+            <div className="flex items-center justify-center">
+              <span className="inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full border border-amber-600/65 dark:border-amber-400/70 bg-amber-100 dark:bg-amber-950/70 text-xs font-semibold text-[#78350F] dark:text-amber-200">
+                <ArrowRight
+                  size={14}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                  className="shrink-0"
+                />
+                <span className="truncate">{entregarAPillText}</span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+          {estacionamientosSalida.length === 0 ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 p-4 text-center text-sm text-amber-950 dark:text-amber-100">
+              No hay playas de estacionamiento disponibles.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {estacionamientosSalida.map((est) => {
+                const isSelected = selectedEstacionamiento?.id === est.id;
+                return (
+                  <button
+                    key={est.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setSelectedEstacionamiento(est)}
+                    aria-pressed={isSelected}
+                    className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left text-base font-semibold flex items-center justify-between gap-2 transition-colors ${FOCUS_RING} ${
+                      isSelected
+                        ? 'border-[#047857] bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-400 text-[#065F46] dark:text-emerald-200 ring-1 ring-[#047857] dark:ring-emerald-400'
+                        : 'border-slate-500 dark:border-slate-500 bg-white dark:bg-[#0B1018] hover:bg-slate-50 dark:hover:bg-slate-800/80 text-[#0F172A] dark:text-white'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <MapPin
+                        className="w-4 h-4 shrink-0 text-sky-700 dark:text-sky-300"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        focusable="false"
+                      />
+                      <span className="truncate">{est.nombre}</span>
+                    </span>
+                    {isSelected && (
+                      <Check
+                        className="w-5 h-5 shrink-0 text-[#047857] dark:text-emerald-400"
+                        strokeWidth={2.25}
+                        aria-hidden="true"
+                        focusable="false"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {ownOpenTaskMiZona && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={completeOwnTaskOnSalida}
+              disabled={submitting}
+              onClick={() => setCompleteOwnTaskOnSalida((prev) => !prev)}
+              className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-center gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
+                completeOwnTaskOnSalida
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
+                  : 'bg-white dark:bg-[#070A0F] border-slate-500 dark:border-slate-500'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
+                  completeOwnTaskOnSalida
+                    ? 'bg-[#047857] border-[#047857] text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
+                }`}
+              >
+                <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
+              </span>
+              <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                {ownOpenTaskMiZona.encargado_nombre || 'Marcar mi tarea'}
+              </span>
+            </button>
+          )}
+
+          {otherPendingEncargadosMiZona.length > 0 && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
+              <Bell
+                className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0"
+                strokeWidth={2}
+                aria-hidden="true"
+                focusable="false"
+              />
+              <span className="truncate">
+                Pendiente: <strong>{otherPendingEncargadosMiZona.join(', ')}</strong>
+              </span>
+            </div>
+          )}
+
+          {renderErrorAlert()}
+        </div>
+
+        <div className="shrink-0 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={!selectedEstacionamiento || submitting}
+            onClick={() =>
+              selectedEstacionamiento &&
+              miZona.proceso_id &&
+              void onSacarDeZona({
+                procesoId: miZona.proceso_id,
+                estacionamientoId: selectedEstacionamiento.id,
+                estacionamientoNombre: selectedEstacionamiento.nombre,
+                completarMiTarea: Boolean(ownOpenTaskMiZona && completeOwnTaskOnSalida),
+              })
+            }
+            className={PRIMARY_BTN}
+          >
+            {submitting ? (
+              <>
+                <Loader2
+                  className="w-5 h-5 animate-spin"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                />
+                <span>Confirmando...</span>
+              </>
+            ) : (
+              <span>Confirmar</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setStep('choose')}
+            className={SECONDARY_BTN}
+          >
+            Volver
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isInMyZone && step === 'move_in_taller' && miZona?.proceso_id) {
+    const selectedTargetBox =
+      physicalBoxes.find((b) => b.box_id === selectedMoveBoxId) || null;
+    const isNoOpMove = Boolean(
+      isTrabajandoInMyZone &&
+        selectedTargetBox &&
+        selectedTargetBox.box_id === currentBoxIdInMyZone &&
+        selectedMoveEstado === currentEstadoInMyZone
+    );
+
+    return (
+      <div className="bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-xs flex flex-col max-h-[calc(100dvh-10.5rem)]">
+        <div className="shrink-0 px-4 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800 flex flex-row flex-wrap items-end justify-center gap-2">
+          <UnitLicensePlate
+            plate={displayDominio}
+            label="Tractor"
+            size="sm"
+            numberValue={resolved.tractor_n}
+          />
+          {hasSemiAsset && resolved.semi_dominio && (
+            <UnitLicensePlate
+              plate={resolved.semi_dominio}
+              label="Semi"
+              size="sm"
+              numberValue={resolved.semi_n}
+            />
+          )}
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(['adentro', 'afuera'] as const).map((est) => {
+              const estadoDisabled = selectedTargetBox
+                ? !boxAllowsEstadoPostScan(selectedTargetBox, est)
+                : false;
+              return (
+                <button
+                  key={est}
+                  type="button"
+                  disabled={submitting || estadoDisabled}
+                  onClick={() => setSelectedMoveEstado(est)}
+                  className={`h-12 rounded-xl border text-base font-semibold capitalize transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${FOCUS_RING} ${
+                    selectedMoveEstado === est && !estadoDisabled
+                      ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
+                      : 'border-slate-500 dark:border-slate-500 text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {est}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {physicalBoxes.map((box) => {
+              const isSameCurrent =
+                isTrabajandoInMyZone && box.box_id === currentBoxIdInMyZone;
+              const oppositeEstado: EstadoBox =
+                currentEstadoInMyZone === 'adentro' ? 'afuera' : 'adentro';
+              const boxUsable = isSameCurrent
+                ? boxAllowsEstadoPostScan(box, oppositeEstado)
+                : boxAllowsEstadoPostScan(box, 'adentro') ||
+                  boxAllowsEstadoPostScan(box, 'afuera');
+              const active = selectedMoveBoxId === box.box_id;
+              return (
+                <button
+                  key={box.box_id}
+                  type="button"
+                  disabled={submitting || !boxUsable}
+                  onClick={() => {
+                    setSelectedMoveBoxId(box.box_id);
+                    if (isSameCurrent) {
+                      setSelectedMoveEstado(oppositeEstado);
+                    } else if (!boxAllowsEstadoPostScan(box, selectedMoveEstado)) {
+                      const fallback: EstadoBox =
+                        selectedMoveEstado === 'adentro' ? 'afuera' : 'adentro';
+                      if (boxAllowsEstadoPostScan(box, fallback)) {
+                        setSelectedMoveEstado(fallback);
+                      }
+                    }
+                  }}
+                  className={`min-h-[52px] rounded-xl border disabled:opacity-35 disabled:cursor-not-allowed font-numeric font-bold text-base transition-colors ${FOCUS_RING} ${
+                    active
+                      ? 'border-[#047857] bg-[#047857] text-white dark:border-emerald-400'
+                      : 'border-slate-500 dark:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0F172A] dark:text-white'
+                  }`}
+                >
+                  {formatBoxShortCode(box.box_name)}
+                </button>
+              );
+            })}
+          </div>
+
+          {renderErrorAlert()}
+        </div>
+
+        <div className="shrink-0 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={
+              !selectedTargetBox ||
+              isNoOpMove ||
+              !boxAllowsEstadoPostScan(selectedTargetBox, selectedMoveEstado) ||
+              submitting
+            }
+            onClick={() =>
+              selectedTargetBox &&
+              miZona.proceso_id &&
+              void onMoverEnTaller({
+                procesoId: miZona.proceso_id,
+                isTrabajando: isTrabajandoInMyZone,
+                currentBoxId: currentBoxIdInMyZone,
+                targetBoxId: selectedTargetBox.box_id,
+                targetBoxName: selectedTargetBox.box_name,
+                nextEstado: selectedMoveEstado,
+              })
+            }
+            className={PRIMARY_BTN}
+          >
+            {submitting ? (
+              <>
+                <Loader2
+                  className="w-5 h-5 animate-spin"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                />
+                <span>Moviendo...</span>
+              </>
+            ) : (
+              <span>
+                {selectedTargetBox
+                  ? `Confirmar · ${selectedTargetBox.box_name}`
+                  : 'Confirmar'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setStep('choose')}
+            className={SECONDARY_BTN}
+          >
+            Volver
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Selector de zona de entrega con scroll interno + CTA fijo abajo (Crop 4 Figma)
   if (isFinishedInMyZone && step === 'pick_entrega_zone') {
@@ -618,10 +987,26 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
 
       {/* Estado contextual mínimo (badge ancho con ligero gutter solo cuando identifica otra zona / entrega / estacionamiento) */}
       {isInMyZone ? (
-        <div className="text-center text-sm font-semibold text-slate-900 dark:text-white">
-          {miZona?.estado_en_zona === 'TRABAJANDO'
-            ? `${miZona.box_name || 'Box'}${miZona.estado_box ? ` · ${miZona.estado_box.toUpperCase()}` : ''}`
-            : `Acercándose a ${miZona?.zone_name || zoneLabel}`}
+        <div className="text-center space-y-2">
+          <div className="text-sm font-semibold text-slate-900 dark:text-white">
+            {miZona?.estado_en_zona === 'TRABAJANDO'
+              ? `${miZona.box_name || 'Box'}${miZona.estado_box ? ` · ${miZona.estado_box.toUpperCase()}` : ''}`
+              : `Acercándose a ${miZona?.zone_name || zoneLabel}`}
+          </div>
+          {entregarAPillText && (
+            <div className="flex items-center justify-center">
+              <span className="inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full border border-amber-600/65 dark:border-amber-400/70 bg-amber-100 dark:bg-amber-950/70 text-xs font-semibold text-[#78350F] dark:text-amber-200">
+                <ArrowRight
+                  size={14}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  focusable="false"
+                  className="shrink-0"
+                />
+                <span className="truncate">{entregarAPillText}</span>
+              </span>
+            </div>
+          )}
         </div>
       ) : isFinishedInMyZone ? (
         <div className="text-center space-y-1">
@@ -690,95 +1075,45 @@ export const QrPostScanView: React.FC<QrPostScanViewProps> = ({
       {renderErrorAlert()}
 
       {isInMyZone ? (
-        step === 'confirm_salida' ? (
-          <div className="space-y-3">
-            {ownOpenTaskMiZona && (
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={completeOwnTaskOnSalida}
-                disabled={submitting}
-                onClick={() => setCompleteOwnTaskOnSalida((prev) => !prev)}
-                className={`w-full min-h-[48px] text-left rounded-xl p-3 border flex items-center gap-3 transition-all active:scale-[0.99] ${FOCUS_RING} ${
-                  completeOwnTaskOnSalida
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-600/70 dark:border-emerald-400/75'
-                    : 'bg-white dark:bg-[#070A0F] border-slate-500 dark:border-slate-500'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`w-[22px] h-[22px] rounded border-2 shrink-0 inline-flex items-center justify-center ${
-                    completeOwnTaskOnSalida
-                      ? 'bg-[#047857] border-[#047857] text-white'
-                      : 'bg-white dark:bg-slate-900 border-slate-500 dark:border-slate-500 text-transparent'
-                  }`}
-                >
-                  <Check size={15} strokeWidth={2} aria-hidden="true" focusable="false" />
-                </span>
-                <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                  {ownOpenTaskMiZona.encargado_nombre || 'Marcar mi tarea'}
-                </span>
-              </button>
-            )}
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            disabled={
+              submitting ||
+              estacionamientosSalida.length === 0 ||
+              !miZona?.proceso_id
+            }
+            onClick={() => {
+              setSelectedEstacionamiento(estacionamientosSalida[0] ?? null);
+              setCompleteOwnTaskOnSalida(true);
+              setStep('pick_estacionamiento_salida');
+            }}
+            className={PRIMARY_BTN}
+          >
+            <span>Lo saco</span>
+          </button>
 
-            {otherPendingEncargadosMiZona.length > 0 && (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/70 px-3 py-2 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
-                <Bell className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
-                <span className="truncate">
-                  Pendiente: <strong>{otherPendingEncargadosMiZona.join(', ')}</strong>
-                </span>
-              </div>
-            )}
+          <button
+            type="button"
+            disabled={submitting || !miZona?.proceso_id || physicalBoxes.length === 0}
+            onClick={() => {
+              setSelectedMoveEstado(
+                isTrabajandoInMyZone ? currentEstadoInMyZone : 'adentro'
+              );
+              setSelectedMoveBoxId(
+                isTrabajandoInMyZone ? currentBoxIdInMyZone || '' : ''
+              );
+              setStep('move_in_taller');
+            }}
+            className={SECONDARY_BTN}
+          >
+            <span>Mover en taller</span>
+          </button>
 
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() =>
-                void onConfirmSalida({
-                  completarMiTarea: Boolean(ownOpenTaskMiZona && completeOwnTaskOnSalida),
-                })
-              }
-              className={PRIMARY_BTN}
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} aria-hidden="true" focusable="false" />
-                  <span>Confirmando...</span>
-                </>
-              ) : (
-                <span>Confirmar salida</span>
-              )}
-            </button>
-
-            <button type="button" disabled={submitting} onClick={() => setStep('choose')} className={GHOST_BTN}>
-              Cancelar
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={() => setStep('confirm_salida')}
-              className={`w-full min-h-[50px] px-4 py-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] border border-transparent text-white font-semibold text-base flex items-center justify-center gap-2 transition-transform ${FOCUS_RING}`}
-            >
-              <span>Salida de {zoneLabel}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onNavigateTab(miZona?.estado_en_zona === 'TRABAJANDO' ? 'boxes' : 'pendientes')
-              }
-              className={SECONDARY_BTN}
-            >
-              {miZona?.estado_en_zona === 'TRABAJANDO' ? 'Ver en Boxes' : 'Ver en Pendientes'}
-            </button>
-
-            <button type="button" onClick={onResetScan} className={GHOST_BTN}>
-              Cancelar
-            </button>
-          </div>
-        )
+          <button type="button" onClick={onResetScan} className={GHOST_BTN}>
+            Cancelar
+          </button>
+        </div>
       ) : isFinishedInMyZone ? (
         <div className="flex flex-col gap-2.5">
           {!isAlreadyDelivered && siguienteDestino ? (

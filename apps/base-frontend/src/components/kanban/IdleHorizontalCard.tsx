@@ -327,26 +327,28 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     (item.tier === 'SIN_ASIGNACION' && Boolean(item.ubicacion_actual_zone));
   const useInterventionBadge = hasPriorOrOtherIntervention || isFinalizadoTier || isApproaching;
 
-  const interventionAccent: InterventionBadgeAccent = isFinalizadoTier
-    ? resolveFinalizadoBadgeAccent({})
-    : isApproaching
+  const interventionAccent: InterventionBadgeAccent = isApproaching
     ? 'sky'
     : isUnfinalizedPreasignado
     ? 'amber'
     : isEstacionado
     ? 'sky'
+    : isFinalizadoTier
+    ? resolveFinalizadoBadgeAccent({})
     : item.ultimo_proceso_interrumpido
     ? 'danger'
     : isFreedPreasignado
     ? 'emerald'
     : 'neutral';
 
-  const interventionUserName = resolveCardResponsable({
-    encargadoNombre: item.encargado_nombre,
-    usuariosNombres: item.usuarios_nombres,
-    ubicacionResponsable: item.ubicacion_responsable,
-    preferUbicacion: !isFinalizadoTier,
-  });
+  const interventionUserName = isEstacionado
+    ? item.estacionado_por_nombre || item.ubicacion_responsable || null
+    : resolveCardResponsable({
+        encargadoNombre: item.encargado_nombre,
+        usuariosNombres: item.usuarios_nombres,
+        ubicacionResponsable: item.ubicacion_responsable,
+        preferUbicacion: !isFinalizadoTier,
+      });
 
   const statusDotClass =
     generalStatus.status === 'INTERRUMPIDO'
@@ -665,14 +667,15 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
     : latestNote?.usuario || item.ultima_tarea_usuario || null;
   const previewTimestamp = latestNote?.timestamp || item.ultima_tarea_at || null;
 
-  const displayZone =
-    item.tier === 'SIN_ASIGNACION'
-      ? item.ubicacion_actual_zone || 'Sin asignar'
-      : item.tier === 'PREASIGNADO' && (item.ubicacion_actual_zone || item.salida_origen_zone)
-      ? item.ubicacion_actual_zone || item.salida_origen_zone || 'Sin Zona'
-      : item.tier === 'PREASIGNADO' && item.preasignado_zones && item.preasignado_zones.length > 1
-      ? `${item.preasignado_zones[0]} (+${item.preasignado_zones.length - 1})`
-      : item.zone_name || 'Sin Zona';
+  const displayZone = isEstacionado
+    ? item.estacionamiento_nombre || item.ubicacion_actual_zone || item.zone_name || 'Estacionamiento'
+    : item.tier === 'SIN_ASIGNACION'
+    ? item.ubicacion_actual_zone || 'Sin asignar'
+    : item.tier === 'PREASIGNADO' && (item.ubicacion_actual_zone || item.salida_origen_zone)
+    ? item.ubicacion_actual_zone || item.salida_origen_zone || 'Sin Zona'
+    : item.tier === 'PREASIGNADO' && item.preasignado_zones && item.preasignado_zones.length > 1
+    ? `${item.preasignado_zones[0]} (+${item.preasignado_zones.length - 1})`
+    : item.zone_name || 'Sin Zona';
 
   const displayBox =
     item.tier === 'SIN_ASIGNACION'
@@ -953,6 +956,8 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-slate-400/80 bg-white/80 text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[156px] truncate ${
                     generalStatus.status === 'INTERRUMPIDO'
                       ? 'text-[#B91C1C] border-[#DC2626]/50 bg-[#FEE2E2]/85'
+                      : generalStatus.status === 'ESTACIONADO'
+                      ? 'text-[#075985] border-sky-700/50 bg-sky-100/90'
                       : isFreedPreasignado
                       ? 'text-[#065F46] border-emerald-700/45'
                       : isReservado
@@ -976,6 +981,8 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-slate-400/80 bg-white/80 text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${
                       generalStatus.status === 'INTERRUMPIDO'
                         ? 'text-[#B91C1C] border-[#DC2626]/50 bg-[#FEE2E2]/85'
+                        : generalStatus.status === 'ESTACIONADO'
+                        ? 'text-[#075985] border-sky-700/50 bg-sky-100/90'
                         : isFreedPreasignado
                         ? 'text-[#065F46] border-emerald-700/45'
                         : isReservado
@@ -1003,7 +1010,7 @@ const IdleHorizontalCardImpl: React.FC<IdleHorizontalCardProps> = ({
               <CardInterventionBadge
                 theme="light"
                 accent={interventionAccent}
-                hideHeader={isEstacionado}
+                hideHeader={isEstacionado && generalStatus.status === 'ESTACIONADO'}
                 locationLabel={locationMeta.shortLabel}
                 locationKind={
                   isApproaching

@@ -66,6 +66,7 @@ export interface SiguienteDestinoStep {
   zone_id: string;
   zone_name: string;
   orden: number | null;
+  encargado_nombre?: string | null;
 }
 
 export interface ZoneAsignacionItem {
@@ -136,6 +137,7 @@ export interface PlaneacionHold {
   estacionamiento_id?: string | null;
   estacionamiento_nombre?: string | null;
   estacionado_at?: string | null;
+  estacionado_por_nombre?: string | null;
   ubicacion_interrumpida?: boolean;
   cerrado_por_coordinacion?: boolean;
   entrega_en_camino?: boolean;
@@ -204,6 +206,7 @@ export interface PlaneacionCard {
   estacionamiento_id?: string | null;
   estacionamiento_nombre?: string | null;
   estacionado_at?: string | null;
+  estacionado_por_nombre?: string | null;
   ubicacion_interrumpida?: boolean;
   entregado_at?: string | null;
   entregado_por_nombre?: string | null;
@@ -401,6 +404,7 @@ export interface IdleDockItem {
   estacionamiento_id?: string | null;
   estacionamiento_nombre?: string | null;
   estacionado_at?: string | null;
+  estacionado_por_nombre?: string | null;
   encargado_nombre?: string | null;
   encargado_confirmado_at?: string | null;
   usuarios_nombres?: string[];
@@ -452,6 +456,7 @@ export interface BoardResponse {
   catalog: PlaneacionCatalog;
   taller_zone_map?: TallerZoneRenderMap | null;
   zonas_destino?: Array<{ id: string; zone_name: string }>;
+  estacionamientos?: EstacionamientoOption[];
   updatedAt: number;
 }
 

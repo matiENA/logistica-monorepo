@@ -200,6 +200,15 @@ export function resolveCardTimestampMeta(params: {
   fallbackTimestamp?: string | null;
 }): CardTimestampMeta {
   if (params.isFinalizado) {
+    if (params.ubicacionActualEstado === 'ESTACIONADO' && params.ubicacionActualAt) {
+      return {
+        iso: params.ubicacionActualAt,
+        label: 'DESDE',
+        tooltip: 'Estacionado desde',
+        tone: 'primary',
+        icon: 'clock',
+      };
+    }
     return {
       iso: params.salidaAt || null,
       label: 'TERMINADO',
@@ -422,6 +431,13 @@ export function resolveCardGeneralStatus(params: {
         status: 'FINALIZADO',
         compactLabel: dest,
         expandedLabel: `SIGUIENTE: ${dest.toUpperCase()}`,
+      };
+    }
+    if (params.isEstacionado) {
+      return {
+        status: 'ESTACIONADO',
+        compactLabel: 'ESTACIONADO',
+        expandedLabel: 'ESTACIONADO',
       };
     }
     return {

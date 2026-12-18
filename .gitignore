@@ -109,3 +109,5 @@ docs/planificacion/
 storybook-static/
 **/storybook-static/
 apps/eor-frontend/public/01_pantalla_retorno_fechawipe.html
+*.local.html
+accesos_3_links.local.html

@@ -32,6 +32,8 @@ import {
 import { CoordinacionLoginWall } from '../components/kanban/CoordinacionLoginWall';
 import { CoordinacionConfirmTerminarModal } from '../components/kanban/CoordinacionConfirmTerminarModal';
 import { CoordinacionConfirmUndoModal } from '../components/kanban/CoordinacionConfirmUndoModal';
+import { CoordinacionZoneMatrixView } from '../components/kanban/CoordinacionZoneMatrixView';
+import { CoordinacionZoneDropOverlay } from '../components/kanban/CoordinacionZoneDropOverlay';
 import { TENANT_UI_CONFIG } from '../config/tenantConfig';
 import { toFriendlyErrorMessage } from '../utils/friendlyErrorCopy';
 import {
@@ -146,6 +148,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
   const [hoveredColId, setHoveredColId] = useState<string | null>(null);
   const [focusedColId, setFocusedColId] = useState<string | null>(null);
+  const [activeZoneViewId, setActiveZoneViewId] = useState<string | null>(null);
+  const [activeZoneDragPayload, setActiveZoneDragPayload] = useState<Record<string, any> | null>(
+    null
+  );
+  const openZoneDropTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOverZoneId, setDragOverZoneId] = useState<string | null>(null);
   const [dragOverPreasignadoZoneId, setDragOverPreasignadoZoneId] = useState<string | null>(null);
   const [isDragOverEgreso, setIsDragOverEgreso] = useState(false);
@@ -412,6 +419,54 @@ export const PlaneacionKanbanPage: React.FC = () => {
     };
   }, []);
 
+  const clearZoneDragOverlay = useCallback(() => {
+    if (openZoneDropTimerRef.current) {
+      clearTimeout(openZoneDropTimerRef.current);
+      openZoneDropTimerRef.current = null;
+    }
+    setActiveZoneDragPayload(null);
+  }, []);
+
+  useEffect(() => {
+    if (activeZoneViewId === null) {
+      clearZoneDragOverlay();
+      return;
+    }
+    const handleWindowDragEnd = () => {
+      window.setTimeout(() => {
+        clearZoneDragOverlay();
+      }, 0);
+    };
+    window.addEventListener('dragend', handleWindowDragEnd, false);
+    return () => {
+      window.removeEventListener('dragend', handleWindowDragEnd, false);
+      if (openZoneDropTimerRef.current) {
+        clearTimeout(openZoneDropTimerRef.current);
+        openZoneDropTimerRef.current = null;
+      }
+    };
+  }, [activeZoneViewId, clearZoneDragOverlay]);
+
+  const orderedZonesForView = useMemo(
+    () => columns.map((c) => ({ id: c.id, zone_name: c.title })),
+    [columns]
+  );
+
+  const openZoneMatrixView = useCallback((zoneId: string) => {
+    if (colEnterTimerRef.current) {
+      clearTimeout(colEnterTimerRef.current);
+      colEnterTimerRef.current = null;
+    }
+    if (colLeaveTimerRef.current) {
+      clearTimeout(colLeaveTimerRef.current);
+      colLeaveTimerRef.current = null;
+    }
+    setHoveredColId(null);
+    setFocusedColId(null);
+    setPinnedCardIds({});
+    setActiveZoneViewId(zoneId);
+  }, []);
+
   const handleColMouseEnter = useCallback((colId: string) => {
     if (isCardDragging) return;
     if (colLeaveTimerRef.current) {
@@ -659,6 +714,19 @@ export const PlaneacionKanbanPage: React.FC = () => {
     return ((window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD as Record<string, unknown>) || null;
   };
 
+  const handleZoneMatrixCardDragStart = useCallback((e: React.DragEvent) => {
+    const payload = extractDragPayload(e) as Record<string, any> | null;
+    if (!payload) return;
+    if (openZoneDropTimerRef.current) {
+      clearTimeout(openZoneDropTimerRef.current);
+    }
+    // Defer 30ms para que Chromium complete el handshake HTML5 drag antes de montar el overlay
+    openZoneDropTimerRef.current = setTimeout(() => {
+      openZoneDropTimerRef.current = null;
+      setActiveZoneDragPayload(payload);
+    }, 30);
+  }, []);
+
   // Ejecución efectiva de asignación por arrastre (estandarizada: 1 única card por zona con encargado_id = NULL)
   const executeZoneDrop = async (
     zoneId: string,
@@ -673,7 +741,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
         : undefined;
 
     const triggerZoneFlight = (accent: 'emerald' | 'amber' = 'amber') => {
-      if (!originRect) return;
+      if (!originRect || activeZoneViewId !== null) return;
       setBoardDropFlight({
         key: `zdrop_${zoneId}_${Date.now()}`,
         tractorPlate: String(data.tractorPlate || ''),
@@ -814,6 +882,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
           encargadosIds,
           procesoOrigenId: !String(data.procesoId).startsWith('temp_') ? data.procesoId : null,
         });
+        if (activeZoneViewId !== null) {
+          const targetZoneName =
+            catalog?.zones.find((z) => z.id === zoneId)?.zone_name || 'zona destino';
+          toast.success(`Preasignada en ${targetZoneName}`);
+        }
       } catch (err) {
         console.error('Error al preasignar unidad activa:', err);
         if (previousSnapshot) rollbackBoard(previousSnapshot);
@@ -830,15 +903,18 @@ export const PlaneacionKanbanPage: React.FC = () => {
   // Manejo de Drag & Drop a Zonas (estandarizado por datos: >1 encargado abre selector múltiple, <=1 directo)
   const handleDropOnZone = async (
     zoneId: string,
-    e: React.DragEvent,
-    isPreasignadoSection = false
+    e: React.DragEvent | React.MouseEvent,
+    isPreasignadoSection = false,
+    explicitData?: Record<string, any> | null
   ) => {
     e.preventDefault();
     lastDroppedColRef.current = null;
     setDragOverZoneId(null);
     setDragOverPreasignadoZoneId(null);
     try {
-      const data = extractDragPayload(e) as Record<string, any> | null;
+      const data =
+        explicitData ??
+        ('dataTransfer' in e ? (extractDragPayload(e as React.DragEvent) as Record<string, any> | null) : null);
       (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
       if (!data) return;
 
@@ -898,12 +974,17 @@ export const PlaneacionKanbanPage: React.FC = () => {
   };
 
   // Manejo de Drop en TERMINADOS (abre pop-up de confirmación antes de cerrar el circuito completo)
-  const handleDropOnEgreso = (e: React.DragEvent) => {
+  const handleDropOnEgreso = (
+    e: React.DragEvent | React.MouseEvent,
+    explicitData?: Record<string, any> | null
+  ) => {
     e.preventDefault();
     lastDroppedColRef.current = null;
     setIsDragOverEgreso(false);
 
-    const data = extractDragPayload(e) as Record<string, any> | null;
+    const data =
+      explicitData ??
+      ('dataTransfer' in e ? (extractDragPayload(e as React.DragEvent) as Record<string, any> | null) : null);
     (window as unknown as Record<string, unknown>).__COORD_DRAG_PAYLOAD = null;
     if (!data) return;
 
@@ -990,9 +1071,14 @@ export const PlaneacionKanbanPage: React.FC = () => {
       zoneNamesSet.add(data.zoneName);
     }
 
+    const parkedName =
+      matchedActivo?.estacionamiento_nombre ||
+      matchedHold?.estacionamiento_nombre ||
+      matchedCirc?.estacionamiento_nombre ||
+      null;
     let sourceStageLabel = 'Unidad en circuito';
     if (data.type === 'CARD_CIRCUITO') {
-      sourceStageLabel = 'Sin Asignación';
+      sourceStageLabel = parkedName ? `Estacionado · ${parkedName}` : 'Sin Asignación';
     } else if (data.type === 'CARD_HOLD') {
       const zName = String(data.zoneName || matchedHold?.zone_name || '').trim();
       sourceStageLabel = zName ? `Preasignado · ${zName}` : 'Preasignado';
@@ -1000,7 +1086,11 @@ export const PlaneacionKanbanPage: React.FC = () => {
       const zName = String(data.zoneName || matchedActivo?.zone_name || '').trim();
       const bName = String(data.boxName || matchedActivo?.box_name || '').trim();
       if (data.salidaAt || matchedActivo?.salida_at) {
-        sourceStageLabel = zName ? `Finalizó · ${zName}` : 'Finalizó';
+        sourceStageLabel = parkedName
+          ? `Estacionado · ${parkedName}`
+          : zName
+          ? `Finalizó · ${zName}`
+          : 'Finalizó';
       } else if (data.inicioAt || matchedActivo?.inicio_at) {
         sourceStageLabel = bName
           ? `Trabajando · ${bName}`
@@ -1066,7 +1156,7 @@ export const PlaneacionKanbanPage: React.FC = () => {
       }
 
       setPendingTerminar(null);
-      if (pending.originRect) {
+      if (pending.originRect && activeZoneViewId === null) {
         setBoardDropFlight({
           key: `term_${finalCircuitoId || Date.now()}_${Date.now()}`,
           tractorPlate: pending.tractorPlate,
@@ -1118,6 +1208,33 @@ export const PlaneacionKanbanPage: React.FC = () => {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col select-none bg-[#F1F5F9] text-[#0F172A] font-sans">
+      {activeZoneViewId !== null ? (
+        <CoordinacionZoneMatrixView
+          zones={orderedZonesForView}
+          activeZoneId={activeZoneViewId}
+          onSelectZone={setActiveZoneViewId}
+          onBack={() => {
+            clearZoneDragOverlay();
+            setActiveZoneViewId(null);
+          }}
+          boxes={catalog.boxes}
+          activos={activos}
+          circuitosTimelines={circuitosTimelines}
+          coordUserName={coordUser.nombre_usuario}
+          onLogout={handleCoordLogout}
+          isDropOverlayOpen={activeZoneDragPayload !== null}
+          hasBlockingModalOpen={Boolean(
+            pendingUndoCard || pendingTerminar || pendingZoneDrop || isNewIngresoOpen
+          )}
+          justLandedZoneKey={justLandedZoneKey}
+          onCardDragStart={handleZoneMatrixCardDragStart}
+          onReorderTimeline={handleReorderCircuitoTimeline}
+          onNoteAdded={handleNoteSynced}
+          onUndoCard={handleUndoCard}
+          onUpdateCircuitoNumeros={handleUpdateCircuitoNumeros}
+        />
+      ) : (
+      <>
       {/* Header Coordinación · UI Design System compliant */}
       <header className="w-full px-4 md:px-6 py-2 flex items-center justify-between min-h-[52px] shrink-0 bg-[#F1F5F9] border-b border-slate-300">
         {/* Controles Izquierda: Buscador + Contador */}
@@ -1295,6 +1412,13 @@ export const PlaneacionKanbanPage: React.FC = () => {
                   <section
                     data-zone-col-id={col.id}
                     data-zone-expanded={isZoneExpanded ? 'true' : 'false'}
+                    onDoubleClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest('[data-drag-card="true"], button, input, textarea')) {
+                        return;
+                      }
+                      openZoneMatrixView(col.id);
+                    }}
                     onMouseEnter={() => handleColMouseEnter(col.id)}
                     onMouseLeave={() => handleColMouseLeave(col.id)}
                     onFocusCapture={() => setFocusedColId(col.id)}
@@ -1320,7 +1444,10 @@ export const PlaneacionKanbanPage: React.FC = () => {
                         : `w-[156px] px-1.5 ${hasAnyExpandedZone ? 'opacity-45' : ''}`
                     } ${isDragOver ? 'bg-emerald-50/90 ring-2 ring-inset ring-emerald-600 border-r-emerald-600' : ''}`}
                   >
-                    <div className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0">
+                    <div
+                      title="Doble clic para visualizar zona"
+                      className="mb-2 px-1 flex items-center justify-between gap-2 h-[38px] shrink-0 cursor-pointer"
+                    >
                       <h2 className="text-[15px] xl:text-[17px] font-extrabold tracking-tight text-[#0F172A] lowercase font-mono truncate">
                         {col.title}
                       </h2>
@@ -1664,6 +1791,28 @@ export const PlaneacionKanbanPage: React.FC = () => {
           onUpdateCircuitoNumeros={handleUpdateCircuitoNumeros}
         />
       </main>
+      </>
+      )}
+
+      {/* Drop Overlay estilo DASH al arrastrar una card dentro de Visualización de Zona */}
+      {activeZoneViewId !== null && (
+        <CoordinacionZoneDropOverlay
+          open={activeZoneDragPayload !== null}
+          zones={orderedZonesForView}
+          currentZoneId={activeZoneViewId}
+          onDropZone={(zoneId, e) => {
+            const payload = activeZoneDragPayload;
+            clearZoneDragOverlay();
+            void handleDropOnZone(zoneId, e, false, payload);
+          }}
+          onDropTerminados={(e) => {
+            const payload = activeZoneDragPayload;
+            clearZoneDragOverlay();
+            handleDropOnEgreso(e, payload);
+          }}
+          onCancel={clearZoneDragOverlay}
+        />
+      )}
 
       {/* Selector de Patentes puro (sin box, zona ni nota) */}
       <NewIngresoModal

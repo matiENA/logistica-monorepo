@@ -3,11 +3,11 @@ import { Eye, EyeOff, Loader2, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { GerLogo } from '../components/common/GerLogo';
 import { toast } from 'sonner';
 import {
+  actualizarProcesoQr,
   completarAsignacionProcesoQr,
   confirmarAltaCircuitoQr,
   confirmarEntregaPorDominioQr,
   confirmarLlegadaZonaQr,
-  confirmarSalidaZonaQr,
   getCachedEncargadoZonaUser,
   loginEncargadoZona,
   logoutEncargadoZona,
@@ -17,6 +17,7 @@ import {
   type EncargadoZonaSession,
   type QrResolveTractorResult,
 } from '../services/qrApi';
+import type { EstadoBox } from '../types/planeacion';
 import { extractDominioTractorFromQr } from '../services/qrDecoder';
 import {
   consumePendingAndroidNav,
@@ -243,6 +244,7 @@ export const QrIngresoPage: React.FC = () => {
     pendientes,
     terminados,
     zonasDestino,
+    estacionamientos,
     counts,
     loading: boardLoading,
     error: boardError,
@@ -575,20 +577,33 @@ export const QrIngresoPage: React.FC = () => {
     }
   };
 
-  const handleConfirmSalida = async (options?: { completarMiTarea?: boolean }) => {
+  const handleSacarDeZona = async (options: {
+    procesoId: string;
+    estacionamientoId: string;
+    estacionamientoNombre: string;
+    completarMiTarea?: boolean;
+  }) => {
     if (!resolved || !resolved.found) return;
     const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
 
     setConfirmError(null);
     setSubmitting(true);
     try {
-      const res = await confirmarSalidaZonaQr(dominioToSubmit, options);
+      const res = await actualizarProcesoQr(options.procesoId, {
+        action: 'FINALIZAR',
+        estacionamientoId: options.estacionamientoId,
+        ...(options.completarMiTarea ? { completarMiTarea: true } : {}),
+      });
       await refreshBoard(true);
+      const parkedName =
+        res.estacionamiento?.estacionamiento_nombre || options.estacionamientoNombre;
+      const parkedAt =
+        res.estacionamiento?.llegada_at || res.salida_at || new Date().toISOString();
       setDoneFeedback({
         title: res.mi_tarea_completada
-          ? 'Salida y tarea registradas'
-          : 'Salida de Zona registrada',
-        subtitle: `Trabajo finalizado en ${res.zone_name || zoneLabel} · ${formatShortTime(res.salida_at)}`,
+          ? `Estacionado en ${parkedName} · Tarea hecha`
+          : `Estacionado en ${parkedName}`,
+        subtitle: `Sacado de ${resolved.mi_zona?.zone_name || zoneLabel} · ${formatShortTime(parkedAt)}`,
         dominio: dominioToSubmit,
         semiDominio: resolved.semi_dominio,
         tractorN: resolved.tractor_n,
@@ -597,15 +612,66 @@ export const QrIngresoPage: React.FC = () => {
       });
       toast.success(
         res.mi_tarea_completada
-          ? `Salida y tarea completadas: ${dominioToSubmit}`
-          : `Salida registrada: ${dominioToSubmit}`
+          ? `Estacionado en ${parkedName} y tarea completada: ${dominioToSubmit}`
+          : `Estacionado en ${parkedName}: ${dominioToSubmit}`
       );
     } catch (err) {
       if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
         handleUnauthorized(err.message);
         return;
       }
-      const msg = toFriendlyErrorMessage(err, 'No pudimos registrar la salida. Intentá de nuevo.');
+      const msg = toFriendlyErrorMessage(
+        err,
+        'No pudimos sacar la unidad a estacionamiento. Intentá de nuevo.'
+      );
+      setConfirmError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleMoverEnTaller = async (options: {
+    procesoId: string;
+    isTrabajando: boolean;
+    currentBoxId?: string | null;
+    targetBoxId: string;
+    targetBoxName: string;
+    nextEstado: EstadoBox;
+  }) => {
+    if (!resolved || !resolved.found) return;
+    const dominioToSubmit = resolved.dominio_registrado || resolved.dominio_normalizado;
+
+    setConfirmError(null);
+    setSubmitting(true);
+    try {
+      const isSameBoxToggle =
+        options.isTrabajando && options.currentBoxId === options.targetBoxId;
+      await actualizarProcesoQr(options.procesoId, {
+        ...(options.isTrabajando ? {} : { action: 'INICIAR' }),
+        ...(isSameBoxToggle ? {} : { boxId: options.targetBoxId }),
+        estado: options.nextEstado,
+      });
+      await refreshBoard(true);
+      setDoneFeedback({
+        title: `Ubicado en ${options.targetBoxName} (${options.nextEstado.toUpperCase()})`,
+        subtitle: `Movimiento aplicado en ${resolved.mi_zona?.zone_name || zoneLabel}`,
+        dominio: dominioToSubmit,
+        semiDominio: resolved.semi_dominio,
+        tractorN: resolved.tractor_n,
+        semiN: resolved.semi_n,
+        nextTabHint: 'boxes',
+      });
+      toast.success(`Unidad en ${options.targetBoxName} (${options.nextEstado})`);
+    } catch (err) {
+      if (err instanceof QrApiError && (err.status === 401 || err.status === 403)) {
+        handleUnauthorized(err.message);
+        return;
+      }
+      const msg = toFriendlyErrorMessage(
+        err,
+        'No pudimos mover la unidad en taller. Intentá de nuevo.'
+      );
       setConfirmError(msg);
       toast.error(msg);
     } finally {
@@ -825,13 +891,15 @@ export const QrIngresoPage: React.FC = () => {
             <QrPostScanView
               resolved={resolved}
               zoneLabel={zoneLabel}
+              boxes={boxes}
               currentUserId={sessionUser.id}
               submitting={submitting}
               confirmError={confirmError}
               doneFeedback={doneFeedback}
               onConfirmIngreso={handleConfirmIngreso}
               onConfirmLlegada={handleConfirmLlegada}
-              onConfirmSalida={handleConfirmSalida}
+              onSacarDeZona={handleSacarDeZona}
+              onMoverEnTaller={handleMoverEnTaller}
               onConfirmEntrega={handleConfirmEntrega}
               onResetScan={resetScannerFlow}
               onNavigateTab={handleSelectTab}
@@ -909,19 +977,10 @@ export const QrIngresoPage: React.FC = () => {
               onSelectOccupiedUnit={(card, _box, estado) =>
                 setSheet({ kind: 'unit_card', card, estadoActual: estado })
               }
-              onSwipeUnitToTerminados={(card, box) => {
-                setSheet({ kind: 'confirm_swipe_finish', card, boxName: box.box_name });
-              }}
               onSelectBoxToAssignUnit={(box) =>
                 setSheet({
                   kind: 'assign_box',
                   presetBoxId: box.box_id,
-                  presetEstado: 'adentro',
-                })
-              }
-              onPressQuickAdd={() =>
-                setSheet({
-                  kind: 'assign_box',
                   presetEstado: 'adentro',
                 })
               }
@@ -969,6 +1028,7 @@ export const QrIngresoPage: React.FC = () => {
         reservados={reservados}
         pendientes={pendientes}
         zonasDestino={zonasDestino}
+        estacionamientos={estacionamientos}
         onClose={() => setSheet(null)}
         onMutationSuccess={async () => {
           await refreshBoard(true);

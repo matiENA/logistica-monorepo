@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, ChevronsRight, Plus, QrCode } from 'lucide-react';
+import { ArrowRight, ChevronsRight, QrCode, SlidersHorizontal } from 'lucide-react';
 import type { EstadoBox, PlaneacionCard } from '../../types/planeacion';
 import { UnitLicensePlate } from '../common/UnitLicensePlate';
 import { CardTimestamp } from '../common/CardTimestamp';
@@ -15,13 +15,11 @@ interface QrSwipeableBoxUnitRowProps {
   estado: EstadoBox;
   /** Número de box ("01", "02") renderizado únicamente en la primera unidad del box */
   boxShortCode?: string | null;
-  onQuickAddToBox?: () => void;
   currentUserId?: string | null;
   isFocused?: boolean;
   busyAsignacionProcesoId?: string | null;
   onCompleteAsignacion?: (procesoId: string) => void;
   onTapUnit: () => void;
-  onSwipeToTerminados: () => void;
 }
 
 const SWIPE_THRESHOLD_PX = 92;
@@ -32,13 +30,11 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
   card,
   estado,
   boxShortCode = null,
-  onQuickAddToBox,
   currentUserId = null,
   isFocused = false,
   busyAsignacionProcesoId = null,
   onCompleteAsignacion,
   onTapUnit,
-  onSwipeToTerminados,
 }) => {
   const [offsetX, setOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -101,7 +97,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
     }
 
     if (reached) {
-      onSwipeToTerminados();
+      onTapUnit();
     }
   };
 
@@ -134,7 +130,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
         isFocused ? 'ring-2 ring-inset ring-emerald-500 dark:ring-emerald-400' : ''
       }`}
     >
-      {/* Fondo revelado al deslizar -> Pasar a Terminados */}
+      {/* Fondo revelado al deslizar -> Abrir menú de opciones de la unidad */}
       <div
         aria-hidden="true"
         className={`absolute inset-0 flex items-center px-4 transition-colors ${
@@ -146,15 +142,15 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
         }`}
       >
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
-          <CheckCircle2 className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
+          <SlidersHorizontal className="w-5 h-5 shrink-0" strokeWidth={2} aria-hidden="true" focusable="false" />
           {thresholdReached ? (
             <span className="inline-flex items-center gap-1.5">
               <span>Soltar</span>
               <ArrowRight size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-              <span>Terminados</span>
+              <span>Opciones</span>
             </span>
           ) : (
-            <span>Terminados</span>
+            <span>Opciones</span>
           )}
         </div>
       </div>
@@ -181,7 +177,7 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
         }}
         className="relative bg-white dark:bg-[#11161F] hover:bg-slate-50 dark:hover:bg-slate-800/60 px-3.5 py-3 space-y-2 cursor-pointer border-r-[3px] border-r-emerald-600/45 dark:border-r-emerald-400/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
       >
-        {/* Fila 1: [00 solo 1ª unidad] + [adentro/afuera] (izq) | hh:mm dd/mm + [+] (der) */}
+        {/* Fila 1: [00 solo 1ª unidad] + [adentro/afuera] (izq) | hh:mm dd/mm (der) */}
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             {boxShortCode && (
@@ -225,22 +221,9 @@ export const QrSwipeableBoxUnitRow: React.FC<QrSwipeableBoxUnitRowProps> = ({
               theme="auto"
               size="sm"
               minimalRepose
+              stackDateBelow
               title={timestampMeta.tooltip}
             />
-            {onQuickAddToBox && (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onQuickAddToBox();
-                }}
-                aria-label="Agregar otra unidad a este box"
-                className="w-8 h-8 rounded-lg border border-slate-400 dark:border-slate-600 bg-white dark:bg-[#0B1018] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400"
-              >
-                <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" focusable="false" />
-              </button>
-            )}
           </div>
         </div>
 

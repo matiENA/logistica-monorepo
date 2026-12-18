@@ -172,12 +172,50 @@ test("PATCH /api/planeacion/procesos/:id valida tipo booleano de completarMiTare
     );
     assert.equal(badRes.status, 400);
 
-    const qrUnauth = await fetch(`${baseUrl}/api/planeacion/qr/salida`, {
+    const badEstUuidRes = await fetch(
+        `${baseUrl}/api/planeacion/procesos/11111111-1111-4111-8111-111111111111`,
+        {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "FINALIZAR", estacionamientoId: "no-es-uuid" }),
+        }
+    );
+    assert.equal(badEstUuidRes.status, 400);
+
+    const estWithoutFinalizarRes = await fetch(
+        `${baseUrl}/api/planeacion/procesos/11111111-1111-4111-8111-111111111111`,
+        {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                action: "INICIAR",
+                estacionamientoId: "22222222-2222-4222-8222-222222222222",
+            }),
+        }
+    );
+    assert.equal(estWithoutFinalizarRes.status, 400);
+
+    const loSacoUnauthRes = await fetch(
+        `${baseUrl}/api/planeacion/procesos/11111111-1111-4111-8111-111111111111`,
+        {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                action: "FINALIZAR",
+                estacionamientoId: "22222222-2222-4222-8222-222222222222",
+                completarMiTarea: true,
+            }),
+        }
+    );
+    assert.equal(loSacoUnauthRes.status, 401);
+
+    // Ruta legacy eliminada /qr/salida devuelve 404
+    const removedQrSalida = await fetch(`${baseUrl}/api/planeacion/qr/salida`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dominioTractor: "AG088KS", completarMiTarea: true }),
     });
-    assert.equal(qrUnauth.status, 401);
+    assert.equal(removedQrSalida.status, 404);
 
     // Rutas eliminadas de asignación de operarios J3 devuelven 404
     const removedAssignRes = await fetch(

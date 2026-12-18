@@ -16,9 +16,7 @@ interface QrBoxesTabProps {
   loading: boolean;
   onCompleteAsignacion?: (procesoId: string) => void;
   onSelectOccupiedUnit: (card: PlaneacionCard, box: TallerBoxSlot, estado: EstadoBox) => void;
-  onSwipeUnitToTerminados: (card: PlaneacionCard, box: TallerBoxSlot) => void;
   onSelectBoxToAssignUnit: (box: TallerBoxSlot) => void;
-  onPressQuickAdd: () => void;
 }
 
 export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
@@ -29,9 +27,7 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
   loading,
   onCompleteAsignacion,
   onSelectOccupiedUnit,
-  onSwipeUnitToTerminados,
   onSelectBoxToAssignUnit,
-  onPressQuickAdd,
 }) => {
   return (
     <div className="space-y-3">
@@ -59,32 +55,62 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
           !isVirtualSinBox && box.permite_adentro === false && box.permite_afuera === false;
         const hasAnySlotAvailable = !isBoxDisabled && (adentroDisponible || afueraDisponible);
 
-        // Box ocupado: 1 contenedor único con dividers, número "00" solo en la 1ª fila
+        // Box ocupado: 1 contenedor único con dividers entre unidades + CTA bottom persistente "Ingresar unidad"
         if (isOccupied) {
           return (
             <article
               key={box.box_id}
-              className="rounded-2xl bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 overflow-hidden shadow-xs divide-y divide-slate-200 dark:divide-slate-800"
+              className="rounded-2xl bg-white dark:bg-[#11161F] border border-slate-300 dark:border-slate-700 overflow-hidden shadow-xs"
             >
-              {items.map(({ card, estado }, idx) => (
-                <QrSwipeableBoxUnitRow
-                  key={card.proceso_id}
-                  card={card}
-                  estado={estado}
-                  boxShortCode={idx === 0 ? shortCode : null}
-                  onQuickAddToBox={
-                    idx === 0 && !isVirtualSinBox && hasAnySlotAvailable
-                      ? () => onSelectBoxToAssignUnit(box)
-                      : undefined
-                  }
-                  currentUserId={currentUserId}
-                  isFocused={Boolean(focusProcesoId && card.proceso_id === focusProcesoId)}
-                  busyAsignacionProcesoId={busyAsignacionProcesoId}
-                  onCompleteAsignacion={onCompleteAsignacion}
-                  onTapUnit={() => onSelectOccupiedUnit(card, box, estado)}
-                  onSwipeToTerminados={() => onSwipeUnitToTerminados(card, box)}
-                />
-              ))}
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {items.map(({ card, estado }, idx) => (
+                  <QrSwipeableBoxUnitRow
+                    key={card.proceso_id}
+                    card={card}
+                    estado={estado}
+                    boxShortCode={idx === 0 ? shortCode : null}
+                    currentUserId={currentUserId}
+                    isFocused={Boolean(focusProcesoId && card.proceso_id === focusProcesoId)}
+                    busyAsignacionProcesoId={busyAsignacionProcesoId}
+                    onCompleteAsignacion={onCompleteAsignacion}
+                    onTapUnit={() => onSelectOccupiedUnit(card, box, estado)}
+                  />
+                ))}
+              </div>
+
+              {!isVirtualSinBox && (
+                <div className="px-3.5 pt-0.5 pb-3 bg-white dark:bg-[#11161F] border-r-[3px] border-r-emerald-600/45 dark:border-r-emerald-400/45">
+                  <button
+                    type="button"
+                    disabled={!hasAnySlotAvailable}
+                    aria-disabled={!hasAnySlotAvailable}
+                    onClick={() => {
+                      if (hasAnySlotAvailable) {
+                        onSelectBoxToAssignUnit(box);
+                      }
+                    }}
+                    aria-label={
+                      hasAnySlotAvailable
+                        ? `Ingresar unidad a ${box.box_name}`
+                        : `${box.box_name} en capacidad máxima`
+                    }
+                    title={
+                      hasAnySlotAvailable
+                        ? `Ingresar unidad a ${box.box_name}`
+                        : 'Capacidad máxima alcanzada en este box'
+                    }
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl ui-stroke-dashed border-slate-400 dark:border-slate-500 bg-slate-50/60 dark:bg-slate-900/40 enabled:hover:border-[#047857] dark:enabled:hover:border-emerald-400 enabled:hover:bg-emerald-50/60 dark:enabled:hover:bg-emerald-950/30 enabled:hover:text-[#065F46] dark:enabled:hover:text-emerald-200 enabled:active:scale-[0.99] text-[#0F172A] dark:text-slate-100 text-base font-semibold inline-flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100/60 dark:disabled:bg-slate-900/30 disabled:border-slate-300 dark:disabled:border-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
+                  >
+                    <Plus
+                      className="w-5 h-5 shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                    />
+                    <span>Ingresar unidad</span>
+                  </button>
+                </div>
+              )}
             </article>
           );
         }
@@ -127,17 +153,6 @@ export const QrBoxesTab: React.FC<QrBoxesTabProps> = ({
           </button>
         );
       })}
-
-      {/* Acceso rápido "+" para asignar unidad a un box */}
-      <button
-        type="button"
-        onClick={onPressQuickAdd}
-        aria-label="Asignar unidad a un box"
-        className="w-full min-h-[48px] py-3 rounded-2xl ui-stroke-dashed border-slate-400 dark:border-slate-600 bg-white/80 dark:bg-[#11161F]/80 hover:border-slate-900 dark:hover:border-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 active:scale-[0.99] text-[#0F172A] dark:text-slate-100 flex items-center justify-center gap-2 font-semibold text-base transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] dark:focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#11161F]"
-      >
-        <Plus className="w-5 h-5" strokeWidth={2} aria-hidden="true" focusable="false" />
-        <span>Asignar a Box</span>
-      </button>
     </div>
   );
 };

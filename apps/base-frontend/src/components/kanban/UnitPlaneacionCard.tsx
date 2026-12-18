@@ -44,6 +44,10 @@ export interface UnitPlaneacionCardProps {
     circuitoId: string,
     patch: { tractorN?: string | null; semiN?: string | null }
   ) => Promise<void> | void;
+  /** Tamaño de chapa patente cuando la columna está colapsada (default 'sm') */
+  collapsedPlateSize?: 'xs' | 'sm';
+  /** En vista de matriz de boxes omite badges redundantes de box y ADENTRO/AFUERA */
+  hideBoxContextBadges?: boolean;
   /** Slot extensible para inyectar métricas/badges adicionales sin romper el layout base */
   extraRightSlot?: React.ReactNode;
   draggable?: boolean;
@@ -225,6 +229,8 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   onUndoCard,
   onUpdateCircuitoNumeros,
   extraRightSlot,
+  collapsedPlateSize = 'sm',
+  hideBoxContextBadges = false,
   draggable = true,
   onDragStart,
 }) => {
@@ -240,6 +246,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
 
   const isHorizontallyExpanded = isZoneExpanded || isPinned || isInputFocused || isBadgeEditing;
+  const effectivePlateSize = isHorizontallyExpanded ? 'sm' : collapsedPlateSize;
   const cardState = resolveZoneCardState({
     isPinned,
     isHovered: isHovered && isHorizontallyExpanded,
@@ -307,7 +314,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
     : card.box_name || '';
 
   const isEstacionado =
-    isPreasignadoHold &&
+    (isPreasignadoHold || isFinalizado) &&
     !isUnfinalizedPreasignado &&
     (card.ubicacion_actual_estado === 'ESTACIONADO' || Boolean(card.estacionamiento_nombre));
 
@@ -327,6 +334,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   });
 
   const generalStatus = resolveCardGeneralStatus({
+    isEstacionado,
     isHold: isPreasignadoHold,
     isReservado,
     isTrabajando,
@@ -367,25 +375,27 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   );
   // Badge ancho con ligero gutter reservado exclusivamente como identificatorio de otra zona o estacionamiento externo
   const hasPriorOrOtherIntervention =
-    isPreasignadoHold &&
-    (isUnfinalizedPreasignado || isEstacionado || isDifferentLastZone);
+    (isPreasignadoHold && (isUnfinalizedPreasignado || isEstacionado || isDifferentLastZone)) ||
+    (isFinalizado && isEstacionado);
   const useInterventionBadge = hasPriorOrOtherIntervention;
-  const interventionAccent: InterventionBadgeAccent = isFinalizado
-    ? resolveFinalizadoBadgeAccent({
-        isEntregado: isFinalizadoEntregado,
-      })
-    : isApproaching
+  const interventionAccent: InterventionBadgeAccent = isApproaching
     ? 'sky'
     : isUnfinalizedPreasignado
     ? 'amber'
     : isEstacionado || isEntregaEnCamino
     ? 'sky'
+    : isFinalizado
+    ? resolveFinalizadoBadgeAccent({
+        isEntregado: isFinalizadoEntregado,
+      })
     : card.ubicacion_interrumpida
     ? 'danger'
     : isFreedPreasignado
     ? 'emerald'
     : 'neutral';
-  const interventionResponsable = isFinalizado
+  const interventionResponsable = isEstacionado
+    ? card.estacionado_por_nombre || card.ubicacion_responsable || null
+    : isFinalizado
     ? resolveCardResponsable({
         encargadoNombre: card.encargado_nombre,
         usuariosNombres: card.usuarios_nombres,
@@ -400,7 +410,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const statusDotClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-700'
-      : isEntregaEnCamino || isFinalizadoEntregado
+      : generalStatus.status === 'ESTACIONADO' || isEntregaEnCamino || isFinalizadoEntregado
       ? 'bg-sky-700'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA' ||
         generalStatus.status === 'TRABAJANDO_AFUERA'
@@ -413,7 +423,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const statusCompactTextClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'text-[#1E40AF]'
-      : isEntregaEnCamino || isFinalizadoEntregado
+      : generalStatus.status === 'ESTACIONADO' || isEntregaEnCamino || isFinalizadoEntregado
       ? 'text-sky-800'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'text-[#78350F]'
@@ -427,7 +437,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
   const statusPillClass =
     generalStatus.status === 'RESERVADO_EN_ZONA'
       ? 'bg-blue-100/90 border-blue-700/50 text-[#1E3A8A]'
-      : isEntregaEnCamino || isFinalizadoEntregado
+      : generalStatus.status === 'ESTACIONADO' || isEntregaEnCamino || isFinalizadoEntregado
       ? 'bg-sky-100/95 border-sky-700/50 text-sky-900'
       : generalStatus.status === 'PREASIGNADO_OTRA_ZONA'
       ? 'bg-amber-200/80 border-amber-700/50 text-[#78350F]'
@@ -856,7 +866,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
       } cursor-pointer select-none flex flex-col`}
     >
       {/* Micro-indicador de estado general en reposo (solo montado cuando la columna está compacta) */}
-      {!isHorizontallyExpanded && Boolean(generalStatus.compactLabel?.trim()) && (
+      {!isHorizontallyExpanded && !hideBoxContextBadges && Boolean(generalStatus.compactLabel?.trim()) && (
         <div className="mb-1.5 shrink-0">
           <div className="flex items-center justify-center gap-1.5 w-full leading-none">
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
@@ -877,7 +887,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
             <UnitLicensePlate
               plate={card.tractor_plate}
               label="Tractor"
-              size="sm"
+              size={effectivePlateSize}
               numberValue={card.tractor_n}
               showEmptyBadge={showEmptyNumberBadge}
               editableNumber={canEditBadges}
@@ -894,7 +904,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
             <UnitLicensePlate
               plate={card.semi_plate}
               label="Semi"
-              size="sm"
+              size={effectivePlateSize}
               numberValue={card.semi_n}
               showEmptyBadge={showEmptyNumberBadge}
               editableNumber={canEditBadges}
@@ -912,30 +922,44 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
         {/* Columna Derecha 1:1 (solo montada cuando la columna está expandida -> 0 DOM oculto) */}
         {isHorizontallyExpanded && (
         <div className="flex flex-col justify-between min-w-0 gap-1.5 overflow-hidden flex-1 py-0.5 pl-2.5">
-          {isTrabajando ? (
+          {isTrabajando || hideBoxContextBadges ? (
             <>
-              {/* Grupo superior cohesivo: BOX (izq) + [● ADENTRO/AFUERA] + Pin/X (der) y 🕒 DESDE debajo */}
+              {/* Grupo superior cohesivo: en matriz de boxes omite BOX y pill ADENTRO/AFUERA */}
               <div className="flex flex-col gap-1 w-full min-w-0">
                 <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
-                  <span
-                    className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
-                  >
-                    <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                  {hideBoxContextBadges ? (
+                    <CardTimestamp
+                      iso={timestampMeta.iso}
+                      theme="light"
+                      size="sm"
+                      label={timestampMeta.label}
+                      labelTone={timestampMeta.tone}
+                      icon={timestampMeta.icon}
+                      title={timestampMeta.tooltip}
+                    />
+                  ) : (
                     <span
-                      className="text-[12.5px] font-bold font-mono truncate text-[#0F172A]"
-                      title={lastBox || 'Sin Box'}
+                      className={`inline-flex items-baseline gap-1 min-w-0 ${toneTheme.zoneBoxPrefixText}`}
                     >
-                      {lastBox || 'Sin Box'}
+                      <span className="text-[10.5px] font-mono font-bold uppercase shrink-0">BOX</span>
+                      <span
+                        className="text-[12.5px] font-bold font-mono truncate text-[#0F172A]"
+                        title={lastBox || 'Sin Box'}
+                      >
+                        {lastBox || 'Sin Box'}
+                      </span>
                     </span>
-                  </span>
+                  )}
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${statusPillClass}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
-                      <span className="truncate">{generalStatus.expandedLabel}</span>
-                    </span>
+                    {!hideBoxContextBadges && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-mono font-extrabold uppercase tracking-wider max-w-[126px] truncate ${statusPillClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+                        <span className="truncate">{generalStatus.expandedLabel}</span>
+                      </span>
+                    )}
 
                     {isPinned && (
                       <span
@@ -976,17 +1000,19 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-baseline min-w-0">
-                  <CardTimestamp
-                    iso={timestampMeta.iso}
-                    theme="light"
-                    size="sm"
-                    label={timestampMeta.label}
-                    labelTone={timestampMeta.tone}
-                    icon={timestampMeta.icon}
-                    title={timestampMeta.tooltip}
-                  />
-                </div>
+                {!hideBoxContextBadges && (
+                  <div className="flex items-baseline min-w-0">
+                    <CardTimestamp
+                      iso={timestampMeta.iso}
+                      theme="light"
+                      size="sm"
+                      label={timestampMeta.label}
+                      labelTone={timestampMeta.tone}
+                      icon={timestampMeta.icon}
+                      title={timestampMeta.tooltip}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Bloque inferior separado: Asignaciones de la zona / Encargado */}
@@ -1087,7 +1113,7 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
             <CardInterventionBadge
               theme="light"
               accent={interventionAccent}
-              hideHeader={isEstacionado}
+              hideHeader={isEstacionado && generalStatus.status === 'ESTACIONADO'}
               locationLabel={locationMeta.shortLabel}
               locationKind={
                 isUnfinalizedPreasignado
@@ -1096,7 +1122,11 @@ const UnitPlaneacionCardImpl: React.FC<UnitPlaneacionCardProps> = ({
                   ? 'parked'
                   : 'last_intervention'
               }
-              zoneName={lastZone || card.estacionamiento_nombre || ''}
+              zoneName={
+                isEstacionado
+                  ? card.estacionamiento_nombre || lastZone || ''
+                  : lastZone || card.estacionamiento_nombre || ''
+              }
               boxName={isEstacionado ? '' : lastBox}
               timestampMeta={timestampMeta}
               userName={interventionResponsable}

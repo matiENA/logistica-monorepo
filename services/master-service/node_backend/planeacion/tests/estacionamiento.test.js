@@ -215,6 +215,109 @@ test('Flujo E2E: Alta QR con Estacionar + OT -> Dock Idle + Preasignado -> Auto-
     const zoneRow = ubiRows.rows.find((r) => r.zone_id === encargado.zone_id);
     assert.ok(parkRow && parkRow.salida_at, 'La fila de estacionamiento debe quedar cerrada con salida_at');
     assert.ok(zoneRow && !zoneRow.salida_at, 'La fila de zona debe quedar abierta');
+
+    // 6. Preasignar siguiente zona con encargado para verificar siguiente_destino.encargado_nombre en card activa + flujo "Lo saco"
+    const nextZoneRes = await pool.query(
+      `SELECT z.id AS zone_id, z.zone_name, ut.id AS enc_id, ut.nombre_usuario
+       FROM base.zones z
+       JOIN base.usuarios_taller ut ON ut.zone_id = z.id AND ut.rol = 'encargado_zona'
+       WHERE z.id <> $1
+       LIMIT 1`,
+      [encargado.zone_id]
+    );
+    const boxRes = await pool.query(
+      `SELECT id FROM base.boxes WHERE zone_id = $1 AND permite_adentro = true LIMIT 1`,
+      [encargado.zone_id]
+    );
+    const comedorRes = await pool.query(
+      `SELECT id, nombre FROM base.estacionamientos WHERE nombre = 'Comedor' LIMIT 1`
+    );
+
+    if (nextZoneRes.rows.length > 0 && boxRes.rows.length > 0 && comedorRes.rows.length > 0) {
+      const nextZ = nextZoneRes.rows[0];
+      const myBoxId = boxRes.rows[0].id;
+      const comedor = comedorRes.rows[0];
+
+      await hotRamBaseService.crearHold({
+        circuitoId: createdCircuitoId,
+        tractorId: tractor.tractor_id,
+        semiId: alta.semi_id ?? null,
+        zoneId: nextZ.zone_id,
+        encargadoId: nextZ.enc_id,
+      });
+
+      await hotRamBaseService.actualizarProceso(zoneRow.id, {
+        action: 'INICIAR',
+        boxId: myBoxId,
+        estado: 'adentro',
+        actorUsuarioId: encargado.id,
+        origen: 'taller',
+      });
+
+      const snapWorking = await hotRamBaseService.getBoardSnapshot();
+      const workingCard = snapWorking.activos.find((a) => a.proceso_id === zoneRow.id);
+      assert.ok(workingCard, 'Debe existir card activa trabajando en box');
+      assert.equal(workingCard.siguiente_destino?.zone_id, nextZ.zone_id);
+      assert.equal(workingCard.siguiente_destino?.encargado_nombre, nextZ.nombre_usuario);
+
+      const litePayload = hotRamBaseService.buildLiteTallerBoardPayload(
+        snapWorking,
+        encargado.zone_id,
+        false
+      );
+      assert.ok(
+        Array.isArray(litePayload.estacionamientos) && litePayload.estacionamientos.length >= 4,
+        'Lite payload de /qr debe incluir catálogo de estacionamientos en C1'
+      );
+
+      // 7. Acción "Lo saco": cierra fila del box (salida_at != null) y abre nueva fila con estacionamiento_id = Comedor
+      const loSacoRes = await hotRamBaseService.actualizarProceso(zoneRow.id, {
+        action: 'FINALIZAR',
+        estacionamientoId: comedor.id,
+        completarMiTarea: true,
+        actorUsuarioId: encargado.id,
+        origen: 'taller',
+      });
+      assert.equal(loSacoRes.estacionamiento?.estacionamiento_id, comedor.id);
+      assert.equal(loSacoRes.estacionamiento?.estacionamiento_nombre, 'Comedor');
+
+      const ubiAfterLoSaco = await pool.query(
+        `SELECT id, zone_id, box_id, estacionamiento_id, llegada_zona_at, salida_at
+         FROM base.ubicacion
+         WHERE circuito_id = $1
+         ORDER BY llegada_zona_at ASC`,
+        [createdCircuitoId]
+      );
+      assert.equal(ubiAfterLoSaco.rows.length, 3, 'Deben existir 3 filas cronológicas en base.ubicacion');
+      const closedBoxRow = ubiAfterLoSaco.rows.find((r) => r.id === zoneRow.id);
+      const openComedorRow = ubiAfterLoSaco.rows.find((r) => r.estacionamiento_id === comedor.id && !r.salida_at);
+      assert.ok(closedBoxRow && closedBoxRow.salida_at, 'La fila del box debe quedar cerrada con salida_at');
+      assert.ok(openComedorRow && openComedorRow.zone_id === null, 'Debe abrirse nueva fila de estacionamiento activa');
+
+      const snapAfterLoSaco = await hotRamBaseService.getBoardSnapshot();
+      const parkedActivo = snapAfterLoSaco.activos.find((a) => a.proceso_id === zoneRow.id);
+      assert.ok(parkedActivo, 'Debe existir card terminada con estacionamiento activo en snapshot.activos');
+      assert.equal(parkedActivo.estacionamiento_nombre, 'Comedor');
+      assert.equal(parkedActivo.ubicacion_actual_estado, 'ESTACIONADO');
+      assert.equal(parkedActivo.estacionado_por_nombre, encargado.nombre_usuario);
+
+      const parkedNextHold = snapAfterLoSaco.holds.find(
+        (h) => h.circuito_id === createdCircuitoId && h.zone_id === nextZ.zone_id
+      );
+      assert.ok(parkedNextHold, 'Debe existir hold pendiente para la siguiente zona');
+      assert.equal(parkedNextHold.ubicacion_actual_estado, 'ESTACIONADO');
+      assert.equal(parkedNextHold.estacionamiento_nombre, 'Comedor');
+      assert.equal(parkedNextHold.estacionado_por_nombre, encargado.nombre_usuario);
+      assert.equal(parkedNextHold.liberado_circuito, true);
+
+      // 8. Confirmar entrega hacia siguiente zona no debe chocar con la fila abierta de estacionamiento (0 falsos 409)
+      const entregaRes = await hotRamBaseService.confirmarEntregaProceso(zoneRow.id, {
+        destinoZoneId: nextZ.zone_id,
+        actorUsuarioId: encargado.id,
+        origen: 'taller',
+      });
+      assert.equal(entregaRes.destino_zone_id, nextZ.zone_id);
+    }
   } finally {
     if (createdCircuitoId) {
       await pool.query('DELETE FROM base.procesos_notas WHERE circuito_id = $1', [createdCircuitoId]).catch(() => {});
