@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  LogOut,
-  X,
-} from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
 import { useDragAutoScroll } from '../../hooks/useDragAutoScroll';
 import { UnitPlaneacionCard } from './UnitPlaneacionCard';
 import type {
@@ -19,6 +11,8 @@ import type {
 
 const MAX_ACTIVE_PER_BOX_ESTADO = 2;
 const MIN_FIXED_GRID_COLUMNS = 11;
+const PENDIENTES_COL_KEY = '__PENDIENTES__';
+const FINALIZADOS_COL_KEY = '__FINALIZADOS__';
 
 interface ZoneMatrixSlot {
   boxKey: string;
@@ -76,8 +70,6 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
   const [hoveredBoxKey, setHoveredBoxKey] = useState<string | null>(null);
   const [focusedBoxKey, setFocusedBoxKey] = useState<string | null>(null);
   const [pinnedByBox, setPinnedByBox] = useState<Record<string, Record<string, boolean>>>({});
-  const [isPendientesOpen, setIsPendientesOpen] = useState(false);
-  const [isFinalizadosOpen, setIsFinalizadosOpen] = useState(false);
   const [slideDir, setSlideDir] = useState<'next' | 'prev' | null>(null);
 
   const hoverEnterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,8 +208,6 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
     setHoveredBoxKey(null);
     setFocusedBoxKey(null);
     setPinnedByBox({});
-    setIsPendientesOpen(false);
-    setIsFinalizadosOpen(false);
   }, [activeZoneId, clearHoverTimers]);
 
   useEffect(() => {
@@ -261,17 +251,12 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
         stepZone('next');
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        if (isPendientesOpen || isFinalizadosOpen) {
-          setIsPendientesOpen(false);
-          setIsFinalizadosOpen(false);
-        } else {
-          onBack();
-        }
+        onBack();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasBlockingModalOpen, isDropOverlayOpen, isPendientesOpen, isFinalizadosOpen, stepZone, onBack]);
+  }, [hasBlockingModalOpen, isDropOverlayOpen, stepZone, onBack]);
 
   const handleMatrixWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
@@ -377,7 +362,7 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
     );
   };
 
-  const renderDrawerCard = (card: PlaneacionCard) => {
+  const renderSideCard = (card: PlaneacionCard, colKey: string, isExpanded: boolean) => {
     const landMatch =
       justLandedZoneKey !== null &&
       (justLandedZoneKey === `${card.zone_id}:${card.circuito_id || ''}` ||
@@ -387,11 +372,13 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
       <UnitPlaneacionCard
         key={card.proceso_id}
         card={card}
-        isZoneExpanded
+        isZoneExpanded={isExpanded}
+        collapsedPlateSize="xs"
         isJustLanded={landMatch}
         timelineSteps={card.circuito_id ? circuitosTimelines[card.circuito_id] : undefined}
         onDragStart={onCardDragStart}
         onReorderTimeline={onReorderTimeline}
+        onPinChange={(cardId, isPinned) => handleBoxCardPinChange(colKey, cardId, isPinned)}
         onNoteAdded={onNoteAdded}
         onUndoCard={onUndoCard}
         onUpdateCircuitoNumeros={onUpdateCircuitoNumeros}
@@ -401,12 +388,30 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
 
   if (!activeZone) return null;
 
+  const isPendientesExpanded =
+    !isDropOverlayOpen &&
+    (hoveredBoxKey === PENDIENTES_COL_KEY ||
+      focusedBoxKey === PENDIENTES_COL_KEY ||
+      Boolean(
+        pinnedByBox[PENDIENTES_COL_KEY] &&
+          Object.keys(pinnedByBox[PENDIENTES_COL_KEY]).length > 0
+      ));
+
+  const isFinalizadosExpanded =
+    !isDropOverlayOpen &&
+    (hoveredBoxKey === FINALIZADOS_COL_KEY ||
+      focusedBoxKey === FINALIZADOS_COL_KEY ||
+      Boolean(
+        pinnedByBox[FINALIZADOS_COL_KEY] &&
+          Object.keys(pinnedByBox[FINALIZADOS_COL_KEY]).length > 0
+      ));
+
   return (
     <div className="flex-1 min-h-0 flex flex-col select-none bg-[#F1F5F9] text-[#0F172A] font-sans overflow-hidden">
       {/* Header minimalista (/ui-design-system: icon-only btn-sm 32px desktop / 44px mobile, gap 8px) */}
       <header className="w-full px-4 md:px-6 py-2 flex items-center justify-between gap-2 min-h-[52px] shrink-0 bg-[#F1F5F9] border-b border-slate-300">
-        {/* Top-left: Volver + Drawer acoplable Pendientes */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Top-left: Volver */}
+        <div className="flex items-center shrink-0">
           <button
             type="button"
             onClick={onBack}
@@ -415,33 +420,6 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
             className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-slate-500 bg-white hover:bg-slate-100 active:scale-[0.98] text-[#0F172A] inline-flex items-center justify-center transition-[background-color,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsPendientesOpen((prev) => !prev)}
-            aria-expanded={isPendientesOpen}
-            aria-controls="zone-pendientes-drawer"
-            title={`Pendientes en ${activeZone.zone_name} (${pendientesCards.length})`}
-            className={`h-11 sm:h-8 px-2.5 sm:px-3 rounded-md border text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 ${
-              isPendientesOpen
-                ? 'border-amber-700 bg-amber-100 text-[#78350F]'
-                : pendientesCards.length > 0
-                ? 'border-amber-600/80 bg-amber-50 hover:bg-amber-100/80 text-[#78350F]'
-                : 'border-slate-500 bg-white hover:bg-slate-100 text-[#0F172A]'
-            }`}
-          >
-            <Clock size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-            <span className="hidden sm:inline">Pendientes</span>
-            <span
-              className={`font-numeric tabular-nums text-[11px] font-bold px-1.5 py-[1px] rounded-full leading-tight ${
-                pendientesCards.length > 0
-                  ? 'bg-amber-700 text-white'
-                  : 'bg-slate-200 text-slate-800'
-              }`}
-            >
-              {pendientesCards.length}
-            </span>
           </button>
         </div>
 
@@ -476,34 +454,9 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
           </button>
         </div>
 
-        {/* Top-right: Drawer acoplable Finalizados + Sesión de Coordinación */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsFinalizadosOpen((prev) => !prev)}
-            aria-expanded={isFinalizadosOpen}
-            aria-controls="zone-finalizados-drawer"
-            title={`Finalizados en ${activeZone.zone_name} (${finalizadosCards.length})`}
-            className={`h-11 sm:h-8 px-2.5 sm:px-3 rounded-md border text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 ${
-              isFinalizadosOpen
-                ? 'border-[#0F172A] bg-slate-200 text-[#0F172A]'
-                : 'border-slate-500 bg-white hover:bg-slate-100 text-[#0F172A]'
-            }`}
-          >
-            <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" focusable="false" className="shrink-0" />
-            <span className="hidden sm:inline">Finalizados</span>
-            <span
-              className={`font-numeric tabular-nums text-[11px] font-bold px-1.5 py-[1px] rounded-full leading-tight ${
-                finalizadosCards.length > 0
-                  ? 'bg-[#0F172A] text-white'
-                  : 'bg-slate-200 text-slate-800'
-              }`}
-            >
-              {finalizadosCards.length}
-            </span>
-          </button>
-
-          <span className="hidden md:inline-block text-xs font-semibold text-[#0F172A] tracking-tight font-mono select-none pl-1">
+        {/* Top-right: Sesión de Coordinación */}
+        <div className="flex items-center gap-2 pl-1 shrink-0">
+          <span className="hidden md:inline-block text-xs font-semibold text-[#0F172A] tracking-tight font-mono select-none">
             {coordUserName}
           </span>
           <button
@@ -518,44 +471,60 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
         </div>
       </header>
 
-      {/* Cuerpo de Zona: Drawer Pendientes (izq) + Matriz Flex Elástica de Boxes (centro, 0 overlap) + Drawer Finalizados (der) */}
+      {/* Cuerpo de Zona directo: [ PENDIENTES (izq) | MATRIZ DE BOXES (centro) | FINALIZADOS (der) ] · Cards en Estado 1 inicial */}
       <main className="flex-1 min-h-0 w-full p-2.5 md:p-3 flex flex-row items-stretch gap-2.5 overflow-hidden">
-        {isPendientesOpen && (
-          <aside
-            id="zone-pendientes-drawer"
-            aria-label={`Pendientes de ${activeZone.zone_name}`}
-            className="w-[336px] max-w-[42vw] shrink-0 h-full min-h-0 bg-white border border-slate-300 rounded-2xl flex flex-col overflow-hidden animate-overlay-pop"
+        {/* Contenedor Directo Izquierdo: PENDIENTES */}
+        <aside
+          data-zone-side-col="PENDIENTES"
+          data-col-expanded={isPendientesExpanded ? 'true' : 'false'}
+          aria-label={`Pendientes de ${activeZone.zone_name}`}
+          onMouseEnter={() => handleBoxMouseEnter(PENDIENTES_COL_KEY)}
+          onMouseLeave={() => handleBoxMouseLeave(PENDIENTES_COL_KEY)}
+          onFocusCapture={() => setFocusedBoxKey(PENDIENTES_COL_KEY)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setFocusedBoxKey((prev) => (prev === PENDIENTES_COL_KEY ? null : prev));
+            }
+          }}
+          style={{ contain: 'layout paint' }}
+          className={`shrink-0 h-full min-h-0 rounded-2xl border border-slate-300 flex flex-col overflow-hidden transition-[width,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+            isPendientesExpanded
+              ? 'w-[340px] bg-slate-50/45 ring-1 ring-inset ring-slate-500 z-10'
+              : 'w-[132px] bg-white'
+          }`}
+        >
+          <div className="px-2 pt-2 pb-1.5 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0 min-w-0 h-[37px]">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  pendientesCards.length > 0 ? 'bg-amber-600' : 'bg-slate-400'
+                }`}
+              />
+              <h3 className="font-mono font-bold text-[11px] uppercase tracking-wide text-[#0F172A] truncate">
+                PENDIENTES
+              </h3>
+            </span>
+            <span className="font-numeric tabular-nums text-[11px] font-bold text-slate-700 shrink-0">
+              {pendientesCards.length}
+            </span>
+          </div>
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto py-1.5 space-y-1.5 no-scrollbar ${
+              isPendientesExpanded ? 'px-2' : 'px-1.5'
+            }`}
           >
-            <div className="px-3 py-2 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0F172A] truncate">
-                  PENDIENTES
-                </span>
-                <span className="font-numeric tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 border border-amber-600/50 text-[#78350F] shrink-0">
-                  {pendientesCards.length}
-                </span>
+            {pendientesCards.length === 0 ? (
+              <div className="h-full min-h-[72px] flex items-center justify-center text-[10.5px] font-mono text-slate-600 italic select-none text-center px-1">
+                Sin pendientes
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPendientesOpen(false)}
-                title="Cerrar pendientes"
-                aria-label="Cerrar panel de pendientes"
-                className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-transparent hover:border-slate-300 hover:bg-slate-100 text-slate-700 hover:text-[#0F172A] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 shrink-0"
-              >
-                <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 no-scrollbar">
-              {pendientesCards.length === 0 ? (
-                <div className="h-full min-h-[120px] flex items-center justify-center text-xs font-mono text-slate-600 italic select-none text-center px-3">
-                  Sin unidades pendientes
-                </div>
-              ) : (
-                pendientesCards.map((card) => renderDrawerCard(card))
-              )}
-            </div>
-          </aside>
-        )}
+            ) : (
+              pendientesCards.map((card) =>
+                renderSideCard(card, PENDIENTES_COL_KEY, isPendientesExpanded)
+              )
+            )}
+          </div>
+        </aside>
 
         <div
           key={activeZone.id}
@@ -610,10 +579,10 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
                     : slots.length < maxGridColumns
                     ? {
                         flex: '1 1 0%',
-                        minWidth: '106px',
+                        minWidth: '114px',
                         maxWidth: `${100 / maxGridColumns}%`,
                       }
-                    : { flex: '1 1 0%', minWidth: '106px' }),
+                    : { flex: '1 1 0%', minWidth: '114px' }),
                 }}
                 className={`h-full min-h-0 flex flex-col overflow-hidden transition-[flex-basis,width,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
                   hasRightBorder ? 'border-r border-slate-300' : ''
@@ -630,7 +599,9 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
 
                   {/* Mitad Superior: ADENTRO (65%) */}
                   <div
-                    className={`flex-[65] min-h-0 flex flex-col px-1.5 py-1.5 ${
+                    className={`flex-[65] min-h-0 flex flex-col py-1.5 ${
+                      isBoxExpanded ? 'px-1.5' : 'px-1'
+                    } ${
                       !allowsAdentro
                         ? 'bg-slate-100/80'
                         : adentroFull
@@ -683,7 +654,9 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
 
                   {/* Mitad Inferior: AFUERA (35%) */}
                   <div
-                    className={`flex-[35] min-h-0 flex flex-col px-1.5 py-1.5 ${
+                    className={`flex-[35] min-h-0 flex flex-col py-1.5 ${
+                      isBoxExpanded ? 'px-1.5' : 'px-1'
+                    } ${
                       !allowsAfuera
                         ? 'bg-slate-100/80'
                         : afueraFull
@@ -735,42 +708,58 @@ export const CoordinacionZoneMatrixView: React.FC<CoordinacionZoneMatrixViewProp
           })}
         </div>
 
-        {isFinalizadosOpen && (
-          <aside
-            id="zone-finalizados-drawer"
-            aria-label={`Finalizados de ${activeZone.zone_name}`}
-            className="w-[336px] max-w-[42vw] shrink-0 h-full min-h-0 bg-white border border-slate-300 rounded-2xl flex flex-col overflow-hidden animate-overlay-pop"
+        {/* Contenedor Directo Derecho: FINALIZADOS */}
+        <aside
+          data-zone-side-col="FINALIZADOS"
+          data-col-expanded={isFinalizadosExpanded ? 'true' : 'false'}
+          aria-label={`Finalizados de ${activeZone.zone_name}`}
+          onMouseEnter={() => handleBoxMouseEnter(FINALIZADOS_COL_KEY)}
+          onMouseLeave={() => handleBoxMouseLeave(FINALIZADOS_COL_KEY)}
+          onFocusCapture={() => setFocusedBoxKey(FINALIZADOS_COL_KEY)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setFocusedBoxKey((prev) => (prev === FINALIZADOS_COL_KEY ? null : prev));
+            }
+          }}
+          style={{ contain: 'layout paint' }}
+          className={`shrink-0 h-full min-h-0 rounded-2xl border border-slate-300 flex flex-col overflow-hidden transition-[width,background-color] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+            isFinalizadosExpanded
+              ? 'w-[340px] bg-slate-50/45 ring-1 ring-inset ring-slate-500 z-10'
+              : 'w-[132px] bg-white'
+          }`}
+        >
+          <div className="px-2 pt-2 pb-1.5 border-b border-slate-200 flex items-center justify-between gap-1 shrink-0 min-w-0 h-[37px]">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  finalizadosCards.length > 0 ? 'bg-emerald-700' : 'bg-slate-400'
+                }`}
+              />
+              <h3 className="font-mono font-bold text-[11px] uppercase tracking-wide text-[#0F172A] truncate">
+                FINALIZADOS
+              </h3>
+            </span>
+            <span className="font-numeric tabular-nums text-[11px] font-bold text-slate-700 shrink-0">
+              {finalizadosCards.length}
+            </span>
+          </div>
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto py-1.5 space-y-1.5 no-scrollbar ${
+              isFinalizadosExpanded ? 'px-2' : 'px-1.5'
+            }`}
           >
-            <div className="px-3 py-2 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0F172A] truncate">
-                  FINALIZADOS
-                </span>
-                <span className="font-numeric tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-400 text-[#0F172A] shrink-0">
-                  {finalizadosCards.length}
-                </span>
+            {finalizadosCards.length === 0 ? (
+              <div className="h-full min-h-[72px] flex items-center justify-center text-[10.5px] font-mono text-slate-600 italic select-none text-center px-1">
+                Sin finalizados
               </div>
-              <button
-                type="button"
-                onClick={() => setIsFinalizadosOpen(false)}
-                title="Cerrar finalizados"
-                aria-label="Cerrar panel de finalizados"
-                className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-transparent hover:border-slate-300 hover:bg-slate-100 text-slate-700 hover:text-[#0F172A] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 shrink-0"
-              >
-                <X size={16} strokeWidth={2} aria-hidden="true" focusable="false" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 no-scrollbar">
-              {finalizadosCards.length === 0 ? (
-                <div className="h-full min-h-[120px] flex items-center justify-center text-xs font-mono text-slate-600 italic select-none text-center px-3">
-                  Sin unidades finalizadas
-                </div>
-              ) : (
-                finalizadosCards.map((card) => renderDrawerCard(card))
-              )}
-            </div>
-          </aside>
-        )}
+            ) : (
+              finalizadosCards.map((card) =>
+                renderSideCard(card, FINALIZADOS_COL_KEY, isFinalizadosExpanded)
+              )
+            )}
+          </div>
+        </aside>
       </main>
     </div>
   );
